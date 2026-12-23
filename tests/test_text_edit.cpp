@@ -27,13 +27,13 @@ TEST_CASE("editing with caret and selection") {
     field.set(L"antalya");
     field.left(false);
     field.backspace();
-    CHECK(field.text() == L"kaysei");
+    CHECK(field.text() == L"antala");
     field.home(false);
     field.right(true);
     field.right(true);
-    CHECK(field.selected() == L"ka");
-    field.insert(L"Ka");
-    CHECK(field.text() == L"Kaysei");
+    CHECK(field.selected() == L"an");
+    field.insert(L"An");
+    CHECK(field.text() == L"Antala");
     field.select_all();
     field.erase();
     CHECK(field.text().empty());
