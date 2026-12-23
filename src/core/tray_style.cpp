@@ -20,6 +20,11 @@ int approach(int current, int target) {
     return current < target ? current + 1 : current > target ? current - 1 : current;
 }
 
+int spin_angle(int frame) {
+    if (frame < 0 || frame >= kSpinFrames - 1) return 0;
+    return 45 * (frame + 1) / kSpinFrames;
+}
+
 int pulse_scale(int frame) {
     constexpr int scales[kPulseFrames] = {70, 82, 94, 112, 106, 100};
     return frame >= 0 && frame < kPulseFrames ? scales[frame] : 100;

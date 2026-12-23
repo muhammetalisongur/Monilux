@@ -31,12 +31,12 @@ struct Item {
     bool on = false;
     bool enabled = true;
     bool quiet = false;    // action: a secondary button
+    bool clears = false;   // field: empties once its button or Enter has used it
     FieldKind field_kind = FieldKind::text;
 
     std::function<void(bool)> toggled;
     std::function<void(int)> changed;                   // chosen option, suggestion or slider value
     std::function<void()> clicked;                      // action rows
-    std::function<void(const std::wstring&)> typed;     // field: every change
     std::function<void(const std::wstring&)> submitted;  // field: Enter, its button or leaving it
     std::function<void(std::optional<KeyBinding>)> captured;
 };
@@ -87,9 +87,16 @@ private:
     void leave_field();
     void submit(const std::wstring& id);
     void type(const std::wstring& text);
-    void edited(const std::wstring& id);  // the content of a field changed
     void pick(std::size_t index, int suggestion);
     void set_slider(std::size_t index, float x);
+    // The list of an open choice floats over the page and scrolls by itself.
+    void open_list(std::size_t index);
+    void close_list();
+    D2D1_RECT_F list_rect(std::size_t index) const;
+    int list_entry(std::size_t index, D2D1_POINT_2F at) const;  // -1 outside
+    void scroll_list(std::size_t index, float target);
+    void choose(std::size_t index, int option);
+    void draw_list();
     void scroll_to(float target);
     D2D1_POINT_2F point(LPARAM lparam) const;  // in unmirrored layout coordinates
     std::optional<std::size_t> item_at(D2D1_POINT_2F at) const;
@@ -117,6 +124,8 @@ private:
     std::wstring hovered_;
     int hovered_page_ = -1;
     int suggestion_ = -1;  // highlighted entry under the focused field
+    int list_hover_ = -1;  // highlighted entry of the open list
+    float list_scroll_ = 0;
     D2D1_POINT_2F pointer_{};
     int focus_ = -1;  // keyboard focus on an item, -1 until Tab is used
     Tween enter_, scroll_, selection_;

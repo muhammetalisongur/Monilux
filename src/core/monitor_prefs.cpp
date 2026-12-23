@@ -30,7 +30,8 @@ std::wstring input_name(std::uint8_t code) {
     case 0x10: return L"DisplayPort 2";
     case 0x11: return L"HDMI 1";
     case 0x12: return L"HDMI 2";
-    case 0x1B: return L"USB-C";  // not in the standard, but common
+    case 0x13:
+    case 0x1B: return L"USB-C";  // not in the standard, but what monitors use
     default: {
         wchar_t text[16];
         swprintf_s(text, L"0x%02X", code);

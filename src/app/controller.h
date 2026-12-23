@@ -22,8 +22,13 @@ namespace monilux {
 
 inline constexpr UINT kSearchMessage = WM_APP + 13;
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
-inline constexpr UINT_PTR kTypeTimer = 5;  // fires once, shortly after the last key
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
+
+// Which half of the day it is, and the seconds until that may change.
+struct DayNight {
+    bool night = false;
+    std::int64_t wait = 0;
+};
 
 // Owns the tray icon, the flyout and the last known monitor state. UI thread only.
 class Controller {
@@ -66,8 +71,17 @@ private:
     Item toggle(const wchar_t* id, const char* label, const char* section, const char* key, bool fallback,
                 std::function<void()> after = {});
     void store(const std::string& section, const std::string& key, const std::string& value);
-    void on_typed(const std::wstring& text);  // live place search
-    void search();
+    void search(const std::wstring& query);
+    void theme_page(std::vector<Item>& items);
+    // controller_theme.cpp
+    std::optional<DayNight> day_night() const;
+    std::int64_t apply_appearance();
+    void apply_theme(std::optional<bool> night);
+    void show_theme(bool light);
+    void toggle_theme();
+    bool night_follows() const;
+    void skip_tonight();
+    std::int64_t apply_brightness();
     void choose_place(const Place& place);
     void remove_location();
     void apply_language();
@@ -122,7 +136,7 @@ private:
     std::unique_ptr<Keys> keys_;
     std::jthread searching_;
     std::vector<Place> places_;
-    std::wstring search_text_, searched_;
+    std::wstring search_text_;
     std::string search_status_;  // a string key, empty when there is nothing to say
     bool search_busy_ = false;
     std::vector<MonitorDetails> details_;

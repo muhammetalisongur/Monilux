@@ -23,3 +23,17 @@ TEST_CASE("the pulse ends at full size") {
     CHECK(pulse_scale(kPulseFrames - 1) == 100);
     CHECK(pulse_scale(99) == 100);
 }
+
+TEST_CASE("the sun turns one ray and ends where it started") {
+    CHECK(spin_angle(0) > 0);
+    for (int f = 1; f < kSpinFrames - 1; ++f) CHECK(spin_angle(f) > spin_angle(f - 1));
+    CHECK(spin_angle(kSpinFrames - 2) < 45);
+    CHECK(spin_angle(kSpinFrames - 1) == 0);
+}
+
+TEST_CASE("the sun glyph follows the level") {
+    CHECK_FALSE(bright_sun(0));
+    CHECK_FALSE(bright_sun(49));
+    CHECK(bright_sun(50));
+    CHECK(bright_sun(-1));
+}

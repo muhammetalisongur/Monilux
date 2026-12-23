@@ -20,4 +20,11 @@ int approach(int current, int target);
 inline constexpr int kPulseFrames = 6;
 int pulse_scale(int frame);
 
+// The Windows sun turns by one ray instead (its eight rays look the same every 45 degrees).
+inline constexpr int kSpinFrames = 12;
+int spin_angle(int frame);  // degrees, 0 again on the last frame
+
+// Which of the two Windows suns fits a brightness level.
+inline constexpr bool bright_sun(int level) { return level < 0 || level >= 50; }
+
 }  // namespace monilux

@@ -136,10 +136,17 @@ std::string Controller::schedule_mode() const {
     return settings_.get_int("sun", "enabled", 0) ? "sun" : "off";  // written by earlier versions
 }
 
-// Applies a due level and arms one timer for the next change.
+// Applies what is due and arms one timer for the next change.
 void Controller::run_schedule() {
     KillTimer(window_, kSunTimer);
     update_icon();  // day and night forms
+    const std::int64_t wait = std::min(apply_brightness(), apply_appearance());
+    SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
+                        nullptr, 1000);
+}
+
+// Returns the seconds until the next level change.
+std::int64_t Controller::apply_brightness() {
     const std::string mode = schedule_mode();
     std::int64_t since = 0, wait = kMaxWaitSeconds;
     std::string section, key, monitor_key;
@@ -149,7 +156,7 @@ void Controller::run_schedule() {
         GetLocalTime(&local);
         const auto state = clock_state(parse_times(settings_.get("clock", "times")),
                                        local.wHour * 3600 + local.wMinute * 60 + local.wSecond);
-        if (!state) return;
+        if (!state) return kMaxWaitSeconds;
         since = unix_now() - state->since_seconds;
         wait = state->wait_seconds;
         section = "clock";
@@ -157,7 +164,7 @@ void Controller::run_schedule() {
         key = "level." + format_time(state->minute);
     } else {
         const auto sun = current_sun();
-        if (!sun) return;
+        if (!sun) return kMaxWaitSeconds;
         // With the schedule off the timer still runs, for the day and night icon.
         if (sun->next) wait = *sun->next - unix_now() + 2;
         if (mode == "sun") {
@@ -173,8 +180,7 @@ void Controller::run_schedule() {
         settings_.set("schedule", "applied", std::to_string(since));
         save_settings(settings_);
     }
-    SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
-                        nullptr, 1000);
+    return wait;
 }
 
 void Controller::apply_levels(const std::string& section, const std::string& key, const std::string& monitor_key, int fallback) {
@@ -253,9 +259,6 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
             on_wheel(held_direction_ * kKeyNotches * WHEEL_DELTA);
             if (++repeats_ >= kMaxRepeats) KillTimer(window_, kRepeatTimer);
             else SetTimer(window_, kRepeatTimer, kRepeatMs, nullptr);
-        } else if (wparam == kTypeTimer) {
-            KillTimer(window_, kTypeTimer);
-            search();
         } else if (wparam == kSyncTimer) {
             KillTimer(window_, kSyncTimer);
             monitors_.read_panel(kPanelSync);

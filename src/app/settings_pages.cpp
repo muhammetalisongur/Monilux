@@ -17,8 +17,7 @@ namespace monilux {
 namespace {
 
 constexpr wchar_t kDefaultServer[] = L"photon.komoot.io";
-constexpr UINT kTypingPauseMs = 400;
-constexpr std::size_t kShortestQuery = 3;
+constexpr std::size_t kShortestQuery = 2;
 constexpr const char* kPeriodLabels[kPeriods] = {"sunrise", "solar_noon", "sunset_start", "dusk", "night"};
 
 Item make(Item::Kind kind, const wchar_t* id, std::wstring label = {}) {
@@ -47,7 +46,7 @@ void Controller::open_settings() {
 }
 
 std::vector<std::wstring> Controller::page_names() const {
-    return {tr("page_general"), tr("page_monitors"), tr("page_sun"), tr("page_keys"), tr("page_about")};
+    return {tr("page_general"), tr("page_monitors"), tr("page_sun"), tr("page_theme"), tr("page_keys"), tr("page_about")};
 }
 
 std::vector<Item> Controller::page_items(int page) {
@@ -56,7 +55,8 @@ std::vector<Item> Controller::page_items(int page) {
     case 0: general_page(items); break;
     case 1: monitors_page(items); break;
     case 2: sun_page(items); break;
-    case 3: keys_page(items); break;
+    case 3: theme_page(items); break;
+    case 4: keys_page(items); break;
     default: about_page(items); break;
     }
     return items;
@@ -119,7 +119,12 @@ void Controller::general_page(std::vector<Item>& items) {
     items.push_back(icon);
     Item knob = toggle(L"tray.knob", "knob", "tray", "knob", true, [this] { update_icon(); });
     if (style == TrayStyle::monilux) items.push_back(knob);
-    items.push_back(toggle(L"tray.animate", "animate", "tray", "animate", false));
+    // With a knob that stays put there is nothing to animate.
+    if (style != TrayStyle::monilux || knob.on) {
+        Item animate = toggle(L"tray.animate", "animate", "tray", "animate", false);
+        animate.detail = tr(style == TrayStyle::monilux ? "animate_knob" : style == TrayStyle::sun ? "animate_spin" : "animate_pulse");
+        items.push_back(animate);
+    }
 }
 
 void Controller::monitors_page(std::vector<Item>& items) {
@@ -326,7 +331,8 @@ void Controller::location_rows(std::vector<Item>& items) {
         search.value = search_text_;
         search.placeholder = tr("search_hint");
         for (const auto& found : places_) search.options.push_back(found.name);
-        search.typed = [this](const std::wstring& text) { on_typed(text); };
+        search.button = tr("search_button");
+        search.submitted = [this](const std::wstring& query) { this->search(query); };
         search.changed = [this](int index) {
             if (index < static_cast<int>(places_.size())) choose_place(places_[index]);
         };
@@ -445,6 +451,7 @@ void Controller::clock_rows(std::vector<Item>& items) {
     add.field_kind = FieldKind::time;
     add.placeholder = L"07:30";
     add.button = tr("add");
+    add.clears = true;
     add.submitted = [this](const std::wstring& text) {
         if (text.empty()) return;
         const auto minute = parse_time(narrow(text));
@@ -488,19 +495,6 @@ void Controller::about_page(std::vector<Item>& items) {
     items.push_back(make(Item::Kind::note, L"privacy", tr("privacy")));
 }
 
-void Controller::on_typed(const std::wstring& text) {
-    search_text_ = text;
-    KillTimer(window_, kTypeTimer);
-    if (text.size() >= kShortestQuery) {
-        SetTimer(window_, kTypeTimer, kTypingPauseMs, nullptr);
-    } else if (!places_.empty() || !search_status_.empty()) {
-        places_.clear();
-        search_status_.clear();
-        searched_.clear();
-        settings_window_.refresh();
-    }
-}
-
 void Controller::choose_place(const Place& chosen) {
     const Place place = chosen;  // clearing the list below destroys the original
     settings_.set("sun", "latitude", std::to_string(place.latitude));
@@ -509,7 +503,6 @@ void Controller::choose_place(const Place& chosen) {
     save_settings(settings_);
     places_.clear();
     search_text_.clear();
-    searched_.clear();
     search_status_.clear();
     run_schedule();
 }
@@ -525,12 +518,12 @@ void Controller::remove_location() {
     update_icon();
 }
 
-// One request at a time; whatever was typed meanwhile is asked for when it returns.
-void Controller::search() {
-    if (search_busy_ || search_text_ == searched_ || search_text_.size() < kShortestQuery) return;
+// One request at a time, only when asked.
+void Controller::search(const std::wstring& query) {
+    if (search_busy_ || query.size() < kShortestQuery) return;
     search_busy_ = true;
-    searched_ = search_text_;
-    const std::wstring query = searched_;
+    search_text_ = query;
+    places_.clear();
     search_status_ = "searching";
     std::wstring server = widen(settings_.get("location", "search_server"));
     if (server.empty()) server = kDefaultServer;
@@ -543,13 +536,9 @@ void Controller::search() {
 
 void Controller::on_search(std::unique_ptr<SearchResult> result) {
     search_busy_ = false;
-    // Outdated: the field was emptied, or a place was chosen meanwhile.
-    if (search_text_.size() >= kShortestQuery) {
-        places_ = std::move(result->places);
-        search_status_ = !result->ok ? "search_failed" : places_.empty() ? "search_none" : "";
-        settings_window_.refresh();
-        if (search_text_ != searched_) SetTimer(window_, kTypeTimer, kTypingPauseMs, nullptr);
-    }
+    places_ = std::move(result->places);
+    search_status_ = !result->ok ? "search_failed" : places_.empty() ? "search_none" : "";
+    settings_window_.refresh();
 }
 
 }  // namespace monilux

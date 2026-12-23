@@ -3,6 +3,7 @@
 #include <commctrl.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cwchar>
 
@@ -27,47 +28,82 @@ HFONT icon_font(HDC dc, int height) {
     return nullptr;
 }
 
-HICON glyph_icon(wchar_t glyph, COLORREF ink, int size, int scale) {
-    BITMAPINFO info{};
-    info.bmiHeader = {sizeof(info.bmiHeader), size, -size, 1, 32, BI_RGB};
-    std::uint32_t* pixels = nullptr;
-    const HDC dc = CreateCompatibleDC(nullptr);
-    const HBITMAP color = CreateDIBSection(dc, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels), nullptr, 0);
-    const HFONT font = dc ? icon_font(dc, size * std::min(scale, 112) / 112) : nullptr;
-    HICON icon = nullptr;
-    if (color && font) {
-        const HGDIOBJ old_bitmap = SelectObject(dc, color);
-        const HGDIOBJ old_font = SelectObject(dc, font);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(255, 255, 255));
-        RECT area{0, 0, size, size};
-        DrawTextW(dc, &glyph, 1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
-        GdiFlush();
-        // White on black: each channel is the coverage, which becomes the alpha of the ink.
-        const std::uint32_t rgb = (GetRValue(ink) << 16) | (GetGValue(ink) << 8) | GetBValue(ink);
-        for (int i = 0; i < size * size; ++i) pixels[i] = ((pixels[i] & 0xFF) << 24) | rgb;
-        SelectObject(dc, old_font);
-        SelectObject(dc, old_bitmap);
+// The glyph is drawn four times larger and averaged down: at tray size, hinting would
+// move a turned glyph about from frame to frame.
+constexpr int kFine = 4;
 
-        const HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
-        ICONINFO parts{TRUE, 0, 0, mask, color};
-        icon = CreateIconIndirect(&parts);
-        DeleteObject(mask);
+struct Bitmap32 {
+    HBITMAP handle = nullptr;
+    std::uint32_t* pixels = nullptr;
+    Bitmap32(HDC dc, int size) {
+        BITMAPINFO info{};
+        info.bmiHeader = {sizeof(info.bmiHeader), size, -size, 1, 32, BI_RGB};
+        handle = CreateDIBSection(dc, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels), nullptr, 0);
     }
-    if (font) DeleteObject(font);
-    if (color) DeleteObject(color);
-    if (dc) DeleteDC(dc);
+    Bitmap32(const Bitmap32&) = delete;
+    Bitmap32& operator=(const Bitmap32&) = delete;
+    ~Bitmap32() {
+        if (handle) DeleteObject(handle);
+    }
+};
+
+HICON glyph_icon(wchar_t glyph, COLORREF ink, int size, int scale, int angle) {
+    const HDC dc = CreateCompatibleDC(nullptr);
+    if (!dc) return nullptr;
+    const int big = size * kFine;
+    HICON icon = nullptr;
+    {
+        const Bitmap32 fine(dc, big), color(dc, size);
+        const HFONT font = icon_font(dc, big * std::min(scale, 112) / 112);
+        if (fine.handle && color.handle && font) {
+            const HGDIOBJ old_bitmap = SelectObject(dc, fine.handle);
+            const HGDIOBJ old_font = SelectObject(dc, font);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(255, 255, 255));
+            if (angle) {
+                const float radians = static_cast<float>(angle) * 3.14159265f / 180.0f;
+                const float c = std::cos(radians), s = std::sin(radians), mid = big / 2.0f;
+                const XFORM turn{c, s, -s, c, mid - c * mid + s * mid, mid - s * mid - c * mid};
+                SetGraphicsMode(dc, GM_ADVANCED);
+                SetWorldTransform(dc, &turn);
+            }
+            RECT area{0, 0, big, big};
+            DrawTextW(dc, &glyph, 1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
+            GdiFlush();
+            SelectObject(dc, old_font);
+            SelectObject(dc, old_bitmap);
+            // White on black: the average of each channel is the coverage, the ink's alpha.
+            const std::uint32_t rgb = (GetRValue(ink) << 16) | (GetGValue(ink) << 8) | GetBValue(ink);
+            for (int y = 0; y < size; ++y) {
+                for (int x = 0; x < size; ++x) {
+                    unsigned sum = 0;
+                    for (int j = 0; j < kFine; ++j) {
+                        for (int i = 0; i < kFine; ++i) sum += fine.pixels[(y * kFine + j) * big + x * kFine + i] & 0xFF;
+                    }
+                    color.pixels[y * size + x] = ((sum / (kFine * kFine)) << 24) | rgb;
+                }
+            }
+            const HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
+            ICONINFO parts{TRUE, 0, 0, mask, color.handle};
+            icon = CreateIconIndirect(&parts);
+            DeleteObject(mask);
+        }
+        if (font) DeleteObject(font);
+    }
+    DeleteDC(dc);
     return icon;
 }
-
 }  // namespace
 
 HICON make_tray_icon(HINSTANCE instance, const TrayLook& look) {
     if (look.style != TrayStyle::monilux) {
-        // Brightness (sun), QuietHours (crescent) and TVMonitor in the Windows icon fonts.
-        const wchar_t glyph = look.style == TrayStyle::monitor ? L'\uE7F4' : look.night ? L'\uE708' : L'\uE706';
+        // TVMonitor, QuietHours (crescent), Brightness and LowerBrightness in the Windows icon fonts.
+        const wchar_t glyph = look.style == TrayStyle::monitor ? L'\uE7F4'
+                              : look.night                   ? L'\uE708'
+                              : look.bright                  ? L'\uE706'
+                                                             : L'\uEC8A';
         const int size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
-        if (const HICON icon = glyph_icon(glyph, look.light_taskbar ? RGB(17, 17, 17) : RGB(255, 255, 255), size, look.scale)) {
+        if (const HICON icon = glyph_icon(glyph, look.light_taskbar ? RGB(17, 17, 17) : RGB(255, 255, 255), size, look.bright || look.night || look.style != TrayStyle::sun ? look.scale : look.scale * 82 / 100, look.angle)) {
             return icon;
         }
     }

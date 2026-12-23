@@ -18,13 +18,14 @@ struct FlyoutRow {
 };
 
 struct FlyoutText {
-    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings;
+    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme;
     bool rtl = false;
 };
 
 struct FlyoutCallbacks {
     std::function<FlyoutText()> text;
     std::function<void()> settings;
+    std::function<void()> theme;  // switch between light and dark
     std::function<void(int row, int percent)> level;  // moved by the user
     std::function<void()> link;
     std::function<void()> refresh;
@@ -46,7 +47,8 @@ public:
     void update(const std::vector<FlyoutRow>& rows, bool linked);
     // Values are being read again: the refresh button turns until this is cleared.
     void set_busy(bool busy);
-    void close();  // animated
+    void close();
+    void theme_changed();  // light or dark switched while open  // animated
 
 private:
     static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
@@ -64,7 +66,7 @@ private:
     void move_slider(int row, int percent, std::uint32_t duration);
     void hover(int control);
     void press(int button);
-    int buttons() const { return 3; }
+    int buttons() const { return 4; }
     int rows() const { return static_cast<int>(rows_.size()); }
     int control_at(POINT dips) const;  // sliders first, then the buttons; -1 none
     std::uint32_t ms(std::uint32_t duration) const { return animations_ ? duration : 0; }
@@ -79,7 +81,7 @@ private:
 
     FlyoutCallbacks callbacks_;
     std::vector<Row> rows_;
-    Tween button_hover_[3];
+    Tween button_hover_[4];
     FlyoutText strings_;
     Canvas canvas_;
     Tween height_;

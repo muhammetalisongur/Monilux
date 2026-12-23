@@ -16,8 +16,9 @@ constexpr wchar_t kClass[] = L"Monilux.Settings";
 constexpr UINT_PTR kFrameTimer = 1, kCaretTimer = 2, kHintTimer = 3;
 constexpr float kWidth = 860, kHeight = 620, kSide = 230, kPad = 24, kGap = 6, kRow = 60, kOption = 36;
 constexpr float kTitle = 72;  // height of the page title
+constexpr int kListRows = 7;  // more options scroll
 constexpr std::uint32_t kFast = 140, kSlow = 260;
-constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE765', L'\uE946'};  // gear, monitor, sun, keyboard, info
+constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE771', L'\uE765', L'\uE946'};  // gear, monitor, sun, brush, keyboard, info
 constexpr float kContentLeft = kSide + kPad, kContentRight = kWidth - kPad;
 
 D2D1_RECT_F rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, r, b); }
@@ -147,9 +148,6 @@ void SettingsWindow::layout() {
         case Item::Kind::field:
             if (!item.options.empty()) height += item.options.size() * kOption + 8;
             break;
-        case Item::Kind::choice:
-            if (expanded_ == item.id) height += item.options.size() * kOption + 8;
-            break;
         default:
             break;
         }
@@ -176,7 +174,7 @@ void SettingsWindow::layout() {
             const float w = item.button.empty() ? 0 : std::max(90.0f, canvas_.text_width(item.button, Canvas::Font::text) + 28);
             if (w > 0) p.button = rect(right - w, middle - 17, right, middle + 17);
             const float field_right = w > 0 ? right - w - 8 : right;
-            const float field_width = item.typed ? 340.0f : w > 0 ? 260.0f : 230.0f;
+            const float field_width = 230.0f;
             p.control = rect(field_right - field_width, middle - 17, field_right, middle + 17);
             break;
         }
@@ -225,7 +223,7 @@ void SettingsWindow::draw() {
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         const D2D1_RECT_F r = page_rect(i);
         if (hovered_page_ == i && i != page_) canvas_.fill(r, 8, colors.hover);
-        canvas_.text(std::wstring(1, kPageGlyphs[i % 5]), rect(r.left + 12, r.top, r.left + 36, r.bottom), Canvas::Font::icon,
+        canvas_.text(std::wstring(1, kPageGlyphs[i % 6]), rect(r.left + 12, r.top, r.left + 36, r.bottom), Canvas::Font::icon,
                      i == page_ ? colors.high : colors.secondary, Canvas::Align::center);
         canvas_.text(pages_[i], rect(r.left + 46, r.top, r.right - 6, r.bottom),
                      i == page_ ? Canvas::Font::strong : Canvas::Font::text, colors.text);
@@ -244,6 +242,83 @@ void SettingsWindow::draw() {
         const float length = (kHeight - 80) * kHeight / content_height_;
         const float top = 64 + (kHeight - 80 - length) * scroll_.at(now) / limit;
         canvas_.fill(rect(kWidth - 8, top, kWidth - 4, top + length), 2, colors.track);
+    }
+    draw_list();
+}
+
+D2D1_RECT_F SettingsWindow::list_rect(std::size_t index) const {
+    const Item& item = items_[index];
+    D2D1_RECT_F control = placed_[index].control;
+    control.top -= page_scroll();
+    control.bottom -= page_scroll();
+    const float height = std::min<int>(static_cast<int>(item.options.size()), kListRows) * kOption + 8;
+    // Below the control, or above it when there is no room.
+    float top = control.bottom + 4;
+    if (top + height > kHeight - 8) top = std::max(8.0f, control.top - 4 - height);
+    return rect(control.left, top, control.right, top + height);
+}
+
+int SettingsWindow::list_entry(std::size_t index, D2D1_POINT_2F at) const {
+    const D2D1_RECT_F list = list_rect(index);
+    if (!inside(list, at)) return -1;
+    const int entry = static_cast<int>((at.y - list.top - 4 + list_scroll_) / kOption);
+    return entry >= 0 && entry < static_cast<int>(items_[index].options.size()) ? entry : -1;
+}
+
+void SettingsWindow::scroll_list(std::size_t index, float target) {
+    const int hidden = static_cast<int>(items_[index].options.size()) - kListRows;
+    list_scroll_ = std::clamp(target, 0.0f, std::max(0, hidden) * kOption);
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
+void SettingsWindow::open_list(std::size_t index) {
+    expanded_ = items_[index].id;
+    list_hover_ = items_[index].selected;
+    list_scroll_ = 0;
+    scroll_list(index, (items_[index].selected - kListRows / 2) * kOption);  // the choice in view
+}
+
+void SettingsWindow::close_list() {
+    if (expanded_.empty()) return;
+    expanded_.clear();
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
+void SettingsWindow::choose(std::size_t index, int option) {
+    const Item item = items_[index];  // the callback rebuilds the rows
+    close_list();
+    if (option >= 0 && option < static_cast<int>(item.options.size()) && option != item.selected && item.changed) {
+        item.changed(option);
+    }
+    refresh();
+}
+
+void SettingsWindow::draw_list() {
+    const auto index = find(expanded_);
+    if (!index) return;
+    const Palette colors = palette(light_, backdrop_);
+    const Item& item = items_[*index];
+    const D2D1_RECT_F list = list_rect(*index);
+    auto back = colors.background;
+    back.a = 1;
+    canvas_.fill(rect(list.left - 1, list.top - 1, list.right + 1, list.bottom + 1), 9, colors.track);
+    canvas_.fill(list, 8, back);
+    canvas_.clip(rect(list.left, list.top + 4, list.right, list.bottom - 4));
+    for (std::size_t o = 0; o < item.options.size(); ++o) {
+        const float top = list.top + 4 + o * kOption - list_scroll_;
+        if (top + kOption < list.top || top > list.bottom) continue;
+        const bool chosen = static_cast<int>(o) == item.selected;
+        if (static_cast<int>(o) == list_hover_) canvas_.fill(rect(list.left + 4, top + 2, list.right - 4, top + kOption - 2), 6, colors.hover);
+        if (chosen) canvas_.fill(rect(list.left + 8, top + 11, list.left + 11, top + kOption - 11), 1.5f, colors.high);
+        canvas_.text(item.options[o], rect(list.left + 20, top, list.right - 16, top + kOption),
+                     chosen ? Canvas::Font::strong : Canvas::Font::text, colors.text);
+    }
+    canvas_.unclip();
+    const float all = item.options.size() * kOption, visible = list.bottom - list.top - 8;
+    if (all > visible) {
+        const float length = std::max(24.0f, visible * visible / all);
+        const float top = list.top + 4 + (visible - length) * list_scroll_ / (all - visible);
+        canvas_.fill(rect(list.right - 7, top, list.right - 3, top + length), 2, colors.secondary);
     }
 }
 
@@ -328,14 +403,6 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
         }
         canvas_.text(open ? L"\uE70E" : L"\uE70D", rect(control.right - 30, control.top, control.right - 6, control.bottom),
                      Canvas::Font::icon, colors.secondary, Canvas::Align::center);
-        if (!open) break;
-        for (std::size_t o = 0; o < item.options.size(); ++o) {
-            const float top = card.top + kRow + o * kOption;
-            const bool chosen = static_cast<int>(o) == item.selected;
-            if (chosen) canvas_.fill(rect(card.left + 8, top + 2, card.right - 8, top + kOption - 2), 6, colors.hover);
-            if (chosen) canvas_.fill(rect(card.left + 12, top + 11, card.left + 15, top + kOption - 11), 1.5f, colors.high);
-            canvas_.text(item.options[o], rect(card.left + 26, top, card.right - 16, top + kOption), Canvas::Font::text, colors.text);
-        }
         break;
     }
     case Item::Kind::slider: {
@@ -475,7 +542,7 @@ void SettingsWindow::leave_field() {
     KillTimer(window_, kCaretTimer);
     const auto index = find(id);
     // Search fields wait for Enter; values such as coordinates are saved on leaving.
-    if (index && items_[*index].button.empty() && !items_[*index].typed) submit(id);
+    if (index && items_[*index].button.empty()) submit(id);
 }
 
 void SettingsWindow::submit(const std::wstring& id) {
@@ -484,7 +551,7 @@ void SettingsWindow::submit(const std::wstring& id) {
     if (index && edit != edits_.end() && items_[*index].submitted) {
         const auto callback = items_[*index].submitted;  // the callback may rebuild the rows
         const std::wstring text = edit->second.text();
-        if (!items_[*index].button.empty()) edit->second.set(L"");
+        if (items_[*index].clears) edit->second.set(L"");
         callback(text);
     }
 }
@@ -501,19 +568,9 @@ void SettingsWindow::type(const std::wstring& text) {
     const auto index = find(focused_field_);
     if (edit == edits_.end() || !index) return;
     if (!edit->second.insert(text) && items_[*index].field_kind != FieldKind::text) show_hint(focused_field_, text_.numbers_only);
-    edited(focused_field_);
-}
-
-void SettingsWindow::edited(const std::wstring& id) {
     caret_on_ = true;
+    suggestion_ = -1;
     InvalidateRect(window_, nullptr, FALSE);
-    const auto index = find(id);
-    const auto edit = edits_.find(id);
-    if (index && edit != edits_.end() && items_[*index].typed) {
-        suggestion_ = -1;
-        const auto callback = items_[*index].typed;
-        callback(edit->second.text());
-    }
 }
 
 void SettingsWindow::pick(std::size_t index, int suggestion) {
@@ -572,17 +629,10 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
     case Item::Kind::toggle:
         if (item.toggled) item.toggled(!item.on);
         break;
-    case Item::Kind::choice: {
-        const float top = placed_[index].card.top + kRow;
-        if (expanded_ == item.id && at.y >= top) {
-            const int option = static_cast<int>((at.y - top) / kOption);
-            expanded_.clear();
-            if (option >= 0 && option < static_cast<int>(item.options.size()) && item.changed) item.changed(option);
-        } else {
-            expanded_ = expanded_ == item.id ? L"" : item.id;
-        }
+    case Item::Kind::choice:
+        if (expanded_ == item.id) close_list();
+        else open_list(index);
         break;
-    }
     case Item::Kind::segments: {
         const D2D1_RECT_F control = placed_[index].control;
         const int option = static_cast<int>((at.x - control.left) * item.options.size() / (control.right - control.left));
@@ -608,6 +658,13 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
 }
 
 void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
+    // An open list takes the click: an entry chooses, anything else only closes it.
+    if (const auto open = find(expanded_)) {
+        const int entry = list_entry(*open, at);
+        if (entry >= 0) choose(*open, entry);
+        else if (!inside(list_rect(*open), at)) close_list();
+        return;
+    }
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         if (inside(page_rect(i), at)) {
             select_page(i);
@@ -676,8 +733,8 @@ void SettingsWindow::key_down(int key) {
                 InvalidateRect(window_, nullptr, FALSE);
                 return;
             }
-            if (key == VK_RETURN) {
-                pick(*index, std::max(suggestion_, 0));
+            if (key == VK_RETURN && suggestion_ >= 0) {
+                pick(*index, suggestion_);
                 return;
             }
         }
@@ -701,7 +758,23 @@ void SettingsWindow::key_down(int key) {
         caret_on_ = true;
         InvalidateRect(window_, nullptr, FALSE);
         if (const auto still = edits_.find(focused_field_); still != edits_.end() && still->second.text() != before) {
-            edited(focused_field_);
+            suggestion_ = -1;
+        }
+        return;
+    }
+    if (const auto open = find(expanded_)) {
+        const int count = static_cast<int>(items_[*open].options.size());
+        if (key == VK_DOWN || key == VK_UP) {
+            list_hover_ = std::clamp(list_hover_ + (key == VK_DOWN ? 1 : -1), 0, count - 1);
+            if (list_hover_ * kOption < list_scroll_) scroll_list(*open, list_hover_ * kOption);
+            else if ((list_hover_ + 1) * kOption > list_scroll_ + kListRows * kOption) {
+                scroll_list(*open, (list_hover_ + 1 - kListRows) * kOption);
+            }
+            InvalidateRect(window_, nullptr, FALSE);
+        } else if (key == VK_RETURN || key == VK_SPACE) {
+            choose(*open, list_hover_);
+        } else if (key == VK_ESCAPE || key == VK_TAB) {
+            close_list();
         }
         return;
     }
@@ -807,6 +880,14 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             }
             return 0;
         }
+        if (const auto open = find(expanded_)) {
+            const int entry = list_entry(*open, at);
+            if (entry != list_hover_ && entry >= 0) {
+                list_hover_ = entry;
+                InvalidateRect(window_, nullptr, FALSE);
+            }
+            return 0;
+        }
         const auto index = item_at(at);
         if (index && items_[*index].kind == Item::Kind::field && !items_[*index].options.empty()) {
             const float below = at.y + page_scroll() - placed_[*index].card.top - kRow;
@@ -849,6 +930,10 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         selecting_ = false;
         return 0;
     case WM_MOUSEWHEEL:
+        if (const auto open = find(expanded_)) {
+            scroll_list(*open, list_scroll_ - GET_WHEEL_DELTA_WPARAM(wparam) * kOption * 2 / WHEEL_DELTA);
+            return 0;
+        }
         scroll_to(scroll_target_ - GET_WHEEL_DELTA_WPARAM(wparam) * 60.0f / WHEEL_DELTA);
         return 0;
     case WM_KEYDOWN:

@@ -32,5 +32,6 @@ TEST_CASE("a range is always usable") {
 TEST_CASE("inputs have readable names") {
     CHECK(input_name(0x11) == L"HDMI 1");
     CHECK(input_name(0x0F) == L"DisplayPort 1");
+    CHECK(input_name(0x13) == L"USB-C");
     CHECK(input_name(0x5A) == L"0x5A");
 }

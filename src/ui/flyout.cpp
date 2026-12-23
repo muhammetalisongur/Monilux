@@ -167,6 +167,13 @@ void Flyout::animate() {
     if (moving(GetTickCount64())) SetTimer(window_, kFrameTimer, kFrameMs, nullptr);
 }
 
+void Flyout::theme_changed() {
+    if (!window_) return;
+    light_ = apps_are_light();
+    backdrop_ = style_window(window_, light_, DWMSBT_TRANSIENTWINDOW);
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
 void Flyout::close() {
     if (!window_ || closing_) return;
     closing_ = true;
@@ -270,6 +277,7 @@ void Flyout::draw_footer(std::uint64_t now) {
     else if (button == 0) hint = strings_.settings;
     else if (button == 1) hint = linked_ ? strings_.each_monitor : strings_.one_slider;
     else if (button == 2) hint = strings_.read_again;
+    else if (button == 3) hint = strings_.theme;
     if (!hint.empty()) {
         const Rect leftmost = button_rect(buttons() - 1);
         canvas_.text(hint, D2D1::RectF(static_cast<float>(flyout::kPadding), static_cast<float>(leftmost.top),
@@ -277,8 +285,8 @@ void Flyout::draw_footer(std::uint64_t now) {
                      Canvas::Font::caption, colors.secondary);
     }
 
-    // Buttons from the end of the row: settings, link, refresh.
-    const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph};
+    // Buttons from the end of the row: settings, link, refresh, theme (what it switches to).
+    const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph, light_ ? L"\uE708" : L"\uE706"};
     for (int i = 0; i < buttons(); ++i) {
         const Rect r = button_rect(i);
         const float hover = button_hover_[i].at(now);
@@ -337,6 +345,7 @@ void Flyout::press(int button) {
     if (button == 0 && callbacks_.settings) callbacks_.settings();
     if (button == 1 && callbacks_.link) callbacks_.link();
     if (button == 2 && callbacks_.refresh) callbacks_.refresh();
+    if (button == 3 && callbacks_.theme) callbacks_.theme();
 }
 
 LRESULT CALLBACK Flyout::proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {

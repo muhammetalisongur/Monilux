@@ -82,12 +82,15 @@ their inputs there; `platform/` only reads inputs and applies results.
 ### Flyout and tray
 The tray icon's slider knob follows the brightness (the average of all monitors) in steps
 of ten; it is white or black by the taskbar theme and shows a sun by day, a crescent by
-night. The icons are drawn ahead of time and embedded, so nothing is drawn at run time.
+night. These icons are drawn ahead of time and embedded.
 
 The settings window offers two other icons, the Windows sun and the Windows monitor glyph,
-drawn from the installed icon font. The knob movement can be turned off (the knob then
-rests where the application icon has it), and an optional short animation plays when the
-brightness changes, never while idle. The tray menu only has Open, Settings and Exit.
+drawn from the installed icon font. The sun has long rays from 50 % up and short ones below,
+and becomes a crescent at night. The knob movement can be turned off (the knob then rests
+where the application icon has it). An optional short animation plays when the brightness
+changes, never while idle: the knob glides, the sun turns by one ray, the monitor grows.
+The tray menu has Open, Settings, Exit and, when night light follows day and night, Not
+tonight.
 
 Monitors are read once at start, so the first open shows real values.
 
@@ -112,7 +115,8 @@ While locked no other automatic change writes to a monitor.
 
 ### Sun
 The location is chosen in one of three ways: read once from Windows when the user presses
-the button, picked from suggestions while typing a city or neighbourhood, or typed as
+the button, picked from the results of a city or neighbourhood search (sent only on the
+Search button or Enter), or typed as
 latitude and longitude. It can be removed. Periods: sunrise, solar noon, sunset start, dusk, night, each with a level per
 monitor. A preset is applied only when the period changes, so manual changes stay until
 then. Days without a sunrise or sunset (polar regions) keep the period that matches the
@@ -131,10 +135,12 @@ for, contrast, and where the monitor reports them input source, speaker volume a
 ### Night light
 There is no official API. Monilux edits the CloudStore value only when its bytes match the
 known structure; otherwise it changes nothing and says so in settings. On at sunset, off
-at sunrise. "Not tonight" in the tray menu skips the next activation.
+at sunrise, or at the user's own times. "Not tonight" skips the current night. The written
+form was compared byte for byte with what Windows 11 (build 26100) itself writes.
 
 ### Theme and wallpaper
-Theme: automatic, always light, always dark, or do not touch. The system mode is written
+Theme: day and night, always light, always dark, or do not touch (the default). A button in
+the flyout switches between light and dark. The system mode is written
 and broadcast first, then the app mode, because writing both at once can leave the
 taskbars of other monitors in the old colour. Changes wait until the lock screen is gone.
 
@@ -164,6 +170,7 @@ it never downloads or runs anything.
   controls): selection, clipboard and caret included. Number fields drop anything else
   while typing and pasting, with a short message.
 - A page shows only what belongs to the chosen option.
+- A long list of choices opens over the page and scrolls by itself.
 - Right-to-left languages mirror the layout.
 - Accessibility: every custom control is reachable by keyboard and exposed to screen
   readers through UI Automation.

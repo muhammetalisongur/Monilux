@@ -40,6 +40,9 @@ bool animations_enabled() {
 }
 
 bool style_window(HWND window, bool light, DWM_SYSTEMBACKDROP_TYPE type) {
+    // A backdrop that is already on keeps its old colours: set it up afresh.
+    const DWM_SYSTEMBACKDROP_TYPE off = DWMSBT_NONE;
+    DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &off, sizeof(off));
     const BOOL dark = !light;
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     const DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;

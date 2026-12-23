@@ -21,6 +21,7 @@ constexpr UINT kWheelMessage = WM_APP + 3;
 constexpr UINT kCommandOpen = 1;
 constexpr UINT kCommandExit = 2;
 constexpr UINT kCommandSettings = 3;
+constexpr UINT kCommandSkipNight = 4;
 constexpr UINT_PTR kIconTimer = 1;
 constexpr UINT kIconFrameMs = 35;
 constexpr int kWheelStep = 5;
@@ -37,9 +38,10 @@ Controller::Controller(HINSTANCE instance, HWND window)
       flyout_({
           [this] {
               return FlyoutText{tr("refreshing"), tr("up_to_date"), tr("one_slider"), tr("each_monitor"), tr("read_again"),
-                                tr("settings"), rtl_language()};
+                                tr("settings"), tr("toggle_theme"), rtl_language()};
           },
           [this] { open_settings(); },
+          [this] { toggle_theme(); },
           [this](int row, int percent) { level_from_user(row, percent); },
           [this] {
               linked_ = !linked_;
@@ -102,8 +104,10 @@ void Controller::update_icon() {
     const auto sun = current_sun();
     look.night = sun && sun->dark();
     look.scale = 100;
+    look.angle = 0;
 
     const int level = state_.monitors.empty() ? -1 : linked_level();
+    look.bright = bright_sun(level);
     const bool follows = settings_.get_int("tray", "knob", 1) != 0;
     target_step_ = follows && level >= 0 ? (level + 5) / 10 : kRestStep;
 
@@ -131,6 +135,9 @@ void Controller::animate_icon() {
     if (look.style == TrayStyle::monilux) {
         look.step = approach(look.step, target_step_);
         done = look.step == target_step_;
+    } else if (look.style == TrayStyle::sun && !look.night) {
+        look.angle = spin_angle(pulse_frame_++);
+        done = pulse_frame_ >= kSpinFrames;
     } else {
         look.scale = pulse_scale(pulse_frame_++);
         done = pulse_frame_ >= kPulseFrames;
@@ -270,6 +277,10 @@ void Controller::show_menu(POINT at) {
     if (!menu) return;
     AppendMenuW(menu, MF_STRING, kCommandOpen, tr("open").c_str());
     AppendMenuW(menu, MF_STRING, kCommandSettings, tr("settings").c_str());
+    if (night_follows()) {
+        const UINT checked = settings_.get_int("night", "skip", 0) ? MF_CHECKED : MF_UNCHECKED;
+        AppendMenuW(menu, MF_STRING | checked, kCommandSkipNight, tr("not_tonight").c_str());
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCommandExit, tr("exit").c_str());
     SetMenuDefaultItem(menu, kCommandOpen, FALSE);
@@ -324,6 +335,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandOpen) open_flyout();
         if (LOWORD(wparam) == kCommandExit) DestroyWindow(window_);
         if (LOWORD(wparam) == kCommandSettings) open_settings();
+        if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
         return true;
     case WM_TIMER:
         if (wparam != kIconTimer) return false;
@@ -338,7 +350,10 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         refresh();
         return false;
     case WM_SETTINGCHANGE:
-        if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) update_icon();
+        if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) {
+            update_icon();
+            flyout_.theme_changed();
+        }
         return false;
     default:
         return false;
