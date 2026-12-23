@@ -6,6 +6,7 @@
 
 #include "app/monitor_service.h"
 #include "app/tray.h"
+#include "app/tray_icons.h"
 #include "core/refresh_gate.h"
 #include "core/settings.h"
 #include "ui/flyout.h"
@@ -33,6 +34,9 @@ private:
     void apply_wheel();
     void on_tray(WPARAM wparam, LPARAM lparam);
     void update_icon();
+    void show_icon(const TrayLook& look);
+    void animate_icon();
+    void set_tray_option(UINT command);
     void show_menu(POINT at);
 
     HINSTANCE instance_;
@@ -45,7 +49,10 @@ private:
     int wheel_delta_ = 0;
     ULONGLONG flyout_closed_at_ = 0;
     HICON icon_ = nullptr;
-    int icon_id_ = 0;
+    TrayLook look_;              // what the tray shows now
+    int target_step_ = 5;
+    int shown_level_ = -1;       // level behind the icon, -1 before the first reading
+    int pulse_frame_ = 0;
     Tray tray_;
     MonitorService monitors_;
     Flyout flyout_;

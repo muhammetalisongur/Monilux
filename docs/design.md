@@ -84,6 +84,10 @@ The tray icon's slider knob follows the brightness (the average of all monitors)
 of ten; it is white or black by the taskbar theme and shows a sun by day, a crescent by
 night. The icons are drawn ahead of time and embedded, so nothing is drawn at run time.
 
+The tray menu offers two other icons, the Windows sun and the Windows monitor glyph, drawn
+from the installed icon font. The knob movement can be turned off, and an optional short
+animation plays when the brightness changes, never while idle.
+
 Monitors are read once at start, so the first open shows real values.
 
 Left click opens the flyout: one slider per monitor, or one linked slider. Buttons for

@@ -18,6 +18,11 @@ constexpr UINT kSnapshotMessage = WM_APP + 2;
 constexpr UINT kWheelMessage = WM_APP + 3;
 constexpr UINT kCommandOpen = 1;
 constexpr UINT kCommandExit = 2;
+constexpr UINT kCommandStyle = 10;  // + TrayStyle
+constexpr UINT kCommandKnob = 20;
+constexpr UINT kCommandAnimate = 21;
+constexpr UINT_PTR kIconTimer = 1;
+constexpr UINT kIconFrameMs = 35;
 constexpr int kWheelStep = 5;
 constexpr ULONGLONG kFreshMs = 3000;
 
@@ -60,17 +65,69 @@ Controller::~Controller() {
     if (icon_) DestroyIcon(icon_);
 }
 
-void Controller::update_icon() {
-    // Before the first reading the knob sits in the middle. Night forms follow with the sun times.
-    const int level = state_.monitors.empty() ? 50 : linked_level();
-    const int resource = IDI_TRAY_FIRST + tray_icon_index(false, taskbar_is_light(), level);
-    if (resource == icon_id_) return;
-    HICON icon = nullptr;
-    if (FAILED(LoadIconMetric(instance_, MAKEINTRESOURCEW(resource), LIM_SMALL, &icon))) return;
+void Controller::show_icon(const TrayLook& look) {
+    const HICON icon = make_tray_icon(instance_, look);
+    if (!icon) return;
     tray_.set_icon(icon);
     if (icon_) DestroyIcon(icon_);
     icon_ = icon;
-    icon_id_ = resource;
+    look_ = look;
+}
+
+void Controller::update_icon() {
+    TrayLook look = look_;
+    look.style = parse_tray_style(settings_.get("tray", "style"));
+    look.light_taskbar = taskbar_is_light();
+    look.night = false;  // the night forms follow with the sun times
+    look.scale = 100;
+
+    const int level = state_.monitors.empty() ? -1 : linked_level();
+    const bool follows = settings_.get_int("tray", "knob", 1) != 0;
+    target_step_ = follows && level >= 0 ? (level + 5) / 10 : 5;
+
+    BOOL motion = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &motion, 0);
+    const bool changed = shown_level_ >= 0 && level >= 0 && level != shown_level_;
+    const bool animate = motion && changed && settings_.get_int("tray", "animate", 0) != 0;
+    shown_level_ = level;
+
+    if (animate && look.style == TrayStyle::monilux) {
+        if (target_step_ != look_.step) SetTimer(window_, kIconTimer, kIconFrameMs, nullptr);
+    } else if (animate) {
+        pulse_frame_ = 0;
+        SetTimer(window_, kIconTimer, kIconFrameMs, nullptr);
+    } else {
+        look.step = target_step_;
+    }
+    if (!icon_ || !(look == look_)) show_icon(look);
+}
+
+// Runs only while the icon is moving.
+void Controller::animate_icon() {
+    TrayLook look = look_;
+    bool done;
+    if (look.style == TrayStyle::monilux) {
+        look.step = approach(look.step, target_step_);
+        done = look.step == target_step_;
+    } else {
+        look.scale = pulse_scale(pulse_frame_++);
+        done = pulse_frame_ >= kPulseFrames;
+    }
+    if (!(look == look_)) show_icon(look);
+    if (done) KillTimer(window_, kIconTimer);
+}
+
+void Controller::set_tray_option(UINT command) {
+    if (command == kCommandKnob) {
+        settings_.set("tray", "knob", settings_.get_int("tray", "knob", 1) ? "0" : "1");
+    } else if (command == kCommandAnimate) {
+        settings_.set("tray", "animate", settings_.get_int("tray", "animate", 0) ? "0" : "1");
+    } else {
+        settings_.set("tray", "style", to_string(static_cast<TrayStyle>(command - kCommandStyle)));
+    }
+    save_settings(settings_);
+    KillTimer(window_, kIconTimer);
+    update_icon();
 }
 
 int Controller::linked_level() const {
@@ -166,6 +223,20 @@ void Controller::show_menu(POINT at) {
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
     AppendMenuW(menu, MF_STRING, kCommandOpen, L"Brightness");
+    if (HMENU icons = CreatePopupMenu()) {
+        const auto style = parse_tray_style(settings_.get("tray", "style"));
+        AppendMenuW(icons, MF_STRING, kCommandStyle + static_cast<UINT>(TrayStyle::monilux), L"Monilux");
+        AppendMenuW(icons, MF_STRING, kCommandStyle + static_cast<UINT>(TrayStyle::sun), L"Windows sun");
+        AppendMenuW(icons, MF_STRING, kCommandStyle + static_cast<UINT>(TrayStyle::monitor), L"Windows monitor");
+        CheckMenuRadioItem(icons, kCommandStyle, kCommandStyle + 2, kCommandStyle + static_cast<UINT>(style), MF_BYCOMMAND);
+        AppendMenuW(icons, MF_SEPARATOR, 0, nullptr);
+        const UINT knob = (settings_.get_int("tray", "knob", 1) ? MF_CHECKED : MF_UNCHECKED) |
+                          (style == TrayStyle::monilux ? MF_ENABLED : MF_GRAYED);
+        AppendMenuW(icons, MF_STRING | knob, kCommandKnob, L"Knob follows brightness");
+        AppendMenuW(icons, MF_STRING | (settings_.get_int("tray", "animate", 0) ? MF_CHECKED : MF_UNCHECKED),
+                    kCommandAnimate, L"Animate on change");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(icons), L"Tray icon");  // destroyed with the menu
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCommandExit, L"Exit");
     SetMenuDefaultItem(menu, kCommandOpen, FALSE);
@@ -215,6 +286,11 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_COMMAND:
         if (LOWORD(wparam) == kCommandOpen) open_flyout();
         if (LOWORD(wparam) == kCommandExit) DestroyWindow(window_);
+        if (LOWORD(wparam) >= kCommandStyle) set_tray_option(LOWORD(wparam));
+        return true;
+    case WM_TIMER:
+        if (wparam != kIconTimer) return false;
+        animate_icon();
         return true;
     case WM_DISPLAYCHANGE:
         monitors_.displays_changed();

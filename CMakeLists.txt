@@ -12,6 +12,7 @@ add_library(monilux_core STATIC
     src/core/monitor_labels.cpp
     src/core/refresh_gate.cpp
     src/core/settings.cpp
+    src/core/tray_style.cpp
     src/core/tween.cpp
     src/core/vcp.cpp
     src/core/worker.cpp)
@@ -34,6 +35,7 @@ add_executable(Monilux WIN32
     src/app/main.cpp
     src/app/monitor_service.cpp
     src/app/tray.cpp
+    src/app/tray_icons.cpp
     src/app/tray_wheel.cpp
     src/platform/ddc.cpp
     src/platform/displays.cpp
@@ -54,6 +56,7 @@ add_executable(monilux_tests
     tests/test_monitor_labels.cpp
     tests/test_refresh_gate.cpp
     tests/test_settings.cpp
+    tests/test_tray_style.cpp
     tests/test_tween.cpp
     tests/test_vcp.cpp
     tests/test_worker.cpp)
