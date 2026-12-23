@@ -23,6 +23,7 @@ MonitorService::MonitorService(HWND window, UINT message) : window_(window), mes
 MonitorService::~MonitorService() {
     worker_.post("close", [this] {
         ddc_.close();
+        panel_.unwatch();
         panel_.disconnect();
         if (com_) CoUninitialize();
     });
@@ -41,6 +42,56 @@ void MonitorService::displays_changed() {
 
 void MonitorService::release_panel() {
     worker_.post("release", [this] { panel_.disconnect(); });
+}
+
+void MonitorService::open_ddc() {
+    if (open_) return;
+    ddc_.open(active_displays());
+    open_ = true;
+}
+
+void MonitorService::write_power(const std::vector<std::wstring>& ids, bool on) {
+    constexpr std::uint32_t kOn = 1, kOff = 4;
+    open_ddc();
+    for (const auto& id : ids) {
+        if (!ddc_.set(id, vcp::kPower, on ? kOn : kOff)) {
+            ddc_.open(active_displays());
+            ddc_.set(id, vcp::kPower, on ? kOn : kOff);
+        }
+    }
+}
+
+// Off and on share a key: a quick unlock replaces a pending power off.
+void MonitorService::set_power(const std::vector<std::wstring>& ids, bool on, DWORD delay_ms) {
+    worker_.post("power", [this, ids, on, delay_ms] {
+        if (delay_ms) Sleep(delay_ms);  // monitors and driver are still waking after unlock
+        write_power(ids, on);
+    });
+}
+
+void MonitorService::toggle_power(const std::vector<std::wstring>& ids) {
+    worker_.post("power", [this, ids] {
+        open_ddc();
+        bool any_on = false;
+        for (const auto& id : ids) {
+            const auto state = ddc_.get(id, vcp::kPower);
+            if (state && state->current == 1) any_on = true;
+        }
+        write_power(ids, !any_on);
+    });
+}
+
+void MonitorService::watch_panel(bool watch, UINT message) {
+    worker_.post("watch", [this, watch, message] {
+        if (watch) panel_.watch(window_, message);
+        else panel_.unwatch();
+    });
+}
+
+void MonitorService::read_panel(UINT message) {
+    worker_.post("read_panel", [this, message] {
+        if (const auto level = panel_.level()) PostMessageW(window_, message, static_cast<WPARAM>(*level), 0);
+    });
 }
 
 void MonitorService::set_brightness(const std::wstring& id, bool internal, int percent) {

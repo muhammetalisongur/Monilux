@@ -36,9 +36,16 @@ public:
     void set_brightness(const std::wstring& id, bool internal, int percent);
     void displays_changed();
     void release_panel();
+    void set_power(const std::vector<std::wstring>& ids, bool on, DWORD delay_ms);
+    void toggle_power(const std::vector<std::wstring>& ids);
+    // Panel changes and read_panel() post `message` with the level in WPARAM.
+    void watch_panel(bool watch, UINT message);
+    void read_panel(UINT message);
 
 private:
     void read_all();
+    void open_ddc();
+    void write_power(const std::vector<std::wstring>& ids, bool on);
 
     HWND window_;
     UINT message_;

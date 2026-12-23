@@ -31,6 +31,15 @@ void Tray::set_tip(const std::wstring& tip) {
     if (added_) Shell_NotifyIconW(NIM_MODIFY, &data_);
 }
 
+void Tray::notify(const std::wstring& text) {
+    if (!added_) return;
+    NOTIFYICONDATAW data = data_;
+    data.uFlags = NIF_INFO;
+    StringCchCopyW(data.szInfoTitle, ARRAYSIZE(data.szInfoTitle), L"Monilux");
+    StringCchCopyW(data.szInfo, ARRAYSIZE(data.szInfo), text.c_str());
+    Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
 bool Tray::bounds(RECT& out) const {
     NOTIFYICONIDENTIFIER id{sizeof(id)};
     id.hWnd = data_.hWnd;

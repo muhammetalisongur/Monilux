@@ -9,6 +9,9 @@ add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 add_library(monilux_core STATIC
     src/core/flyout_layout.cpp
+    src/core/key_binding.cpp
+    src/core/schedule.cpp
+    src/core/sun.cpp
     src/core/monitor_labels.cpp
     src/core/refresh_gate.cpp
     src/core/settings.cpp
@@ -32,6 +35,9 @@ set_source_files_properties(res/monilux.rc PROPERTIES OBJECT_DEPENDS ${GENERATED
 add_executable(Monilux WIN32
     ${GENERATED_DIR}/tray-icons.rc
     src/app/controller.cpp
+    src/app/controller_events.cpp
+    src/app/keys.cpp
+    src/platform/location.cpp
     src/app/main.cpp
     src/app/monitor_service.cpp
     src/app/tray.cpp
@@ -46,13 +52,16 @@ add_executable(Monilux WIN32
     res/monilux.manifest)
 set_source_files_properties(${GENERATED_DIR}/tray-icons.rc PROPERTIES HEADER_FILE_ONLY ON)
 target_include_directories(Monilux PRIVATE ${GENERATED_DIR})
-target_link_libraries(Monilux PRIVATE monilux_core comctl32 comsuppw d2d1 dwmapi dwrite dxva2 ole32 oleaut32 shcore shell32 wbemuuid)
+target_link_libraries(Monilux PRIVATE monilux_core comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 shcore shell32 wbemuuid windowsapp wtsapi32)
 target_link_options(Monilux PRIVATE "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
 
 enable_testing()
 add_executable(monilux_tests
     tests/test_main.cpp
     tests/test_flyout_layout.cpp
+    tests/test_key_binding.cpp
+    tests/test_schedule.cpp
+    tests/test_sun.cpp
     tests/test_monitor_labels.cpp
     tests/test_refresh_gate.cpp
     tests/test_settings.cpp

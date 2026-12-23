@@ -11,6 +11,9 @@
 #include "../../res/resource.h"
 
 namespace monilux {
+
+std::string monitor_section(const std::wstring& id);  // controller_events.cpp
+
 namespace {
 
 constexpr UINT kTrayMessage = WM_APP + 1;
@@ -21,6 +24,9 @@ constexpr UINT kCommandExit = 2;
 constexpr UINT kCommandStyle = 10;  // + TrayStyle
 constexpr UINT kCommandKnob = 20;
 constexpr UINT kCommandAnimate = 21;
+constexpr UINT kCommandSun = 30;
+constexpr UINT kCommandLocation = 31;
+constexpr UINT kCommandPower = 100;  // + monitor index
 constexpr UINT_PTR kIconTimer = 1;
 constexpr UINT kIconFrameMs = 35;
 constexpr int kWheelStep = 5;
@@ -56,9 +62,11 @@ Controller::Controller(HINSTANCE instance, HWND window)
     tray_.add(window_, kTrayMessage, icon_);
     // Read once at start, so the first open already shows the real values.
     refresh();
+    start_events();
 }
 
 Controller::~Controller() {
+    stop_events();
     TrayWheel::stop();
     flyout_.close();
     tray_.remove();
@@ -78,7 +86,8 @@ void Controller::update_icon() {
     TrayLook look = look_;
     look.style = parse_tray_style(settings_.get("tray", "style"));
     look.light_taskbar = taskbar_is_light();
-    look.night = false;  // the night forms follow with the sun times
+    const auto sun = current_sun();
+    look.night = sun && sun->dark();
     look.scale = 100;
 
     const int level = state_.monitors.empty() ? -1 : linked_level();
@@ -156,7 +165,10 @@ void Controller::level_from_user(int row, int percent) {
     } else if (row < static_cast<int>(state_.monitors.size())) {
         MonitorState& monitor = state_.monitors[row];
         monitor.percent = percent;
-        if (monitor.internal) state_.panel = percent;
+        if (monitor.internal) {
+            state_.panel = percent;
+            panel_written_at_ = GetTickCount64();
+        }
         monitors_.set_brightness(monitor.id, monitor.internal, percent);
         update_icon();
     }
@@ -168,7 +180,10 @@ void Controller::set_all(int percent) {
         monitor.percent = percent;
         monitors_.set_brightness(monitor.id, monitor.internal, percent);
     }
-    if (state_.panel) state_.panel = percent;
+    if (state_.panel) {
+        state_.panel = percent;
+        panel_written_at_ = GetTickCount64();
+    }
     update_icon();
 }
 
@@ -196,6 +211,8 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     update_icon();
     flyout_.update(rows(), linked_);
     flyout_.set_busy(false);
+    watch_panel();
+    run_schedule();
     if (wheel_delta_) apply_wheel();
 }
 
@@ -212,11 +229,7 @@ void Controller::apply_wheel() {
     const int notches = wheel_delta_ / WHEEL_DELTA;
     wheel_delta_ -= notches * WHEEL_DELTA;
     if (!notches || state_.monitors.empty()) return;
-    const int level = std::clamp(linked_level() + notches * kWheelStep, 0, 100);
-    set_all(level);
-    synced_at_ = GetTickCount64();
-    tray_.set_tip(L"Monilux - " + std::to_wstring(level) + L"%");
-    flyout_.update(rows(), linked_);
+    step_levels(notches);
 }
 
 void Controller::show_menu(POINT at) {
@@ -237,6 +250,7 @@ void Controller::show_menu(POINT at) {
                     kCommandAnimate, L"Animate on change");
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(icons), L"Tray icon");  // destroyed with the menu
     }
+    add_menu_items(menu);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCommandExit, L"Exit");
     SetMenuDefaultItem(menu, kCommandOpen, FALSE);
@@ -267,7 +281,40 @@ void Controller::on_tray(WPARAM wparam, LPARAM lparam) {
     }
 }
 
+void Controller::add_menu_items(HMENU menu) {
+    if (HMENU lock = CreatePopupMenu()) {
+        for (std::size_t i = 0; i < state_.monitors.size(); ++i) {
+            const MonitorState& monitor = state_.monitors[i];
+            if (monitor.internal) continue;
+            const bool on = settings_.get_int(monitor_section(monitor.id), "power", 0) != 0;
+            AppendMenuW(lock, MF_STRING | (on ? MF_CHECKED : MF_UNCHECKED), kCommandPower + i, monitor.label.c_str());
+        }
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(lock), L"Turn off on lock");
+    }
+    const UINT sun = (settings_.get_int("sun", "enabled", 0) ? MF_CHECKED : MF_UNCHECKED) |
+                     (position() ? MF_ENABLED : MF_GRAYED);
+    AppendMenuW(menu, MF_STRING | sun, kCommandSun, L"Brightness by sun");
+    AppendMenuW(menu, MF_STRING, kCommandLocation, L"Use Windows location");
+}
+
+void Controller::run_command(UINT command) {
+    if (command == kCommandSun) {
+        const bool enable = !settings_.get_int("sun", "enabled", 0);
+        settings_.set("sun", "enabled", enable ? "1" : "0");
+        settings_.set("sun", "applied", "0");  // apply the current period at once
+        save_settings(settings_);
+        run_schedule();
+    } else if (command == kCommandLocation) {
+        request_location();
+    } else if (command >= kCommandPower && command - kCommandPower < state_.monitors.size()) {
+        const std::string section = monitor_section(state_.monitors[command - kCommandPower].id);
+        settings_.set(section, "power", settings_.get_int(section, "power", 0) ? "0" : "1");
+        save_settings(settings_);
+    }
+}
+
 bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
+    if (handle_event(message, wparam, lparam)) return true;
     static const UINT taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
     if (message == taskbar_created) {
         tray_.add(window_, kTrayMessage, icon_);
@@ -286,7 +333,8 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_COMMAND:
         if (LOWORD(wparam) == kCommandOpen) open_flyout();
         if (LOWORD(wparam) == kCommandExit) DestroyWindow(window_);
-        if (LOWORD(wparam) >= kCommandStyle) set_tray_option(LOWORD(wparam));
+        if (LOWORD(wparam) >= kCommandStyle && LOWORD(wparam) <= kCommandAnimate) set_tray_option(LOWORD(wparam));
+        run_command(LOWORD(wparam));
         return true;
     case WM_TIMER:
         if (wparam != kIconTimer) return false;

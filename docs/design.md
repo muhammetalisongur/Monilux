@@ -55,7 +55,7 @@ their inputs there; `platform/` only reads inputs and applies results.
 | Brightness keys | Raw input, HID consumer usages 0x6F / 0x70 |
 | Assigned keys | `RegisterHotKey`; a low-level hook only for a key that cannot be registered |
 | Laptop panel level changed | `WmiMonitorBrightnessEvent` (asynchronous sink) |
-| Next sun event | one waitable timer set to the next transition |
+| Next sun event | one timer set to the next transition |
 | Clock, time zone, resume from sleep | `WM_TIMECHANGE`, `WM_POWERBROADCAST` (the timer is re-armed) |
 | Theme changed | `WM_SETTINGCHANGE` |
 | Full-screen app | `SHQueryUserNotificationState` when a change is due; foreground `WinEvent` hook only while a change is waiting |
@@ -104,6 +104,10 @@ while the key is held. Events caused by Monilux's own panel writes are ignored.
 ### Assigned keys
 Actions: brightness up, brightness down, monitors off / on. Assigned with "press a key".
 Win+L cannot be changed or blocked and is rejected with a message.
+
+Until the settings window exists, the tray menu selects the monitors that are turned off on
+lock, switches "Brightness by sun" and reads the Windows location; levels and assigned keys are
+in the settings file.
 
 ### Lock
 On lock the selected monitors are switched off; on unlock they are switched on again.

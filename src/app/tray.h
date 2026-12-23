@@ -19,6 +19,7 @@ public:
     void set_icon(HICON icon);
     void set_tip(const std::wstring& tip);
     bool bounds(RECT& out) const;
+    void notify(const std::wstring& text);
     void remove();
 
 private:

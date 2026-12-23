@@ -21,12 +21,68 @@ ComPtr<IWbemClassObject> first_instance(IWbemServices* services, const wchar_t* 
     return instance;
 }
 
+class Sink final : public IWbemObjectSink {
+public:
+    Sink(HWND window, UINT message) : window_(window), message_(message) {}
+
+    STDMETHODIMP QueryInterface(REFIID id, void** out) override {
+        if (id != IID_IUnknown && id != IID_IWbemObjectSink) {
+            *out = nullptr;
+            return E_NOINTERFACE;
+        }
+        *out = static_cast<IWbemObjectSink*>(this);
+        AddRef();
+        return S_OK;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return InterlockedIncrement(&references_); }
+    STDMETHODIMP_(ULONG) Release() override {
+        const ULONG left = InterlockedDecrement(&references_);
+        if (!left) delete this;
+        return left;
+    }
+    STDMETHODIMP Indicate(long count, IWbemClassObject** events) override {
+        for (long i = 0; i < count; ++i) {
+            _variant_t value;
+            if (SUCCEEDED(events[i]->Get(L"Brightness", 0, &value, nullptr, nullptr)) && value.vt == VT_UI1) {
+                PostMessageW(window_, message_, value.bVal, 0);
+            }
+        }
+        return WBEM_S_NO_ERROR;
+    }
+    STDMETHODIMP SetStatus(long, HRESULT, BSTR, IWbemClassObject*) override { return WBEM_S_NO_ERROR; }
+
+private:
+    HWND window_;
+    UINT message_;
+    ULONG references_ = 0;
+};
+
 }  // namespace
 
 Panel::Panel() = default;
 Panel::~Panel() = default;
 
-void Panel::disconnect() { services_.Reset(); }
+bool Panel::watch(HWND window, UINT message) {
+    if (sink_) return true;
+    if (!connect()) return false;
+    ComPtr<IWbemObjectSink> sink = new Sink(window, message);
+    if (FAILED(services_->ExecNotificationQueryAsync(_bstr_t(L"WQL"), _bstr_t(L"SELECT * FROM WmiMonitorBrightnessEvent"),
+                                                     0, nullptr, sink.Get()))) {
+        return false;
+    }
+    sink_ = sink;
+    return true;
+}
+
+void Panel::unwatch() {
+    if (sink_ && services_) services_->CancelAsyncCall(sink_.Get());
+    sink_.Reset();
+}
+
+// The connection stays while the panel is watched.
+void Panel::disconnect() {
+    if (!sink_) services_.Reset();
+}
 
 bool Panel::connect() {
     if (services_) return true;
