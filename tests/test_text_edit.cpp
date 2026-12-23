@@ -24,7 +24,7 @@ TEST_CASE("number fields accept a comma as separator and only one minus at the s
 
 TEST_CASE("editing with caret and selection") {
     TextEdit field;
-    field.set(L"kayseri");
+    field.set(L"antalya");
     field.left(false);
     field.backspace();
     CHECK(field.text() == L"kaysei");
