@@ -84,9 +84,10 @@ The tray icon's slider knob follows the brightness (the average of all monitors)
 of ten; it is white or black by the taskbar theme and shows a sun by day, a crescent by
 night. The icons are drawn ahead of time and embedded, so nothing is drawn at run time.
 
-The tray menu offers two other icons, the Windows sun and the Windows monitor glyph, drawn
-from the installed icon font. The knob movement can be turned off, and an optional short
-animation plays when the brightness changes, never while idle.
+The settings window offers two other icons, the Windows sun and the Windows monitor glyph,
+drawn from the installed icon font. The knob movement can be turned off (the knob then
+rests where the application icon has it), and an optional short animation plays when the
+brightness changes, never while idle. The tray menu only has Open, Settings and Exit.
 
 Monitors are read once at start, so the first open shows real values.
 
@@ -105,17 +106,14 @@ while the key is held. Events caused by Monilux's own panel writes are ignored.
 Actions: brightness up, brightness down, monitors off / on. Assigned with "press a key".
 Win+L cannot be changed or blocked and is rejected with a message.
 
-Until the settings window exists, the tray menu selects the monitors that are turned off on
-lock, switches "Brightness by sun" and reads the Windows location; levels and assigned keys are
-in the settings file.
-
 ### Lock
 On lock the selected monitors are switched off; on unlock they are switched on again.
 While locked no other automatic change writes to a monitor.
 
 ### Sun
-Latitude and longitude typed by hand or read once from Windows location when the user
-asks. Periods: sunrise, solar noon, sunset start, dusk, night, each with a level per
+The location is chosen in one of three ways: read once from Windows when the user presses
+the button, picked from suggestions while typing a city or neighbourhood, or typed as
+latitude and longitude. It can be removed. Periods: sunrise, solar noon, sunset start, dusk, night, each with a level per
 monitor. A preset is applied only when the period changes, so manual changes stay until
 then. Days without a sunrise or sunset (polar regions) keep the period that matches the
 sun's height.
@@ -152,9 +150,10 @@ it never downloads or runs anything.
 - Windows 11: rounded corners, Mica behind the settings window, Acrylic behind the flyout,
   through `DwmSetWindowAttribute`. Windows 10 gets a solid background.
 - Light and dark follow the system.
-- Number fields are native edit controls with one shared filter: non-digits are dropped
-  while typing and pasting, with a short message. Latitude and longitude also allow one
-  leading minus and one decimal separator.
+- Text and number fields are drawn by Monilux (the backdrop does not mix with native edit
+  controls): selection, clipboard and caret included. Number fields drop anything else
+  while typing and pasting, with a short message.
+- A page shows only what belongs to the chosen option.
 - Right-to-left languages mirror the layout.
 - Accessibility: every custom control is reachable by keyboard and exposed to screen
   readers through UI Automation.
@@ -190,9 +189,11 @@ uninstaller.
 
 ## 9. Privacy
 
-Monilux sends nothing about the user anywhere. The only network request is the optional
-update check. Location is read only when the user presses the button and stays in the
-settings file.
+Monilux collects nothing. It uses the network only when asked: the city search sends what
+is typed in that field to a Photon server (photon.komoot.io by default, changeable in the
+settings file as `search_server` under `[location]`), and the optional update check asks
+for the latest release. Location is read from Windows only when the user presses the button,
+and stays in the settings file.
 
 ## 10. Testing
 
