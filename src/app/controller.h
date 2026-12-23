@@ -55,6 +55,7 @@ private:
     void apply_wheel();
     void on_tray(WPARAM wparam, LPARAM lparam);
     void update_icon();
+    void update_tip();
     void show_icon(const TrayLook& look);
     void animate_icon();
     void show_menu(POINT at);
@@ -132,6 +133,7 @@ private:
     int shown_level_ = -1;       // level behind the icon, -1 before the first reading
     int pulse_frame_ = 0;
     Tray tray_;
+    std::wstring tip_;           // what its tooltip says
     bool locked_ = false;
     // A monitor that is off can drop out of the list: remember what was switched.
     std::vector<std::wstring> switched_;
@@ -147,6 +149,7 @@ private:
     bool search_busy_ = false;
     std::vector<MonitorDetails> details_;
     bool details_requested_ = false;
+    bool details_ready_ = false;  // the answer is in, even if it is empty
     std::wstring selected_monitor_;  // on the Monitors page
     int levels_target_ = 0;      // 0 all monitors, else monitor index + 1
     bool bad_time_ = false;

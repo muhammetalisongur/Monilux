@@ -117,12 +117,17 @@ void Controller::profiles_page(std::vector<Item>& items) {
     };
     items.push_back(name);
 
-    Item save = make(Item::Kind::action, L"profile.save" + suffix, tr("profile_save"));
-    save.detail = tr(profile_saved(id) ? "profile_save_detail" : "profile_empty");
-    save.button = tr("save");
-    save.quiet = profile_saved(id);
-    save.clicked = [this, id] { capture_profile(id); };
-    items.push_back(save);
+    // Saved before the monitors have answered, the contrast would be missing.
+    if (!details_ready_) {
+        items.push_back(make(Item::Kind::note, L"profile.reading" + suffix, tr("refreshing")));
+    } else {
+        Item save = make(Item::Kind::action, L"profile.save" + suffix, tr("profile_save"));
+        save.detail = tr(profile_saved(id) ? "profile_save_detail" : "profile_empty");
+        save.button = tr("save");
+        save.quiet = profile_saved(id);
+        save.clicked = [this, id] { capture_profile(id); };
+        items.push_back(save);
+    }
     if (profile_saved(id)) {
         Item apply = make(Item::Kind::action, L"profile.apply" + suffix, tr("profile_apply"));
         apply.button = tr("apply");

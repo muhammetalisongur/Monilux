@@ -77,6 +77,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
     update_icon();
     // At sign-in the taskbar may not exist yet; TaskbarCreated adds the icon then.
     tray_.add(window_, kTrayMessage, icon_);
+    tip_.clear();
     // Read once at start, so the first open already shows the real values.
     refresh();
     start_events();
@@ -128,6 +129,22 @@ void Controller::update_icon() {
         look.step = target_step_;
     }
     if (!icon_ || !(look == look_)) show_icon(look);
+    update_tip();
+}
+
+// One number when the monitors agree, otherwise one line each.
+void Controller::update_tip() {
+    std::wstring tip = L"Monilux";
+    bool same = true;
+    for (const auto& monitor : state_.monitors) same = same && monitor.percent == state_.monitors.front().percent;
+    if (!state_.monitors.empty() && same) {
+        tip += L" - " + std::to_wstring(state_.monitors.front().percent) + L"%";
+    } else {
+        for (const auto& monitor : state_.monitors) tip += L"\n" + monitor.label + L": " + std::to_wstring(monitor.percent) + L"%";
+    }
+    if (tip == tip_) return;
+    tip_ = tip;
+    tray_.set_tip(tip);
 }
 
 // Runs only while the icon is moving.
@@ -194,6 +211,7 @@ void Controller::apply_monitor_settings() {
 
 void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details) {
     details_ = std::move(*details);
+    details_ready_ = true;
     settings_window_.refresh();
 }
 
@@ -211,6 +229,7 @@ void Controller::level_from_user(int row, int percent) {
             update_icon();
         }
     }
+    settings_window_.refresh();
 }
 
 void Controller::set_all(int percent) {
@@ -326,6 +345,8 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     static const UINT taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
     if (message == taskbar_created) {
         tray_.add(window_, kTrayMessage, icon_);
+        tip_.clear();
+        update_tip();
         return true;
     }
     switch (message) {
@@ -356,6 +377,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         monitors_.displays_changed();
         details_.clear();
         details_requested_ = false;
+        details_ready_ = false;
         gate_.changed();
         synced_at_ = 0;
         refresh();

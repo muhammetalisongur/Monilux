@@ -95,6 +95,8 @@ void Controller::step_levels(int notches) {
         write(monitor);
     }
     update_icon();
+    flyout_.update(rows(), linked_);
+    settings_window_.refresh();
 }
 
 std::vector<std::wstring> Controller::power_targets() const {
