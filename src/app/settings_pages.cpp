@@ -14,7 +14,9 @@
 namespace monilux {
 namespace {
 
-constexpr wchar_t kDefaultServer[] = L"nominatim.openstreetmap.org";
+constexpr wchar_t kDefaultServer[] = L"photon.komoot.io";
+constexpr UINT kTypingPauseMs = 400;
+constexpr std::size_t kShortestQuery = 3;
 constexpr const char* kPeriodLabels[kPeriods] = {"sunrise", "solar_noon", "sunset_start", "dusk", "night"};
 
 Item make(Item::Kind kind, const wchar_t* id, std::wstring label = {}) {
@@ -114,8 +116,7 @@ void Controller::general_page(std::vector<Item>& items) {
     };
     items.push_back(icon);
     Item knob = toggle(L"tray.knob", "knob", "tray", "knob", true, [this] { update_icon(); });
-    knob.enabled = style == TrayStyle::monilux;
-    items.push_back(knob);
+    if (style == TrayStyle::monilux) items.push_back(knob);
     items.push_back(toggle(L"tray.animate", "animate", "tray", "animate", false));
 }
 
@@ -153,69 +154,87 @@ void Controller::monitors_page(std::vector<Item>& items) {
 
 void Controller::sun_page(std::vector<Item>& items) {
     const auto at = position();
+    const std::string method = settings_.get("location", "method", "search");
+
+    items.push_back(make(Item::Kind::heading, L"h.location", tr("location")));
+    Item selector = make(Item::Kind::segments, L"location.method");
+    selector.options = {tr("method_windows"), tr("method_search"), tr("method_coordinates")};
+    selector.selected = method == "windows" ? 0 : method == "coordinates" ? 2 : 1;
+    selector.changed = [this](int index) {
+        constexpr const char* names[] = {"windows", "search", "coordinates"};
+        store("location", "method", names[index]);
+        places_.clear();
+        search_status_.clear();
+    };
+    items.push_back(selector);
+
+    // The chosen place, however it was found, with a way to remove it.
+    if (at) {
+        const std::wstring place = widen(settings_.get("sun", "place"));
+        Item current = make(Item::Kind::action, L"location.current", place.empty() ? tr("location") : place);
+        current.detail = degrees(settings_.get("sun", "latitude")) + L", " + degrees(settings_.get("sun", "longitude"));
+        current.button = tr("remove");
+        current.quiet = true;
+        current.clicked = [this] { remove_location(); };
+        items.push_back(current);
+    }
+
+    if (selector.selected == 0) {
+        Item windows = make(Item::Kind::action, L"location.windows", tr("location"));
+        windows.button = tr("use_windows");
+        windows.clicked = [this] { request_location(); };
+        items.push_back(windows);
+    } else if (selector.selected == 1) {
+        Item search = make(Item::Kind::field, L"location.search", tr("search"));
+        search.value = search_text_;
+        search.placeholder = tr("search_hint");
+        for (const auto& found : places_) search.options.push_back(found.name);
+        search.typed = [this](const std::wstring& text) { on_typed(text); };
+        search.changed = [this](int index) {
+            if (index < static_cast<int>(places_.size())) choose_place(places_[index]);
+        };
+        items.push_back(search);
+    } else {
+        const auto coordinate = [&](const wchar_t* id, const char* label, const char* key, double limit) {
+            Item field = make(Item::Kind::field, id, tr(label));
+            field.field_kind = FieldKind::number;
+            field.value = degrees(settings_.get("sun", key));
+            field.submitted = [this, key = std::string(key), limit, shown = field.value](const std::wstring& text) {
+                if (text == shown) return;
+                wchar_t* end = nullptr;
+                const double value = std::wcstod(text.c_str(), &end);
+                if (!text.empty() && (*end != L'\0' || !std::isfinite(value) || std::abs(value) > limit)) {
+                    search_status_ = "out_of_range";
+                } else {
+                    store("sun", key, text.empty() ? "" : narrow(text));
+                    store("sun", "place", "");
+                    search_status_.clear();
+                    run_schedule();
+                }
+                settings_window_.refresh();
+            };
+            items.push_back(field);
+        };
+        coordinate(L"location.latitude", "latitude", "latitude", 90);
+        coordinate(L"location.longitude", "longitude", "longitude", 180);
+    }
+    if (!search_status_.empty()) items.push_back(make(Item::Kind::note, L"search.status", tr(search_status_.c_str())));
+    if (selector.selected == 1) items.push_back(make(Item::Kind::note, L"search.privacy", tr("search_privacy")));
+
+    // Nothing below makes sense before there is a location.
+    if (!at) {
+        items.push_back(make(Item::Kind::note, L"sun.first", tr("needs_location")));
+        return;
+    }
+    items.push_back(make(Item::Kind::heading, L"h.levels", tr("levels")));
     Item enable = toggle(L"sun.enabled", "sun_enable", "sun", "enabled", false, [this] {
         store("sun", "applied", "0");  // apply the current period at once
         run_schedule();
     });
-    enable.enabled = at.has_value();
-    enable.detail = tr(at ? "sun_enable_detail" : "needs_location");
+    enable.detail = tr("sun_enable_detail");
     items.push_back(enable);
+    if (!enable.on) return;
 
-    items.push_back(make(Item::Kind::heading, L"h.location", tr("location")));
-    Item windows = make(Item::Kind::action, L"location.windows", tr("location"));
-    windows.detail = at ? degrees(settings_.get("sun", "latitude")) + L", " + degrees(settings_.get("sun", "longitude")) +
-                              (settings_.get("sun", "place").empty() ? L"" : L"  " + widen(settings_.get("sun", "place")))
-                        : tr("location_none");
-    windows.button = tr("use_windows");
-    windows.clicked = [this] { request_location(); };
-    items.push_back(windows);
-
-    Item search = make(Item::Kind::field, L"location.search", tr("search"));
-    search.value = search_text_;
-    search.options = {tr("search_hint")};
-    search.button = tr("search_button");
-    search.submitted = [this](const std::wstring& query) { this->search(query); };
-    items.push_back(search);
-    if (!search_status_.empty()) items.push_back(make(Item::Kind::note, L"search.status", tr(search_status_.c_str())));
-    for (std::size_t i = 0; i < places_.size(); ++i) {
-        Item result = make(Item::Kind::result, (L"place." + std::to_wstring(i)).c_str(), places_[i].name);
-        result.clicked = [this, place = places_[i]] {
-            settings_.set("sun", "latitude", std::to_string(place.latitude));
-            settings_.set("sun", "longitude", std::to_string(place.longitude));
-            settings_.set("sun", "place", narrow(place.name.substr(0, place.name.find(L','))));
-            save_settings(settings_);
-            places_.clear();
-            search_status_ = "location_saved";
-            run_schedule();
-        };
-        items.push_back(result);
-    }
-    items.push_back(make(Item::Kind::note, L"search.privacy", tr("search_privacy")));
-
-    const auto coordinate = [&](const wchar_t* id, const char* label, const char* key, double limit) {
-        Item field = make(Item::Kind::field, id, tr(label));
-        field.field_kind = FieldKind::number;
-        field.value = degrees(settings_.get("sun", key));
-        field.submitted = [this, key = std::string(key), limit, shown = field.value](const std::wstring& text) {
-            if (text == shown) return;
-            wchar_t* end = nullptr;
-            const double value = std::wcstod(text.c_str(), &end);
-            if (!text.empty() && (*end != L'\0' || !std::isfinite(value) || std::abs(value) > limit)) {
-                search_status_ = "out_of_range";
-            } else {
-                store("sun", key, text.empty() ? "" : narrow(text));
-                store("sun", "place", "");
-                search_status_.clear();
-                run_schedule();
-            }
-            settings_window_.refresh();
-        };
-        items.push_back(field);
-    };
-    coordinate(L"location.latitude", "latitude", "latitude", 90);
-    coordinate(L"location.longitude", "longitude", "longitude", 180);
-
-    items.push_back(make(Item::Kind::heading, L"h.levels", tr("levels")));
     Item target = make(Item::Kind::choice, L"levels.target", tr("levels_for"));
     target.options.push_back(tr("all_monitors"));
     for (const auto& monitor : state_.monitors) target.options.push_back(monitor.label);
@@ -262,20 +281,53 @@ void Controller::about_page(std::vector<Item>& items) {
     items.push_back(make(Item::Kind::note, L"privacy", tr("privacy")));
 }
 
-void Controller::search(const std::wstring& query) {
-    // One request at a time, on request only: the server's usage policy.
-    if (search_busy_ || query.empty()) return;
-    search_busy_ = true;
-    search_text_ = query;
-    search_status_ = "searching";
+void Controller::on_typed(const std::wstring& text) {
+    search_text_ = text;
+    KillTimer(window_, kTypeTimer);
+    if (text.size() >= kShortestQuery) {
+        SetTimer(window_, kTypeTimer, kTypingPauseMs, nullptr);
+    } else if (!places_.empty() || !search_status_.empty()) {
+        places_.clear();
+        search_status_.clear();
+        searched_.clear();
+        settings_window_.refresh();
+    }
+}
+
+void Controller::choose_place(const Place& chosen) {
+    const Place place = chosen;  // clearing the list below destroys the original
+    settings_.set("sun", "latitude", std::to_string(place.latitude));
+    settings_.set("sun", "longitude", std::to_string(place.longitude));
+    settings_.set("sun", "place", narrow(place.name.substr(0, place.name.find(L','))));
+    save_settings(settings_);
     places_.clear();
+    search_text_.clear();
+    searched_.clear();
+    search_status_.clear();
+    run_schedule();
+}
+
+// Without a location there is no sun: the automation goes off with it.
+void Controller::remove_location() {
+    for (const char* key : {"latitude", "longitude", "place"}) settings_.set("sun", key, "");
+    settings_.set("sun", "enabled", "0");
+    save_settings(settings_);
+    search_status_.clear();
+    run_schedule();
+    update_icon();
+}
+
+// One request at a time; whatever was typed meanwhile is asked for when it returns.
+void Controller::search() {
+    if (search_busy_ || search_text_ == searched_ || search_text_.size() < kShortestQuery) return;
+    search_busy_ = true;
+    searched_ = search_text_;
+    const std::wstring query = searched_;
+    search_status_ = "searching";
     std::wstring server = widen(settings_.get("location", "search_server"));
     if (server.empty()) server = kDefaultServer;
     searching_ = std::jthread([window = window_, server, query, language = widen(current_language())] {
-        const ULONGLONG started = GetTickCount64();
         auto result = std::make_unique<SearchResult>(search_places(server, query, language));
-        const ULONGLONG spent = GetTickCount64() - started;
-        if (spent < 1000) Sleep(static_cast<DWORD>(1000 - spent));  // at most one request per second
         if (PostMessageW(window, kSearchMessage, 0, reinterpret_cast<LPARAM>(result.get()))) result.release();
     });
     settings_window_.refresh();
@@ -283,9 +335,13 @@ void Controller::search(const std::wstring& query) {
 
 void Controller::on_search(std::unique_ptr<SearchResult> result) {
     search_busy_ = false;
-    places_ = std::move(result->places);
-    search_status_ = !result->ok ? "search_failed" : places_.empty() ? "search_none" : "";
-    settings_window_.refresh();
+    // Outdated: the field was emptied, or a place was chosen meanwhile.
+    if (search_text_.size() >= kShortestQuery) {
+        places_ = std::move(result->places);
+        search_status_ = !result->ok ? "search_failed" : places_.empty() ? "search_none" : "";
+        settings_window_.refresh();
+        if (search_text_ != searched_) SetTimer(window_, kTypeTimer, kTypingPauseMs, nullptr);
+    }
 }
 
 }  // namespace monilux

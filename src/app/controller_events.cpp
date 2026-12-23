@@ -228,6 +228,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
             on_wheel(held_direction_ * kKeyNotches * WHEEL_DELTA);
             if (++repeats_ >= kMaxRepeats) KillTimer(window_, kRepeatTimer);
             else SetTimer(window_, kRepeatTimer, kRepeatMs, nullptr);
+        } else if (wparam == kTypeTimer) {
+            KillTimer(window_, kTypeTimer);
+            search();
         } else if (wparam == kSyncTimer) {
             KillTimer(window_, kSyncTimer);
             monitors_.read_panel(kPanelSync);

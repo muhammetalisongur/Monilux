@@ -20,6 +20,7 @@
 namespace monilux {
 
 inline constexpr UINT kSearchMessage = WM_APP + 13;
+inline constexpr UINT_PTR kTypeTimer = 5;  // fires once, shortly after the last key
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
 // Owns the tray icon, the flyout and the last known monitor state. UI thread only.
@@ -59,7 +60,10 @@ private:
     Item toggle(const wchar_t* id, const char* label, const char* section, const char* key, bool fallback,
                 std::function<void()> after = {});
     void store(const std::string& section, const std::string& key, const std::string& value);
-    void search(const std::wstring& query);
+    void on_typed(const std::wstring& text);  // live place search
+    void search();
+    void choose_place(const Place& place);
+    void remove_location();
     void apply_language();
     void on_search(std::unique_ptr<SearchResult> result);
 
@@ -106,7 +110,7 @@ private:
     std::unique_ptr<Keys> keys_;
     std::jthread searching_;
     std::vector<Place> places_;
-    std::wstring search_text_;
+    std::wstring search_text_, searched_;
     std::string search_status_;  // a string key, empty when there is nothing to say
     bool search_busy_ = false;
     int levels_target_ = 0;      // 0 all monitors, else monitor index + 1

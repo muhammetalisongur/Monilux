@@ -17,23 +17,26 @@ namespace monilux {
 
 // One row of a page. The window only draws rows and reports what the user did.
 struct Item {
-    enum class Kind { heading, toggle, choice, slider, action, field, key, note, result };
+    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note };
     Kind kind = Kind::note;
     std::wstring id;       // stable across rebuilds: animation and editing state hang on it
     std::wstring label;
     std::wstring detail;
     std::wstring button;   // action and field rows
     std::wstring value;    // field content, key name
-    std::vector<std::wstring> options;
+    std::wstring placeholder;           // field: shown while empty
+    std::vector<std::wstring> options;  // choice and segments; field: suggestions under it
     int selected = 0;
     int level = 0;         // slider, 0 .. 100
     bool on = false;
     bool enabled = true;
+    bool quiet = false;    // action: a secondary button
     FieldKind field_kind = FieldKind::text;
 
     std::function<void(bool)> toggled;
-    std::function<void(int)> changed;                   // choice index or slider value
-    std::function<void()> clicked;                      // action and result rows
+    std::function<void(int)> changed;                   // chosen option, suggestion or slider value
+    std::function<void()> clicked;                      // action rows
+    std::function<void(const std::wstring&)> typed;     // field: every change
     std::function<void(const std::wstring&)> submitted;  // field: Enter, its button or leaving it
     std::function<void(std::optional<KeyBinding>)> captured;
 };
@@ -84,6 +87,8 @@ private:
     void leave_field();
     void submit(const std::wstring& id);
     void type(const std::wstring& text);
+    void edited(const std::wstring& id);  // the content of a field changed
+    void pick(std::size_t index, int suggestion);
     void set_slider(std::size_t index, float x);
     void scroll_to(float target);
     D2D1_POINT_2F point(LPARAM lparam) const;  // in unmirrored layout coordinates
@@ -111,6 +116,8 @@ private:
     std::wstring focused_field_, expanded_, capturing_, hint_id_, hint_, dragging_;
     std::wstring hovered_;
     int hovered_page_ = -1;
+    int suggestion_ = -1;  // highlighted entry under the focused field
+    D2D1_POINT_2F pointer_{};
     int focus_ = -1;  // keyboard focus on an item, -1 until Tab is used
     Tween enter_, scroll_, selection_;
     float scroll_target_ = 0;

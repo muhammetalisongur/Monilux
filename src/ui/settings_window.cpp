@@ -144,8 +144,8 @@ void SettingsWindow::layout() {
         case Item::Kind::note:
             height = canvas_.text_height(item.label, detail_width, Canvas::Font::caption) + 12;
             break;
-        case Item::Kind::result:
-            height = 44;
+        case Item::Kind::field:
+            if (!item.options.empty()) height += item.options.size() * kOption + 8;
             break;
         case Item::Kind::choice:
             if (expanded_ == item.id) height += item.options.size() * kOption + 8;
@@ -159,6 +159,7 @@ void SettingsWindow::layout() {
         switch (item.kind) {
         case Item::Kind::toggle: p.control = rect(right - 44, middle - 11, right, middle + 11); break;
         case Item::Kind::choice: p.control = rect(right - 230, middle - 17, right, middle + 17); break;
+        case Item::Kind::segments: p.control = rect(kContentLeft + 12, middle - 18, right + 4, middle + 18); break;
         case Item::Kind::slider: p.control = rect(right - 320, middle - 14, right - 56, middle + 14); break;
         case Item::Kind::action:
         case Item::Kind::key: {
@@ -170,7 +171,7 @@ void SettingsWindow::layout() {
             const float w = item.button.empty() ? 0 : std::max(90.0f, canvas_.text_width(item.button, Canvas::Font::text) + 28);
             if (w > 0) p.button = rect(right - w, middle - 17, right, middle + 17);
             const float field_right = w > 0 ? right - w - 8 : right;
-            const float field_width = w > 0 ? 260.0f : 230.0f;
+            const float field_width = item.typed ? 340.0f : w > 0 ? 260.0f : 230.0f;
             p.control = rect(field_right - field_width, middle - 17, field_right, middle + 17);
             break;
         }
@@ -277,8 +278,16 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
     canvas_.fill(card, 8, back);
     if (focus_ == static_cast<int>(index)) canvas_.outline(card, 8, colors.high);
 
-    if (item.kind == Item::Kind::result) {
-        canvas_.text(item.label, rect(card.left + 16, card.top, card.right - 16, card.bottom), Canvas::Font::text, colors.text);
+    if (item.kind == Item::Kind::segments) {
+        canvas_.fill(control, 8, colors.hover);
+        const float width = (control.right - control.left) / item.options.size();
+        for (std::size_t o = 0; o < item.options.size(); ++o) {
+            const D2D1_RECT_F cell = rect(control.left + o * width + 3, control.top + 3, control.left + (o + 1) * width - 3, control.bottom - 3);
+            const bool chosen = static_cast<int>(o) == item.selected;
+            if (chosen) canvas_.fill(cell, 6, colors.high);
+            canvas_.text(item.options[o], cell, chosen ? Canvas::Font::strong : Canvas::Font::text,
+                         chosen ? D2D1::ColorF(0x1B1B1F) : colors.text, Canvas::Align::center);
+        }
         return;
     }
 
@@ -346,7 +355,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
         break;
     }
     case Item::Kind::action:
-        draw_button(button, item.button, true);
+        draw_button(button, item.button, !item.quiet);
         break;
     case Item::Kind::key:
         canvas_.text(item.value, rect(card.left + 16, card.top, button.left - 14, card.top + kRow), Canvas::Font::strong,
@@ -362,9 +371,9 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
         const std::wstring& content = edit.text();
         const D2D1_RECT_F area = rect(control.left + 10, control.top, control.right - 10, control.bottom);
         if (content.empty() && !focused) {
-            canvas_.text(item.value.empty() ? item.options.empty() ? L"" : item.options.front() : item.value, area,
-                         Canvas::Font::text, colors.secondary);
+            canvas_.text(item.placeholder, area, Canvas::Font::text, colors.secondary);
         } else {
+            if (content.empty()) canvas_.text(item.placeholder, area, Canvas::Font::text, colors.secondary);
             canvas_.clip(area);
             const float width = area.right - area.left;
             const float caret = canvas_.offset_of(content, edit.caret(), Canvas::Font::text);
@@ -385,6 +394,13 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
             canvas_.unclip();
         }
         if (!item.button.empty()) draw_button(button, item.button, true);
+        for (std::size_t o = 0; o < item.options.size(); ++o) {
+            const float top = card.top + kRow + o * kOption;
+            if (static_cast<int>(o) == suggestion_) canvas_.fill(rect(card.left + 8, top + 2, card.right - 8, top + kOption - 2), 6, colors.hover);
+            canvas_.text(L"\uE707", rect(card.left + 14, top, card.left + 36, top + kOption), Canvas::Font::icon, colors.secondary,
+                         Canvas::Align::center);
+            canvas_.text(item.options[o], rect(card.left + 46, top, card.right - 16, top + kOption), Canvas::Font::text, colors.text);
+        }
         break;
     }
     default:
@@ -447,6 +463,7 @@ void SettingsWindow::focus_field(const std::wstring& id) {
     if (focused_field_ == id) return;
     leave_field();
     focused_field_ = id;
+    suggestion_ = -1;
     caret_on_ = true;
     SetTimer(window_, kCaretTimer, std::max(GetCaretBlinkTime(), 200u), nullptr);
 }
@@ -458,7 +475,7 @@ void SettingsWindow::leave_field() {
     KillTimer(window_, kCaretTimer);
     const auto index = find(id);
     // Search fields wait for Enter; values such as coordinates are saved on leaving.
-    if (index && items_[*index].button.empty()) submit(id);
+    if (index && items_[*index].button.empty() && !items_[*index].typed) submit(id);
 }
 
 void SettingsWindow::submit(const std::wstring& id) {
@@ -483,8 +500,29 @@ void SettingsWindow::type(const std::wstring& text) {
     const auto index = find(focused_field_);
     if (edit == edits_.end() || !index) return;
     if (!edit->second.insert(text) && items_[*index].field_kind == FieldKind::number) show_hint(focused_field_, text_.numbers_only);
+    edited(focused_field_);
+}
+
+void SettingsWindow::edited(const std::wstring& id) {
     caret_on_ = true;
     InvalidateRect(window_, nullptr, FALSE);
+    const auto index = find(id);
+    const auto edit = edits_.find(id);
+    if (index && edit != edits_.end() && items_[*index].typed) {
+        suggestion_ = -1;
+        const auto callback = items_[*index].typed;
+        callback(edit->second.text());
+    }
+}
+
+void SettingsWindow::pick(std::size_t index, int suggestion) {
+    const Item item = items_[index];
+    if (suggestion < 0 || suggestion >= static_cast<int>(item.options.size())) return;
+    focused_field_.clear();
+    suggestion_ = -1;
+    KillTimer(window_, kCaretTimer);
+    if (item.changed) item.changed(suggestion);
+    refresh();
 }
 
 void SettingsWindow::stop_capture() {
@@ -544,8 +582,13 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
         }
         break;
     }
+    case Item::Kind::segments: {
+        const D2D1_RECT_F control = placed_[index].control;
+        const int option = static_cast<int>((at.x - control.left) * item.options.size() / (control.right - control.left));
+        if (option >= 0 && option < static_cast<int>(item.options.size()) && option != item.selected && item.changed) item.changed(option);
+        break;
+    }
     case Item::Kind::action:
-    case Item::Kind::result:
         if (item.clicked) item.clicked();
         break;
     case Item::Kind::key:
@@ -585,7 +628,9 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
             set_slider(*index, content.x);
         }
     } else if (item.kind == Item::Kind::field) {
-        if (inside(p.button, content)) {
+        if (!item.options.empty() && content.y >= p.card.top + kRow) {
+            pick(*index, static_cast<int>((content.y - p.card.top - kRow) / kOption));
+        } else if (inside(p.button, content)) {
             submit(item.id);
         } else if (inside(p.control, content)) {
             const std::wstring id = item.id;
@@ -600,6 +645,8 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
         if (inside(p.button, content)) activate(*index, content);
     } else if (item.kind == Item::Kind::action) {
         if (inside(p.button, content)) activate(*index, content);
+    } else if (item.kind == Item::Kind::segments) {
+        if (inside(p.control, content)) activate(*index, content);
     } else {
         activate(*index, content);
     }
@@ -616,6 +663,19 @@ void SettingsWindow::key_down(int key) {
         const auto found = edits_.find(focused_field_);
         if (found == edits_.end()) return;
         TextEdit& edit = found->second;
+        if (const auto index = find(focused_field_); index && !items_[*index].options.empty()) {
+            const int count = static_cast<int>(items_[*index].options.size());
+            if (key == VK_DOWN || key == VK_UP) {
+                suggestion_ = (suggestion_ + (key == VK_DOWN ? 1 : count) + (suggestion_ < 0 && key == VK_UP ? 1 : 0)) % count;
+                InvalidateRect(window_, nullptr, FALSE);
+                return;
+            }
+            if (key == VK_RETURN) {
+                pick(*index, std::max(suggestion_, 0));
+                return;
+            }
+        }
+        const std::wstring before = edit.text();
         if (key == VK_RETURN) submit(focused_field_);
         else if (key == VK_ESCAPE) focused_field_.clear(), KillTimer(window_, kCaretTimer), refresh();
         else if (key == VK_LEFT) rtl_ ? edit.right(shift) : edit.left(shift);
@@ -630,9 +690,13 @@ void SettingsWindow::key_down(int key) {
             if (key == 'X') edit.erase();
         } else if (control && key == 'V') {
             type(clipboard_text(window_));
+            return;
         }
         caret_on_ = true;
         InvalidateRect(window_, nullptr, FALSE);
+        if (const auto still = edits_.find(focused_field_); still != edits_.end() && still->second.text() != before) {
+            edited(focused_field_);
+        }
         return;
     }
     if (key == VK_ESCAPE) {
@@ -663,7 +727,7 @@ void SettingsWindow::key_down(int key) {
         if (item.kind == Item::Kind::slider) {
             const int step = key == VK_LEFT ? -1 : key == VK_RIGHT ? 1 : key == VK_PRIOR ? 10 : key == VK_NEXT ? -10 : 0;
             if (step && item.changed) item.changed(std::clamp(item.level + step, 0, 100)), refresh();
-        } else if (item.kind == Item::Kind::choice && (key == VK_LEFT || key == VK_RIGHT)) {
+        } else if ((item.kind == Item::Kind::choice || item.kind == Item::Kind::segments) && (key == VK_LEFT || key == VK_RIGHT)) {
             const int count = static_cast<int>(item.options.size());
             if (count && item.changed) item.changed((item.selected + (key == VK_RIGHT ? 1 : count - 1)) % count), refresh();
         } else if (key == VK_RETURN || key == VK_SPACE) {
@@ -738,6 +802,14 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         const auto index = item_at(at);
+        if (index && items_[*index].kind == Item::Kind::field && !items_[*index].options.empty()) {
+            const float below = at.y + page_scroll() - placed_[*index].card.top - kRow;
+            const int entry = below < 0 ? -1 : static_cast<int>(below / kOption);
+            if (entry != suggestion_) {
+                suggestion_ = entry;
+                InvalidateRect(window_, nullptr, FALSE);
+            }
+        }
         const std::wstring now_hovered = index ? items_[*index].id : L"";
         int page = -1;
         for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
@@ -814,7 +886,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         hint_id_.clear();
         dragging_.clear();
         hovered_.clear();
-        focus_ = hovered_page_ = -1;
+        focus_ = hovered_page_ = suggestion_ = -1;
         scroll_target_ = 0;
         scroll_.set(0);
         tracking_ = selecting_ = false;

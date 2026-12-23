@@ -16,8 +16,8 @@ struct SearchResult {
     std::vector<Place> places;
 };
 
-// One search on a Nominatim server, on the user's request only (its usage policy forbids
-// searching while typing). Blocks: not on the UI thread.
+// Cities and neighbourhoods matching what was typed so far, from a Photon server (made
+// for search-as-you-type; keep requests few). Blocks: not on the UI thread.
 SearchResult search_places(const std::wstring& server, const std::wstring& query, const std::wstring& language);
 
 }  // namespace monilux
