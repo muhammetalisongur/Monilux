@@ -18,6 +18,7 @@ add_library(monilux_core STATIC
     src/core/monitor_prefs.cpp
     src/core/clock_schedule.cpp
     src/core/night_light.cpp
+    src/core/profiles.cpp
     src/core/monitor_labels.cpp
     src/core/refresh_gate.cpp
     src/core/settings.cpp
@@ -53,6 +54,7 @@ add_executable(Monilux WIN32
     src/app/controller.cpp
     src/app/controller_events.cpp
     src/app/controller_theme.cpp
+    src/app/controller_profiles.cpp
     src/platform/appearance.cpp
     src/app/key_names.cpp
     src/app/language.cpp
@@ -91,6 +93,7 @@ add_executable(monilux_tests
     tests/test_schedule.cpp
     tests/test_clock_schedule.cpp
     tests/test_night_light.cpp
+    tests/test_profiles.cpp
     tests/test_sun.cpp
     tests/test_monitor_labels.cpp
     tests/test_monitor_prefs.cpp

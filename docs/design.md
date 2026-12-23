@@ -149,8 +149,10 @@ The default is **do not touch**. A wallpaper the user picked is never replaced u
 user chose one of the other options.
 
 ### Profiles
-Named sets (Work, Film, Game to start with) of per-monitor levels, night light and theme.
-Automatic changes pause while a full-screen application is in front.
+Named sets (Work, Film, Game to start with) of per-monitor brightness and contrast, and
+optionally night light and theme. Saved from the current values, applied from settings or the
+tray menu. Automatic changes pause while a full-screen application is in front; only then is
+it looked at again, once a minute. This can be turned off.
 
 ### Input source, volume, idle dimming, updates
 Input source, speaker volume and mute appear only on monitors that report them. Idle

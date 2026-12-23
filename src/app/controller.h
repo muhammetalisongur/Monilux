@@ -73,6 +73,12 @@ private:
     void store(const std::string& section, const std::string& key, const std::string& value);
     void search(const std::wstring& query);
     void theme_page(std::vector<Item>& items);
+    // controller_profiles.cpp
+    std::wstring profile_name(int id) const;
+    bool profile_saved(int id) const;
+    void capture_profile(int id);
+    void apply_profile(int id);
+    void profiles_page(std::vector<Item>& items);
     // controller_theme.cpp
     std::optional<DayNight> day_night() const;
     std::int64_t apply_appearance();
@@ -144,6 +150,7 @@ private:
     std::wstring selected_monitor_;  // on the Monitors page
     int levels_target_ = 0;      // 0 all monitors, else monitor index + 1
     bool bad_time_ = false;
+    int selected_profile_ = 0;   // on the Profiles page
     std::jthread locating_;
     MonitorService monitors_;
     Flyout flyout_;

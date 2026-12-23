@@ -8,6 +8,7 @@
 #include "app/language.h"
 #include "app/tray_wheel.h"
 #include "core/flyout_layout.h"
+#include "core/profiles.h"
 #include "platform/system.h"
 #include "../../res/resource.h"
 
@@ -22,6 +23,7 @@ constexpr UINT kCommandOpen = 1;
 constexpr UINT kCommandExit = 2;
 constexpr UINT kCommandSettings = 3;
 constexpr UINT kCommandSkipNight = 4;
+constexpr UINT kCommandProfile = 100;  // plus the profile id
 constexpr UINT_PTR kIconTimer = 1;
 constexpr UINT kIconFrameMs = 35;
 constexpr int kWheelStep = 5;
@@ -281,6 +283,14 @@ void Controller::show_menu(POINT at) {
         const UINT checked = settings_.get_int("night", "skip", 0) ? MF_CHECKED : MF_UNCHECKED;
         AppendMenuW(menu, MF_STRING | checked, kCommandSkipNight, tr("not_tonight").c_str());
     }
+    // Saved profiles are one click away.
+    bool separated = false;
+    for (const int id : profile_ids(settings_)) {
+        if (!profile_saved(id)) continue;
+        if (!separated) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        separated = true;
+        AppendMenuW(menu, MF_STRING, kCommandProfile + id, profile_name(id).c_str());
+    }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCommandExit, tr("exit").c_str());
     SetMenuDefaultItem(menu, kCommandOpen, FALSE);
@@ -336,6 +346,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandExit) DestroyWindow(window_);
         if (LOWORD(wparam) == kCommandSettings) open_settings();
         if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
+        if (LOWORD(wparam) > kCommandProfile) apply_profile(LOWORD(wparam) - kCommandProfile);
         return true;
     case WM_TIMER:
         if (wparam != kIconTimer) return false;

@@ -76,8 +76,13 @@ void MonitorService::set_feature(const std::wstring& id, std::uint8_t code, int 
     const std::string key = "feature:" + std::to_string(code) + ":" + std::to_string(std::hash<std::wstring>{}(id));
     worker_.post(key, [this, id, code, percent] {
         open_ddc();
-        const auto known = feature_maximum_.find(id + static_cast<wchar_t>(code));
-        ddc_.set(id, code, from_percent(percent, known == feature_maximum_.end() ? 100 : known->second));
+        auto known = feature_maximum_.find(id + static_cast<wchar_t>(code));
+        if (known == feature_maximum_.end()) {  // a profile may write what was never read
+            const auto value = ddc_.get(id, code);
+            if (!value || !value->maximum) return;
+            known = feature_maximum_.emplace(id + static_cast<wchar_t>(code), value->maximum).first;
+        }
+        ddc_.set(id, code, from_percent(percent, known->second));
     });
 }
 

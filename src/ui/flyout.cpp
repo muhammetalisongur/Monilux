@@ -285,8 +285,8 @@ void Flyout::draw_footer(std::uint64_t now) {
                      Canvas::Font::caption, colors.secondary);
     }
 
-    // Buttons from the end of the row: settings, link, refresh, theme (what it switches to).
-    const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph, light_ ? L"\uE708" : L"\uE706"};
+    // Buttons from the end of the row: settings, link, refresh, theme (drawn, no glyph).
+    const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph};
     for (int i = 0; i < buttons(); ++i) {
         const Rect r = button_rect(i);
         const float hover = button_hover_[i].at(now);
@@ -300,7 +300,16 @@ void Flyout::draw_footer(std::uint64_t now) {
         const bool turning = i == 2 && animations_ && (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs));
         const float angle = turning ? static_cast<float>((now - busy_since_) % kTurnMs) * 360.0f / kTurnMs : 0.0f;
         const D2D1_POINT_2F centre{(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f};
-        canvas_.turned_text(glyphs[i], to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, centre, angle);
+        if (i == 3) {
+            constexpr float radius = 7.5f;
+            const auto box = D2D1::RectF(centre.x - radius, centre.y - radius, centre.x + radius, centre.y + radius);
+            canvas_.clip(D2D1::RectF(centre.x, box.top - 1, box.right + 1, box.bottom + 1));
+            canvas_.circle(centre, radius, colors.text);
+            canvas_.unclip();
+            canvas_.outline(box, radius, colors.text, 1.4f);
+        } else {
+            canvas_.turned_text(glyphs[i], to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, centre, angle);
+        }
         if (focus_ == rows() + i) canvas_.outline(shape, 8, colors.text);
     }
 }

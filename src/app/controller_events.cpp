@@ -140,7 +140,9 @@ std::string Controller::schedule_mode() const {
 void Controller::run_schedule() {
     KillTimer(window_, kSunTimer);
     update_icon();  // day and night forms
-    const std::int64_t wait = std::min(apply_brightness(), apply_appearance());
+    // Nothing changes under a game or a film. Looked at again a minute later, only then.
+    const bool paused = settings_.get_int("general", "pause_fullscreen", 1) != 0 && full_screen_in_front();
+    const std::int64_t wait = paused ? 60 : std::min(apply_brightness(), apply_appearance());
     SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
                         nullptr, 1000);
 }

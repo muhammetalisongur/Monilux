@@ -46,7 +46,8 @@ void Controller::open_settings() {
 }
 
 std::vector<std::wstring> Controller::page_names() const {
-    return {tr("page_general"), tr("page_monitors"), tr("page_sun"), tr("page_theme"), tr("page_keys"), tr("page_about")};
+    return {tr("page_general"), tr("page_monitors"), tr("page_sun"), tr("page_theme"), tr("page_profiles"), tr("page_keys"),
+            tr("page_about")};
 }
 
 std::vector<Item> Controller::page_items(int page) {
@@ -56,7 +57,8 @@ std::vector<Item> Controller::page_items(int page) {
     case 1: monitors_page(items); break;
     case 2: sun_page(items); break;
     case 3: theme_page(items); break;
-    case 4: keys_page(items); break;
+    case 4: profiles_page(items); break;
+    case 5: keys_page(items); break;
     default: about_page(items); break;
     }
     return items;
@@ -106,6 +108,10 @@ void Controller::general_page(std::vector<Item>& items) {
         linked_ = settings_.get_int("flyout", "linked", 0) != 0;
         flyout_.update(rows(), linked_);
     }));
+
+    Item pause = toggle(L"pause", "pause_fullscreen", "general", "pause_fullscreen", true, [this] { run_schedule(); });
+    pause.detail = tr("pause_fullscreen_detail");
+    items.push_back(pause);
 
     items.push_back(make(Item::Kind::heading, L"h.tray", tr("tray_icon")));
     const auto style = parse_tray_style(settings_.get("tray", "style"));

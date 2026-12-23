@@ -17,8 +17,8 @@ constexpr UINT_PTR kFrameTimer = 1, kCaretTimer = 2, kHintTimer = 3;
 constexpr float kWidth = 860, kHeight = 620, kSide = 230, kPad = 24, kGap = 6, kRow = 60, kOption = 36;
 constexpr float kTitle = 72;  // height of the page title
 constexpr int kListRows = 7;  // more options scroll
-constexpr std::uint32_t kFast = 140, kSlow = 260;
-constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE771', L'\uE765', L'\uE946'};  // gear, monitor, sun, brush, keyboard, info
+constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
+constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE771', L'\uE734', L'\uE765', L'\uE946'};  // gear, monitor, sun, brush, star, keyboard, info
 constexpr float kContentLeft = kSide + kPad, kContentRight = kWidth - kPad;
 
 D2D1_RECT_F rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, r, b); }

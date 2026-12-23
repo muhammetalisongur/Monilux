@@ -1,6 +1,7 @@
 #include "platform/system.h"
 
 #include <windows.h>
+#include <shellapi.h>
 #include <shlobj.h>
 
 #include <filesystem>
@@ -79,6 +80,12 @@ void set_autostart(bool enabled) {
     const std::wstring command = L"\"" + std::wstring(path) + L"\"";
     RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, L"Monilux", REG_SZ, command.c_str(),
                     static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+}
+
+bool full_screen_in_front() {
+    QUERY_USER_NOTIFICATION_STATE state{};
+    if (FAILED(SHQueryUserNotificationState(&state))) return false;
+    return state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE;
 }
 
 }  // namespace monilux
