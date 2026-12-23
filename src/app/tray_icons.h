@@ -10,7 +10,7 @@ struct TrayLook {
     TrayStyle style = TrayStyle::monilux;
     bool night = false;
     bool light_taskbar = false;
-    int step = 5;       // knob position of the Monilux icon, 0 .. 10
+    int step = kRestStep;  // knob position of the Monilux icon, 0 .. 10
     int scale = 100;    // size of a Windows glyph, in percent
     bool operator==(const TrayLook&) const = default;
 };

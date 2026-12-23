@@ -693,6 +693,15 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    case WM_SETTINGCHANGE:
+        // Light, dark or transparency changed while the window is open.
+        if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) {
+            light_ = apps_are_light();
+            animations_ = animations_enabled();
+            backdrop_ = style_window(window_, light_, DWMSBT_MAINWINDOW);
+            InvalidateRect(window_, nullptr, FALSE);
+        }
+        break;
     case WM_TIMER:
         if (wparam == kCaretTimer) {
             caret_on_ = !caret_on_;

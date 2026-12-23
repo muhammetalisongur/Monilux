@@ -105,7 +105,7 @@ void Controller::update_icon() {
 
     const int level = state_.monitors.empty() ? -1 : linked_level();
     const bool follows = settings_.get_int("tray", "knob", 1) != 0;
-    target_step_ = follows && level >= 0 ? (level + 5) / 10 : 5;
+    target_step_ = follows && level >= 0 ? (level + 5) / 10 : kRestStep;
 
     BOOL motion = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &motion, 0);

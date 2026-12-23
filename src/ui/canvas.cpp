@@ -46,6 +46,10 @@ bool style_window(HWND window, bool light, DWM_SYSTEMBACKDROP_TYPE type) {
     DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
     if (!registry_flag(L"EnableTransparency") ||
         FAILED(DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type)))) {
+        const DWM_SYSTEMBACKDROP_TYPE none = DWMSBT_NONE;
+        DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &none, sizeof(none));
+        const MARGINS flat{0, 0, 0, 0};
+        DwmExtendFrameIntoClientArea(window, &flat);
         return false;
     }
     const MARGINS whole{-1, -1, -1, -1};

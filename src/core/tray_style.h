@@ -4,6 +4,10 @@
 
 namespace monilux {
 
+// Where the knob of the tray icon rests when it does not follow the brightness (0 .. 10):
+// the same place as in the application icon.
+inline constexpr int kRestStep = 8;
+
 enum class TrayStyle { monilux, sun, monitor };
 
 TrayStyle parse_tray_style(std::string_view text);  // unknown text: monilux
