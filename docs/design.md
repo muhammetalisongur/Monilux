@@ -118,6 +118,16 @@ monitor. A preset is applied only when the period changes, so manual changes sta
 then. Days without a sunrise or sunset (polar regions) keep the period that matches the
 sun's height.
 
+### Schedule
+Off, by the sun, or by the user's own times of day (added and removed in the settings
+window). Levels are common to all monitors or set per monitor. By the sun, the morning and
+the evening can each be moved by up to three hours. A level is applied once when its period
+or time starts.
+
+### Per monitor
+Own name, shown or hidden in the flyout, the part of the hardware range that 0-100 % stands
+for, contrast, and where the monitor reports them input source, speaker volume and mute.
+
 ### Night light
 There is no official API. Monilux edits the CloudStore value only when its bytes match the
 known structure; otherwise it changes nothing and says so in settings. On at sunset, off
