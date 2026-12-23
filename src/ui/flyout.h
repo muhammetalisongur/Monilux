@@ -1,9 +1,6 @@
 #pragma once
 
 #include <windows.h>
-#include <d2d1.h>
-#include <dwrite.h>
-#include <wrl/client.h>
 
 #include <functional>
 #include <string>
@@ -11,6 +8,7 @@
 
 #include "core/flyout_layout.h"
 #include "core/tween.h"
+#include "ui/canvas.h"
 
 namespace monilux {
 
@@ -19,7 +17,14 @@ struct FlyoutRow {
     int percent = 0;
 };
 
+struct FlyoutText {
+    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings;
+    bool rtl = false;
+};
+
 struct FlyoutCallbacks {
+    std::function<FlyoutText()> text;
+    std::function<void()> settings;
     std::function<void(int row, int percent)> level;  // moved by the user
     std::function<void()> link;
     std::function<void()> refresh;
@@ -52,14 +57,14 @@ private:
     void animate();  // repaint now and keep the timer while anything moves
     bool moving(std::uint64_t now) const;
     void paint();
-    void draw(ID2D1RenderTarget* target);
-    void draw_row(ID2D1RenderTarget* target, int index, std::uint64_t now);
-    void draw_footer(ID2D1RenderTarget* target, std::uint64_t now);
+    void draw();
+    void draw_row(int index, std::uint64_t now);
+    void draw_footer(std::uint64_t now);
     void set_percent(int row, int percent, std::uint32_t duration);
     void move_slider(int row, int percent, std::uint32_t duration);
     void hover(int control);
     void press(int button);
-    int buttons() const { return 2; }
+    int buttons() const { return 3; }
     int rows() const { return static_cast<int>(rows_.size()); }
     int control_at(POINT dips) const;  // sliders first, then the buttons; -1 none
     std::uint32_t ms(std::uint32_t duration) const { return animations_ ? duration : 0; }
@@ -74,7 +79,9 @@ private:
 
     FlyoutCallbacks callbacks_;
     std::vector<Row> rows_;
-    Tween button_hover_[2];
+    Tween button_hover_[3];
+    FlyoutText strings_;
+    Canvas canvas_;
     Tween height_;
     Tween slide_;  // 1 = out of sight, 0 = in place
     bool linked_ = false;
@@ -96,11 +103,6 @@ private:
     int dragging_ = -1;
     int focus_ = -1;  // -1 until the keyboard is used
     int wheel_rest_ = 0;
-    Microsoft::WRL::ComPtr<ID2D1Factory> factory_;
-    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> target_;
-    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> round_;
-    Microsoft::WRL::ComPtr<IDWriteFactory> write_;
-    Microsoft::WRL::ComPtr<IDWriteTextFormat> text_, value_, small_, glyph_;
 };
 
 }  // namespace monilux

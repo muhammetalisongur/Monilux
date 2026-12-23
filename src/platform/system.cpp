@@ -58,3 +58,27 @@ bool taskbar_is_light() { return personalize_flag(L"SystemUsesLightTheme"); }
 bool apps_are_light() { return personalize_flag(L"AppsUseLightTheme"); }
 
 }  // namespace monilux
+
+namespace monilux {
+namespace {
+constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+}
+
+bool autostart_enabled() {
+    return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"Monilux", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+}
+
+void set_autostart(bool enabled) {
+    if (!enabled) {
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"Monilux");
+        return;
+    }
+    wchar_t path[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
+    if (!length || length == ARRAYSIZE(path)) return;
+    const std::wstring command = L"\"" + std::wstring(path) + L"\"";
+    RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, L"Monilux", REG_SZ, command.c_str(),
+                    static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+}
+
+}  // namespace monilux

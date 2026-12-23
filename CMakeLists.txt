@@ -5,13 +5,16 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/utf-8;/permissive->")
-add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
+    "$<$<COMPILE_LANGUAGE:CXX>:MONILUX_VERSION_W=L\"${PROJECT_VERSION}\">")
 
 add_library(monilux_core STATIC
     src/core/flyout_layout.cpp
+    src/core/i18n.cpp
     src/core/key_binding.cpp
     src/core/schedule.cpp
     src/core/sun.cpp
+    src/core/text_edit.cpp
     src/core/monitor_labels.cpp
     src/core/refresh_gate.cpp
     src/core/settings.cpp
@@ -30,12 +33,30 @@ add_custom_command(
     DEPENDS tools/make-icon.ps1
     COMMENT "Drawing tray icons"
     VERBATIM)
+# Every file in lang/ becomes a resource: adding a language means adding one file.
+file(GLOB LANGUAGE_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/lang/*.ini)
+set(LANGUAGE_RC "")
+foreach(language_file ${LANGUAGE_FILES})
+    get_filename_component(tag ${language_file} NAME_WE)
+    string(APPEND LANGUAGE_RC "${tag} LANGFILE \"${language_file}\"\n")
+endforeach()
+file(CONFIGURE OUTPUT ${GENERATED_DIR}/languages.rc CONTENT "${LANGUAGE_RC}" @ONLY)
+
 set_source_files_properties(res/monilux.rc PROPERTIES OBJECT_DEPENDS ${GENERATED_DIR}/tray-icons.rc)
+set_source_files_properties(${GENERATED_DIR}/languages.rc PROPERTIES OBJECT_DEPENDS "${LANGUAGE_FILES}")
 
 add_executable(Monilux WIN32
     ${GENERATED_DIR}/tray-icons.rc
     src/app/controller.cpp
     src/app/controller_events.cpp
+    src/app/key_names.cpp
+    src/app/language.cpp
+    src/app/settings_pages.cpp
+    src/platform/geocode.cpp
+    src/platform/http.cpp
+    src/ui/canvas.cpp
+    src/ui/settings_window.cpp
+    ${GENERATED_DIR}/languages.rc
     src/app/keys.cpp
     src/platform/location.cpp
     src/app/main.cpp
@@ -52,13 +73,15 @@ add_executable(Monilux WIN32
     res/monilux.manifest)
 set_source_files_properties(${GENERATED_DIR}/tray-icons.rc PROPERTIES HEADER_FILE_ONLY ON)
 target_include_directories(Monilux PRIVATE ${GENERATED_DIR})
-target_link_libraries(Monilux PRIVATE monilux_core comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 shcore shell32 wbemuuid windowsapp wtsapi32)
+target_link_libraries(Monilux PRIVATE monilux_core comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 shcore shell32 shlwapi wbemuuid windowsapp winhttp wtsapi32)
 target_link_options(Monilux PRIVATE "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
 
 enable_testing()
 add_executable(monilux_tests
     tests/test_main.cpp
     tests/test_flyout_layout.cpp
+    tests/test_i18n.cpp
+    tests/test_text_edit.cpp
     tests/test_key_binding.cpp
     tests/test_schedule.cpp
     tests/test_sun.cpp
@@ -70,5 +93,6 @@ add_executable(monilux_tests
     tests/test_vcp.cpp
     tests/test_worker.cpp)
 target_link_libraries(monilux_tests PRIVATE monilux_core)
+target_compile_definitions(monilux_tests PRIVATE MONILUX_LANG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lang")
 target_include_directories(monilux_tests SYSTEM PRIVATE third_party/doctest)
 add_test(NAME unit COMMAND monilux_tests)

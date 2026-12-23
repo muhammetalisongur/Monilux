@@ -5,14 +5,13 @@
 
 #include <algorithm>
 
+#include "app/language.h"
 #include "app/tray_wheel.h"
 #include "core/flyout_layout.h"
 #include "platform/system.h"
 #include "../../res/resource.h"
 
 namespace monilux {
-
-std::string monitor_section(const std::wstring& id);  // controller_events.cpp
 
 namespace {
 
@@ -21,12 +20,7 @@ constexpr UINT kSnapshotMessage = WM_APP + 2;
 constexpr UINT kWheelMessage = WM_APP + 3;
 constexpr UINT kCommandOpen = 1;
 constexpr UINT kCommandExit = 2;
-constexpr UINT kCommandStyle = 10;  // + TrayStyle
-constexpr UINT kCommandKnob = 20;
-constexpr UINT kCommandAnimate = 21;
-constexpr UINT kCommandSun = 30;
-constexpr UINT kCommandLocation = 31;
-constexpr UINT kCommandPower = 100;  // + monitor index
+constexpr UINT kCommandSettings = 3;
 constexpr UINT_PTR kIconTimer = 1;
 constexpr UINT kIconFrameMs = 35;
 constexpr int kWheelStep = 5;
@@ -41,6 +35,11 @@ Controller::Controller(HINSTANCE instance, HWND window)
       linked_(settings_.get_int("flyout", "linked", 0) != 0),
       monitors_(window, kSnapshotMessage),
       flyout_({
+          [this] {
+              return FlyoutText{tr("refreshing"), tr("up_to_date"), tr("one_slider"), tr("each_monitor"), tr("read_again"),
+                                tr("settings"), rtl_language()};
+          },
+          [this] { open_settings(); },
           [this](int row, int percent) { level_from_user(row, percent); },
           [this] {
               linked_ = !linked_;
@@ -56,7 +55,21 @@ Controller::Controller(HINSTANCE instance, HWND window)
               flyout_closed_at_ = GetTickCount64();
               monitors_.release_panel();
           },
+      }),
+      settings_window_({
+          [this] { return page_names(); },
+          [this](int page) { return page_items(page); },
+          [this] {
+              return SettingsText{L"Monilux - " + tr("settings"), tr("key_press"), tr("numbers_only"), tr("key_reserved"),
+                                  tr("key_single")};
+          },
+          [] { return rtl_language(); },
+          [this](bool capturing) {
+              if (capturing) keys_->apply(false, {}, {}, {});
+              else apply_key_settings();
+          },
       }) {
+    load_language(settings_.get("general", "language"));
     update_icon();
     // At sign-in the taskbar may not exist yet; TaskbarCreated adds the icon then.
     tray_.add(window_, kTrayMessage, icon_);
@@ -126,19 +139,6 @@ void Controller::animate_icon() {
     if (done) KillTimer(window_, kIconTimer);
 }
 
-void Controller::set_tray_option(UINT command) {
-    if (command == kCommandKnob) {
-        settings_.set("tray", "knob", settings_.get_int("tray", "knob", 1) ? "0" : "1");
-    } else if (command == kCommandAnimate) {
-        settings_.set("tray", "animate", settings_.get_int("tray", "animate", 0) ? "0" : "1");
-    } else {
-        settings_.set("tray", "style", to_string(static_cast<TrayStyle>(command - kCommandStyle)));
-    }
-    save_settings(settings_);
-    KillTimer(window_, kIconTimer);
-    update_icon();
-}
-
 int Controller::linked_level() const {
     if (state_.panel) return *state_.panel;
     if (state_.monitors.empty()) return 0;
@@ -148,7 +148,7 @@ int Controller::linked_level() const {
 }
 
 std::vector<FlyoutRow> Controller::rows() const {
-    if (linked_ && !state_.monitors.empty()) return {{L"All monitors", linked_level()}};
+    if (linked_ && !state_.monitors.empty()) return {{tr("all_monitors"), linked_level()}};
     std::vector<FlyoutRow> result;
     for (const auto& monitor : state_.monitors) result.push_back({monitor.label, monitor.percent});
     return result;
@@ -213,6 +213,7 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     flyout_.set_busy(false);
     watch_panel();
     run_schedule();
+    settings_window_.refresh();
     if (wheel_delta_) apply_wheel();
 }
 
@@ -235,28 +236,14 @@ void Controller::apply_wheel() {
 void Controller::show_menu(POINT at) {
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
-    AppendMenuW(menu, MF_STRING, kCommandOpen, L"Brightness");
-    if (HMENU icons = CreatePopupMenu()) {
-        const auto style = parse_tray_style(settings_.get("tray", "style"));
-        AppendMenuW(icons, MF_STRING, kCommandStyle + static_cast<UINT>(TrayStyle::monilux), L"Monilux");
-        AppendMenuW(icons, MF_STRING, kCommandStyle + static_cast<UINT>(TrayStyle::sun), L"Windows sun");
-        AppendMenuW(icons, MF_STRING, kCommandStyle + static_cast<UINT>(TrayStyle::monitor), L"Windows monitor");
-        CheckMenuRadioItem(icons, kCommandStyle, kCommandStyle + 2, kCommandStyle + static_cast<UINT>(style), MF_BYCOMMAND);
-        AppendMenuW(icons, MF_SEPARATOR, 0, nullptr);
-        const UINT knob = (settings_.get_int("tray", "knob", 1) ? MF_CHECKED : MF_UNCHECKED) |
-                          (style == TrayStyle::monilux ? MF_ENABLED : MF_GRAYED);
-        AppendMenuW(icons, MF_STRING | knob, kCommandKnob, L"Knob follows brightness");
-        AppendMenuW(icons, MF_STRING | (settings_.get_int("tray", "animate", 0) ? MF_CHECKED : MF_UNCHECKED),
-                    kCommandAnimate, L"Animate on change");
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(icons), L"Tray icon");  // destroyed with the menu
-    }
-    add_menu_items(menu);
+    AppendMenuW(menu, MF_STRING, kCommandOpen, tr("open").c_str());
+    AppendMenuW(menu, MF_STRING, kCommandSettings, tr("settings").c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kCommandExit, L"Exit");
+    AppendMenuW(menu, MF_STRING, kCommandExit, tr("exit").c_str());
     SetMenuDefaultItem(menu, kCommandOpen, FALSE);
     // Without this the menu would not close on an outside click.
     SetForegroundWindow(window_);
-    TrackPopupMenuEx(menu, TPM_RIGHTBUTTON, at.x, at.y, window_, nullptr);
+    TrackPopupMenuEx(menu, TPM_RIGHTBUTTON | (rtl_language() ? TPM_LAYOUTRTL : 0u), at.x, at.y, window_, nullptr);
     PostMessageW(window_, WM_NULL, 0, 0);
     DestroyMenu(menu);
 }
@@ -281,38 +268,6 @@ void Controller::on_tray(WPARAM wparam, LPARAM lparam) {
     }
 }
 
-void Controller::add_menu_items(HMENU menu) {
-    if (HMENU lock = CreatePopupMenu()) {
-        for (std::size_t i = 0; i < state_.monitors.size(); ++i) {
-            const MonitorState& monitor = state_.monitors[i];
-            if (monitor.internal) continue;
-            const bool on = settings_.get_int(monitor_section(monitor.id), "power", 0) != 0;
-            AppendMenuW(lock, MF_STRING | (on ? MF_CHECKED : MF_UNCHECKED), kCommandPower + i, monitor.label.c_str());
-        }
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(lock), L"Turn off on lock");
-    }
-    const UINT sun = (settings_.get_int("sun", "enabled", 0) ? MF_CHECKED : MF_UNCHECKED) |
-                     (position() ? MF_ENABLED : MF_GRAYED);
-    AppendMenuW(menu, MF_STRING | sun, kCommandSun, L"Brightness by sun");
-    AppendMenuW(menu, MF_STRING, kCommandLocation, L"Use Windows location");
-}
-
-void Controller::run_command(UINT command) {
-    if (command == kCommandSun) {
-        const bool enable = !settings_.get_int("sun", "enabled", 0);
-        settings_.set("sun", "enabled", enable ? "1" : "0");
-        settings_.set("sun", "applied", "0");  // apply the current period at once
-        save_settings(settings_);
-        run_schedule();
-    } else if (command == kCommandLocation) {
-        request_location();
-    } else if (command >= kCommandPower && command - kCommandPower < state_.monitors.size()) {
-        const std::string section = monitor_section(state_.monitors[command - kCommandPower].id);
-        settings_.set(section, "power", settings_.get_int(section, "power", 0) ? "0" : "1");
-        save_settings(settings_);
-    }
-}
-
 bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     if (handle_event(message, wparam, lparam)) return true;
     static const UINT taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
@@ -333,8 +288,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_COMMAND:
         if (LOWORD(wparam) == kCommandOpen) open_flyout();
         if (LOWORD(wparam) == kCommandExit) DestroyWindow(window_);
-        if (LOWORD(wparam) >= kCommandStyle && LOWORD(wparam) <= kCommandAnimate) set_tray_option(LOWORD(wparam));
-        run_command(LOWORD(wparam));
+        if (LOWORD(wparam) == kCommandSettings) open_settings();
         return true;
     case WM_TIMER:
         if (wparam != kIconTimer) return false;

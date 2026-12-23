@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "app/language.h"
 #include "core/schedule.h"
 #include "platform/system.h"
 
@@ -39,13 +40,6 @@ std::optional<double> parse_degrees(const std::string& text) {
 }
 
 }  // namespace
-
-std::string monitor_section(const std::wstring& id) {
-    const int size = WideCharToMultiByte(CP_UTF8, 0, id.c_str(), static_cast<int>(id.size()), nullptr, 0, nullptr, nullptr);
-    std::string utf8(size, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, id.c_str(), static_cast<int>(id.size()), utf8.data(), size, nullptr, nullptr);
-    return "monitor:" + utf8;
-}
 
 void Controller::start_events() {
     keys_ = std::make_unique<Keys>(window_, KeyCallbacks{
@@ -167,6 +161,7 @@ void Controller::apply_preset(const SunState& sun) {
     settings_.set("sun", "applied", std::to_string(sun.since));
     save_settings(settings_);
     flyout_.update(rows(), linked_);
+    settings_window_.refresh();
 }
 
 // The WMI event is watched only while there is a panel to watch.
@@ -199,13 +194,17 @@ void Controller::request_location() {
 
 void Controller::on_location(std::unique_ptr<Position> found) {
     if (!found) {
-        tray_.notify(L"Windows did not give a location. Check Settings > Privacy > Location.");
+        tray_.notify(tr("location_failed"));
+        search_status_ = "location_failed";
+        settings_window_.refresh();
         return;
     }
     settings_.set("sun", "latitude", std::to_string(found->latitude));
     settings_.set("sun", "longitude", std::to_string(found->longitude));
+    settings_.set("sun", "place", "");
     save_settings(settings_);
-    tray_.notify(L"Location saved. It stays on this computer.");
+    search_status_ = "location_saved";
+    settings_window_.refresh();
     run_schedule();
 }
 
@@ -241,6 +240,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         [[fallthrough]];
     case kPanelEvent:
         on_panel_level(static_cast<int>(wparam));
+        return true;
+    case kSearchMessage:
+        on_search(std::unique_ptr<SearchResult>(reinterpret_cast<SearchResult*>(lparam)));
         return true;
     case kLocationMessage:
         on_location(std::unique_ptr<Position>(reinterpret_cast<Position*>(lparam)));

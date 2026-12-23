@@ -1,0 +1,25 @@
+#pragma once
+
+#include <windows.h>
+
+#include <string>
+#include <vector>
+
+namespace monilux {
+
+struct Language {
+    std::string tag;    // "tr", "pt-BR"
+    std::wstring name;  // as written in its own file
+};
+
+const std::vector<Language>& languages();
+// `setting` is a tag, or empty to follow the Windows display language.
+void load_language(const std::string& setting);
+std::wstring tr(const char* key);
+bool rtl_language();
+std::string current_language();
+
+std::wstring widen(const std::string& utf8);
+std::string narrow(const std::wstring& text);
+
+}  // namespace monilux

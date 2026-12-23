@@ -1,0 +1,52 @@
+#include <doctest.h>
+
+#include "core/text_edit.h"
+
+using namespace monilux;
+
+TEST_CASE("a number field drops letters when typed or pasted") {
+    TextEdit field(FieldKind::number);
+    CHECK_FALSE(field.insert(L"a"));
+    CHECK(field.text().empty());
+    CHECK_FALSE(field.insert(L"ab-12.5x.7"));
+    CHECK(field.text() == L"-12.57");
+}
+
+TEST_CASE("number fields accept a comma as separator and only one minus at the start") {
+    TextEdit field(FieldKind::number);
+    CHECK(field.insert(L"38,5"));
+    CHECK(field.text() == L"38.5");
+    field.home(false);
+    CHECK(field.insert(L"-"));
+    CHECK_FALSE(field.insert(L"-"));
+    CHECK(field.text() == L"-38.5");
+}
+
+TEST_CASE("editing with caret and selection") {
+    TextEdit field;
+    field.set(L"kayseri");
+    field.left(false);
+    field.backspace();
+    CHECK(field.text() == L"kaysei");
+    field.home(false);
+    field.right(true);
+    field.right(true);
+    CHECK(field.selected() == L"ka");
+    field.insert(L"Ka");
+    CHECK(field.text() == L"Kaysei");
+    field.select_all();
+    field.erase();
+    CHECK(field.text().empty());
+    field.backspace();
+    field.left(false);
+    CHECK(field.caret() == 0);
+}
+
+TEST_CASE("control characters are removed and surrogate pairs stay whole") {
+    TextEdit field;
+    CHECK_FALSE(field.insert(L"a\r\nb\t"));
+    CHECK(field.text() == L"ab");
+    field.set(L"\xD83C\xDF0D");
+    field.backspace();
+    CHECK(field.text().empty());
+}

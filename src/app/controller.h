@@ -12,10 +12,15 @@
 #include "core/refresh_gate.h"
 #include "core/settings.h"
 #include "core/sun.h"
+#include "platform/geocode.h"
 #include "platform/location.h"
+#include "ui/settings_window.h"
 #include "ui/flyout.h"
 
 namespace monilux {
+
+inline constexpr UINT kSearchMessage = WM_APP + 13;
+std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
 // Owns the tray icon, the flyout and the last known monitor state. UI thread only.
 class Controller {
@@ -40,10 +45,23 @@ private:
     void update_icon();
     void show_icon(const TrayLook& look);
     void animate_icon();
-    void set_tray_option(UINT command);
     void show_menu(POINT at);
-    void add_menu_items(HMENU menu);
-    void run_command(UINT command);
+
+    // settings_pages.cpp
+    void open_settings();
+    std::vector<std::wstring> page_names() const;
+    std::vector<Item> page_items(int page);
+    void general_page(std::vector<Item>& items);
+    void monitors_page(std::vector<Item>& items);
+    void sun_page(std::vector<Item>& items);
+    void keys_page(std::vector<Item>& items);
+    void about_page(std::vector<Item>& items);
+    Item toggle(const wchar_t* id, const char* label, const char* section, const char* key, bool fallback,
+                std::function<void()> after = {});
+    void store(const std::string& section, const std::string& key, const std::string& value);
+    void search(const std::wstring& query);
+    void apply_language();
+    void on_search(std::unique_ptr<SearchResult> result);
 
     // controller_events.cpp: keys, lock, sun and location
     void start_events();
@@ -86,9 +104,16 @@ private:
     int held_direction_ = 0;
     int repeats_ = 0;
     std::unique_ptr<Keys> keys_;
+    std::jthread searching_;
+    std::vector<Place> places_;
+    std::wstring search_text_;
+    std::string search_status_;  // a string key, empty when there is nothing to say
+    bool search_busy_ = false;
+    int levels_target_ = 0;      // 0 all monitors, else monitor index + 1
     std::jthread locating_;
     MonitorService monitors_;
     Flyout flyout_;
+    SettingsWindow settings_window_;
 };
 
 }  // namespace monilux

@@ -4,7 +4,7 @@ namespace monilux {
 
 // Flyout geometry in device independent pixels.
 namespace flyout {
-inline constexpr int kWidth = 340;
+inline constexpr int kWidth = 360;
 inline constexpr int kPadding = 16;
 inline constexpr int kRowHeight = 64;
 inline constexpr int kFooterHeight = 48;

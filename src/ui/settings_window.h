@@ -1,0 +1,122 @@
+#pragma once
+
+#include <windows.h>
+
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/key_binding.h"
+#include "core/text_edit.h"
+#include "core/tween.h"
+#include "ui/canvas.h"
+
+namespace monilux {
+
+// One row of a page. The window only draws rows and reports what the user did.
+struct Item {
+    enum class Kind { heading, toggle, choice, slider, action, field, key, note, result };
+    Kind kind = Kind::note;
+    std::wstring id;       // stable across rebuilds: animation and editing state hang on it
+    std::wstring label;
+    std::wstring detail;
+    std::wstring button;   // action and field rows
+    std::wstring value;    // field content, key name
+    std::vector<std::wstring> options;
+    int selected = 0;
+    int level = 0;         // slider, 0 .. 100
+    bool on = false;
+    bool enabled = true;
+    FieldKind field_kind = FieldKind::text;
+
+    std::function<void(bool)> toggled;
+    std::function<void(int)> changed;                   // choice index or slider value
+    std::function<void()> clicked;                      // action and result rows
+    std::function<void(const std::wstring&)> submitted;  // field: Enter, its button or leaving it
+    std::function<void(std::optional<KeyBinding>)> captured;
+};
+
+struct SettingsText {
+    std::wstring title, press_a_key, numbers_only, reserved, needs_modifier;
+};
+
+struct SettingsModel {
+    std::function<std::vector<std::wstring>()> pages;
+    std::function<std::vector<Item>(int page)> items;
+    std::function<SettingsText()> text;
+    std::function<bool()> rtl;
+    std::function<void(bool)> capturing;  // assigned keys must be released meanwhile
+};
+
+// Exists only while open; every resource is released when it closes.
+class SettingsWindow {
+public:
+    explicit SettingsWindow(SettingsModel model) : model_(std::move(model)) {}
+    SettingsWindow(const SettingsWindow&) = delete;
+    SettingsWindow& operator=(const SettingsWindow&) = delete;
+    ~SettingsWindow() { close(); }
+
+    void open();  // or bring to the front
+    void refresh();  // the model changed
+    void close();
+
+private:
+    struct Placed {
+        D2D1_RECT_F card{}, control{}, button{};
+    };
+
+    static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+    LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
+    void layout();
+    void draw();
+    void draw_item(std::size_t index, std::uint64_t now);
+    void animate();
+    bool moving(std::uint64_t now) const;
+    void select_page(int page);
+    void activate(std::size_t index, D2D1_POINT_2F at);
+    void click(D2D1_POINT_2F at, bool shift);
+    void key_down(int key);
+    void capture_key(int key);
+    void stop_capture();
+    void focus_field(const std::wstring& id);
+    void leave_field();
+    void submit(const std::wstring& id);
+    void type(const std::wstring& text);
+    void set_slider(std::size_t index, float x);
+    void scroll_to(float target);
+    D2D1_POINT_2F point(LPARAM lparam) const;  // in unmirrored layout coordinates
+    std::optional<std::size_t> item_at(D2D1_POINT_2F at) const;
+    std::optional<std::size_t> find(const std::wstring& id) const;
+    float page_scroll() const;
+    std::uint32_t ms(std::uint32_t duration) const { return animations_ ? duration : 0; }
+    void show_hint(const std::wstring& id, const std::wstring& text);
+
+    SettingsModel model_;
+    Canvas canvas_;
+    HWND window_ = nullptr;
+    UINT dpi_ = 96;
+    bool light_ = false, backdrop_ = false, animations_ = true, rtl_ = false;
+    SettingsText text_;
+
+    std::vector<std::wstring> pages_;
+    std::vector<Item> items_;
+    std::vector<Placed> placed_;
+    int page_ = 0;
+    float content_height_ = 0;
+
+    std::map<std::wstring, TextEdit> edits_;
+    std::map<std::wstring, Tween> switches_, hovers_;
+    std::wstring focused_field_, expanded_, capturing_, hint_id_, hint_, dragging_;
+    std::wstring hovered_;
+    int hovered_page_ = -1;
+    int focus_ = -1;  // keyboard focus on an item, -1 until Tab is used
+    Tween enter_, scroll_, selection_;
+    float scroll_target_ = 0;
+    bool caret_on_ = true;
+    bool selecting_ = false;
+    bool tracking_ = false;
+};
+
+}  // namespace monilux

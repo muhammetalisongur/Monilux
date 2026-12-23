@@ -1,0 +1,75 @@
+#pragma once
+
+#include <windows.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#include <dwmapi.h>
+#include <wrl/client.h>
+
+#include <functional>
+#include <string>
+
+namespace monilux {
+
+struct Palette {
+    D2D1_COLOR_F background, card, text, secondary, track, hover, thumb, low, high, sun;
+};
+Palette palette(bool light, bool backdrop);
+
+D2D1_COLOR_F mix(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float t);
+bool animations_enabled();
+
+// Rounded corners, dark title bar and, when transparency is on, the given backdrop.
+// true: the client area must be painted with alpha.
+bool style_window(HWND window, bool light, DWM_SYSTEMBACKDROP_TYPE type);
+
+// Direct2D with a software target (no graphics driver in the process). Coordinates are
+// device independent pixels. With `rtl` the whole layout is mirrored; text stays readable.
+class Canvas {
+public:
+    bool create();
+    void release();
+    // Paints the window through a 32 bit bitmap whose alpha lets a backdrop through.
+    void paint(HWND window, UINT dpi, float width, bool rtl, const std::function<void()>& draw);
+
+    enum class Font { text, strong, title, caption, icon };
+    enum class Align { leading, trailing, center };
+
+    void clear(const D2D1_COLOR_F& color);
+    void fill(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color);
+    void outline(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color, float width = 1.5f);
+    void line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& color, float width);
+    void gradient(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float width);
+    void circle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& color);
+    void text(const std::wstring& value, const D2D1_RECT_F& rect, Font font, const D2D1_COLOR_F& color,
+              Align align = Align::leading, bool wrap = false);
+    // Centred text turned by `degrees` around `centre`.
+    void turned_text(const std::wstring& value, const D2D1_RECT_F& rect, Font font, const D2D1_COLOR_F& color,
+                     D2D1_POINT_2F centre, float degrees);
+    void clip(const D2D1_RECT_F& rect);
+    void unclip();
+    float text_height(const std::wstring& value, float width, Font font) const;
+    float text_width(const std::wstring& value, Font font) const;
+    // Character position under a horizontal offset from the start of the text, and back.
+    std::size_t position_at(const std::wstring& value, float offset, Font font) const;
+    float offset_of(const std::wstring& value, std::size_t position, Font font) const;
+
+    bool rtl() const { return rtl_; }
+
+private:
+    ID2D1SolidColorBrush* brush(const D2D1_COLOR_F& color);
+    IDWriteTextFormat* format(Font font) const;
+    Microsoft::WRL::ComPtr<IDWriteTextLayout> layout(const std::wstring& value, float width, Font font, bool wrap) const;
+
+    bool rtl_ = false;
+    D2D1_MATRIX_3X2_F mirror_{};
+    float width_ = 0;
+    Microsoft::WRL::ComPtr<ID2D1Factory> factory_;
+    Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> target_;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> solid_;
+    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> round_;
+    Microsoft::WRL::ComPtr<IDWriteFactory> write_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> formats_[5];
+};
+
+}  // namespace monilux

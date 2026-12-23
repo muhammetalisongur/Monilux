@@ -12,3 +12,11 @@ bool taskbar_is_light();
 bool apps_are_light();
 
 }  // namespace monilux
+
+namespace monilux {
+
+// HKCU Run entry of this executable.
+bool autostart_enabled();
+void set_autostart(bool enabled);
+
+}  // namespace monilux

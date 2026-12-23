@@ -9,7 +9,6 @@
 
 #include "platform/system.h"
 
-using Microsoft::WRL::ComPtr;
 
 namespace monilux {
 namespace {
@@ -29,37 +28,11 @@ constexpr int kWheelStep = 5;
 constexpr int kSlide = 18;  // distance of the open and close motion
 constexpr wchar_t kLinkGlyph[] = L"\uE71B";
 constexpr wchar_t kRefreshGlyph[] = L"\uE72C";
-
-struct Palette {
-    D2D1_COLOR_F background, text, secondary, track, hover, thumb, low, high, sun;
-};
-
-Palette palette(bool light, bool backdrop) {
-    const float alpha = backdrop ? 0.60f : 1.0f;  // let the acrylic show through
-    if (light) {
-        return {D2D1::ColorF(0xF5F5F7, alpha), D2D1::ColorF(0x1B1B1F), D2D1::ColorF(0x5F5F66),
-                D2D1::ColorF(0x000000, 0.14f), D2D1::ColorF(0x000000, 0.06f), D2D1::ColorF(0xFFFFFF),
-                D2D1::ColorF(0x6D28D9), D2D1::ColorF(0xF97316), D2D1::ColorF(0xD97706)};
-    }
-    return {D2D1::ColorF(0x1F1F24, alpha), D2D1::ColorF(0xFFFFFF), D2D1::ColorF(0xB9B9C2),
-            D2D1::ColorF(0xFFFFFF, 0.14f), D2D1::ColorF(0xFFFFFF, 0.08f), D2D1::ColorF(0xFFFFFF),
-            D2D1::ColorF(0x8B5CF6), D2D1::ColorF(0xFB923C), D2D1::ColorF(0xFFD166)};
-}
-
-D2D1_COLOR_F mix(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float t) {
-    return D2D1::ColorF(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
-}
+constexpr wchar_t kSettingsGlyph[] = L"\uE713";
 
 D2D1_RECT_F to_d2d(const Rect& r) {
     return D2D1::RectF(static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right),
                        static_cast<float>(r.bottom));
-}
-
-bool transparency_enabled() {
-    DWORD value = 1, size = sizeof(value);
-    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                 L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &value, &size);
-    return value != 0;
 }
 
 }  // namespace
@@ -73,61 +46,16 @@ bool Flyout::create() {
     window_class.lpszClassName = kClass;
     RegisterClassExW(&window_class);  // fails harmlessly when already registered
 
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory_.GetAddressOf())) ||
-        FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                   reinterpret_cast<IUnknown**>(write_.GetAddressOf())))) {
-        return false;
-    }
-    // Software rendering keeps the graphics driver out of the process.
-    const auto properties = D2D1::RenderTargetProperties(
-        D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-    const auto stroke = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND);
-    if (FAILED(factory_->CreateDCRenderTarget(&properties, &target_)) ||
-        FAILED(factory_->CreateStrokeStyle(stroke, nullptr, 0, &round_))) {
-        return false;
-    }
-
-    const auto format = [this](const wchar_t* family, float size, DWRITE_FONT_WEIGHT weight, ComPtr<IDWriteTextFormat>& out) {
-        return SUCCEEDED(write_->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
-                                                  DWRITE_FONT_STRETCH_NORMAL, size, L"", &out));
-    };
-    // Segoe Fluent Icons comes with Windows 11; Windows 10 has Segoe MDL2 Assets.
-    ComPtr<IDWriteFontCollection> fonts;
-    UINT32 index = 0;
-    BOOL fluent = FALSE;
-    if (SUCCEEDED(write_->GetSystemFontCollection(&fonts))) fonts->FindFamilyName(L"Segoe Fluent Icons", &index, &fluent);
-    if (!format(L"Segoe UI", 14.0f, DWRITE_FONT_WEIGHT_NORMAL, text_) ||
-        !format(L"Segoe UI", 14.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, value_) ||
-        !format(L"Segoe UI", 12.0f, DWRITE_FONT_WEIGHT_NORMAL, small_) ||
-        !format(fluent ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets", 16.0f, DWRITE_FONT_WEIGHT_NORMAL, glyph_)) {
-        return false;
-    }
-    value_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-    glyph_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-    glyph_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    small_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-    text_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    if (!canvas_.create()) return false;
+    strings_ = callbacks_.text();
 
     CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kClass, L"Monilux", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
                     instance, this);
     if (!window_) return false;
 
-    BOOL animations = TRUE;
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
-    animations_ = animations != FALSE;
-
+    animations_ = animations_enabled();
     light_ = apps_are_light();
-    const BOOL dark = !light_;
-    DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-    const DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
-    DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
-    const DWM_SYSTEMBACKDROP_TYPE type = DWMSBT_TRANSIENTWINDOW;
-    backdrop_ = transparency_enabled() &&
-                SUCCEEDED(DwmSetWindowAttribute(window_, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type)));
-    if (backdrop_) {
-        const MARGINS whole{-1, -1, -1, -1};
-        DwmExtendFrameIntoClientArea(window_, &whole);
-    }
+    backdrop_ = style_window(window_, light_, DWMSBT_TRANSIENTWINDOW);
     return true;
 }
 
@@ -169,6 +97,7 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         if (focus_ >= static_cast<int>(rows.size()) + buttons()) focus_ = 0;
     }
     linked_ = linked;
+    strings_ = callbacks_.text();
     for (std::size_t i = 0; i < rows.size(); ++i) {
         rows_[i].label = rows[i].label;
         // The row being dragged follows the pointer, not older readings.
@@ -225,7 +154,10 @@ bool Flyout::moving(std::uint64_t now) const {
     for (const Row& row : rows_) {
         if (!row.shown.done(now) || !row.hover.done(now)) return true;
     }
-    return !button_hover_[0].done(now) || !button_hover_[1].done(now);
+    for (const Tween& tween : button_hover_) {
+        if (!tween.done(now)) return true;
+    }
+    return false;
 }
 
 void Flyout::animate() {
@@ -255,14 +187,7 @@ void Flyout::destroy() {
         DestroyWindow(window);
     }
     rows_.clear();
-    target_.Reset();
-    round_.Reset();
-    text_.Reset();
-    value_.Reset();
-    small_.Reset();
-    glyph_.Reset();
-    write_.Reset();
-    factory_.Reset();
+    canvas_.release();
     for (Tween& tween : button_hover_) tween.set(0);
     hovered_ = pressed_ = dragging_ = focus_ = -1;
     busy_ = closing_ = tracking_ = false;
@@ -271,50 +196,18 @@ void Flyout::destroy() {
 }
 
 void Flyout::paint() {
-    PAINTSTRUCT paint_struct;
-    const HDC screen = BeginPaint(window_, &paint_struct);
-    RECT client;
-    GetClientRect(window_, &client);
-
-    // Draw into a 32 bit bitmap: its alpha channel is what lets the backdrop through.
-    BITMAPINFO info{};
-    info.bmiHeader = {sizeof(info.bmiHeader), client.right, -client.bottom, 1, 32, BI_RGB};
-    void* bits = nullptr;
-    const HDC memory = CreateCompatibleDC(screen);
-    const HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (memory && bitmap) {
-        const HGDIOBJ previous = SelectObject(memory, bitmap);
-        if (SUCCEEDED(target_->BindDC(memory, &client))) {
-            target_->SetDpi(static_cast<float>(dpi_), static_cast<float>(dpi_));
-            target_->BeginDraw();
-            draw(target_.Get());
-            target_->EndDraw();
-        }
-        BitBlt(screen, 0, 0, client.right, client.bottom, memory, 0, 0, SRCCOPY);
-        SelectObject(memory, previous);
-    }
-    if (bitmap) DeleteObject(bitmap);
-    if (memory) DeleteDC(memory);
-    EndPaint(window_, &paint_struct);
+    canvas_.paint(window_, dpi_, static_cast<float>(flyout::kWidth), strings_.rtl, [this] { draw(); });
 }
 
-void Flyout::draw(ID2D1RenderTarget* target) {
-    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    target->Clear(palette(light_, backdrop_).background);
+void Flyout::draw() {
+    canvas_.clear(palette(light_, backdrop_).background);
     const auto now = GetTickCount64();
-    for (int i = 0; i < rows(); ++i) draw_row(target, i, now);
-    draw_footer(target, now);
+    for (int i = 0; i < rows(); ++i) draw_row(i, now);
+    draw_footer(now);
 }
 
-void Flyout::draw_row(ID2D1RenderTarget* target, int index, std::uint64_t now) {
+void Flyout::draw_row(int index, std::uint64_t now) {
     const Palette colors = palette(light_, backdrop_);
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(target->CreateSolidColorBrush(colors.text, &brush))) return;
-    const auto use = [&brush](const D2D1_COLOR_F& color) {
-        brush->SetColor(color);
-        return brush.Get();
-    };
-
     const Row& row = rows_[index];
     const float shown = row.shown.at(now);
     const float level = std::clamp(shown / 100.0f, 0.0f, 1.0f);
@@ -325,59 +218,40 @@ void Flyout::draw_row(ID2D1RenderTarget* target, int index, std::uint64_t now) {
     // A small sun whose rays grow with the brightness.
     const D2D1_POINT_2F sun{flyout::kPadding + 9.0f, (text_top + text_bottom) / 2};
     const auto sun_color = mix(colors.secondary, colors.sun, level);
-    target->FillEllipse(D2D1::Ellipse(sun, 2.5f + 1.5f * level, 2.5f + 1.5f * level), use(sun_color));
+    canvas_.circle(sun, 2.5f + 1.5f * level, sun_color);
     for (int ray = 0; ray < 8; ++ray) {
         const float angle = ray * 0.7853982f;
         const float from = 5.5f + level, to = from + 0.5f + 2.5f * level;
-        target->DrawLine({sun.x + from * std::cos(angle), sun.y + from * std::sin(angle)},
-                         {sun.x + to * std::cos(angle), sun.y + to * std::sin(angle)}, use(sun_color), 1.5f, round_.Get());
+        canvas_.line({sun.x + from * std::cos(angle), sun.y + from * std::sin(angle)},
+                     {sun.x + to * std::cos(angle), sun.y + to * std::sin(angle)}, sun_color, 1.5f);
     }
 
-    const auto text_area = D2D1::RectF(flyout::kPadding + 26.0f, text_top,
-                                       static_cast<float>(flyout::kWidth - flyout::kPadding - 52), text_bottom);
-    target->DrawTextW(row.label.c_str(), static_cast<UINT32>(row.label.size()), text_.Get(), text_area, use(colors.text),
-                      D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    const std::wstring value = std::to_wstring(std::lround(shown)) + L"%";  // counts with the slider
-    const auto value_area = D2D1::RectF(text_area.right, text_top, static_cast<float>(flyout::kWidth - flyout::kPadding), text_bottom);
-    target->DrawTextW(value.c_str(), static_cast<UINT32>(value.size()), value_.Get(), value_area, use(colors.secondary));
+    const float right = static_cast<float>(flyout::kWidth - flyout::kPadding);
+    canvas_.text(row.label, D2D1::RectF(flyout::kPadding + 26.0f, text_top, right - 52, text_bottom), Canvas::Font::text, colors.text);
+    canvas_.text(std::to_wstring(std::lround(shown)) + L"%", D2D1::RectF(right - 52, text_top, right, text_bottom),
+                 Canvas::Font::strong, colors.secondary, Canvas::Align::trailing);  // counts with the slider
 
     const Rect area = slider_rect(index);
     const float middle = (area.top + area.bottom) / 2.0f;
     const float from = static_cast<float>(thumb_x(0)), to = static_cast<float>(thumb_x(100));
     const float at = from + (to - from) * level;
     const float thickness = 6.0f + hover;
-    target->DrawLine({from, middle}, {to, middle}, use(colors.track), thickness, round_.Get());
-
+    canvas_.line({from, middle}, {to, middle}, colors.track, thickness);
     // The filled part runs from violet to orange and warms up as the level rises.
     const auto end = mix(colors.low, colors.high, level);
-    const D2D1_GRADIENT_STOP stops[] = {{0.0f, colors.low}, {1.0f, end}};
-    ComPtr<ID2D1GradientStopCollection> collection;
-    ComPtr<ID2D1LinearGradientBrush> fill;
-    if (SUCCEEDED(target->CreateGradientStopCollection(stops, 2, &collection)) &&
-        SUCCEEDED(target->CreateLinearGradientBrush(
-            D2D1::LinearGradientBrushProperties({from, middle}, {std::max(at, from + 1), middle}), collection.Get(), &fill))) {
-        if (at > from) target->DrawLine({from, middle}, {at, middle}, fill.Get(), thickness, round_.Get());
-    }
+    canvas_.gradient({from, middle}, {at, middle}, colors.low, end, thickness);
 
     const float radius = static_cast<float>(flyout::kThumbRadius);
     auto glow = end;
     glow.a = 0.14f + 0.18f * hover;
-    const float halo = radius + 2.0f + 3.0f * level + 3.0f * hover;
-    target->FillEllipse(D2D1::Ellipse({at, middle}, halo, halo), use(glow));
-    target->FillEllipse(D2D1::Ellipse({at, middle}, radius + hover, radius + hover), use(colors.thumb));
-    const float core = radius * 0.45f + (dragging_ == index ? 1.5f : 0.0f);
-    target->FillEllipse(D2D1::Ellipse({at, middle}, core, core), use(end));
-    if (focus_ == index) target->DrawRoundedRectangle(D2D1::RoundedRect(to_d2d(area), 8, 8), use(colors.text), 1.5f);
+    canvas_.circle({at, middle}, radius + 2.0f + 3.0f * level + 3.0f * hover, glow);
+    canvas_.circle({at, middle}, radius + hover, colors.thumb);
+    canvas_.circle({at, middle}, radius * 0.45f + (dragging_ == index ? 1.5f : 0.0f), end);
+    if (focus_ == index) canvas_.outline(to_d2d(area), 8, colors.text);
 }
 
-void Flyout::draw_footer(ID2D1RenderTarget* target, std::uint64_t now) {
+void Flyout::draw_footer(std::uint64_t now) {
     const Palette colors = palette(light_, backdrop_);
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(target->CreateSolidColorBrush(colors.text, &brush))) return;
-    const auto use = [&brush](const D2D1_COLOR_F& color) {
-        brush->SetColor(color);
-        return brush.Get();
-    };
     // The footer follows the animated height, so it never jumps.
     const int lift = flyout_height(rows()) - static_cast<int>(std::lround(height_.at(now)));
     const auto button_rect = [&](int i) {
@@ -391,46 +265,41 @@ void Flyout::draw_footer(ID2D1RenderTarget* target, std::uint64_t now) {
     const int button = hovered_ >= rows() ? hovered_ - rows() : focus_ >= rows() ? focus_ - rows() : -1;
     std::wstring hint;
     // A refresh and its result come before the description of the pointed button.
-    if (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs)) hint = L"Refreshing…";
-    else if (done_until_ && now < done_until_) hint = L"Up to date ✓";
-    else if (button == 0) hint = linked_ ? L"Show each monitor" : L"One slider for all";
-    else if (button == 1) hint = L"Read the monitors again";
+    if (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs)) hint = strings_.refreshing;
+    else if (done_until_ && now < done_until_) hint = strings_.up_to_date;
+    else if (button == 0) hint = strings_.settings;
+    else if (button == 1) hint = linked_ ? strings_.each_monitor : strings_.one_slider;
+    else if (button == 2) hint = strings_.read_again;
     if (!hint.empty()) {
         const Rect leftmost = button_rect(buttons() - 1);
-        const auto area = D2D1::RectF(static_cast<float>(flyout::kPadding), static_cast<float>(leftmost.top),
-                                      static_cast<float>(leftmost.left - 8), static_cast<float>(leftmost.bottom));
-        target->DrawTextW(hint.c_str(), static_cast<UINT32>(hint.size()), small_.Get(), area, use(colors.secondary),
-                          D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        canvas_.text(hint, D2D1::RectF(static_cast<float>(flyout::kPadding), static_cast<float>(leftmost.top),
+                                       static_cast<float>(leftmost.left - 8), static_cast<float>(leftmost.bottom)),
+                     Canvas::Font::caption, colors.secondary);
     }
 
-    // Buttons from the right: link, refresh.
-    const wchar_t* const glyphs[] = {kLinkGlyph, kRefreshGlyph};
+    // Buttons from the end of the row: settings, link, refresh.
+    const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph};
     for (int i = 0; i < buttons(); ++i) {
         const Rect r = button_rect(i);
         const float hover = button_hover_[i].at(now);
-        const bool active = i == 0 && linked_;
+        const bool active = i == 1 && linked_;
         const float shrink = pressed_ == rows() + i ? 2.0f : 0.0f;
-        const auto shape = D2D1::RoundedRect(
-            D2D1::RectF(r.left + shrink, r.top + shrink, r.right - shrink, r.bottom - shrink), 8, 8);
+        const auto shape = D2D1::RectF(r.left + shrink, r.top + shrink, r.right - shrink, r.bottom - shrink);
         auto back = colors.hover;
         back.a *= 1.0f + 1.4f * hover;
-        target->FillRoundedRectangle(shape, use(active ? mix(colors.high, colors.sun, hover) : back));
+        canvas_.fill(shape, 8, active ? mix(colors.high, colors.sun, hover) : back);
 
-        D2D1_MATRIX_3X2_F turn = D2D1::Matrix3x2F::Identity();
-        const bool turning = i == 1 && animations_ && (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs));
-        if (turning) {
-            const float angle = static_cast<float>((now - busy_since_) % kTurnMs) * 360.0f / kTurnMs;
-            turn = D2D1::Matrix3x2F::Rotation(angle, {(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f});
-        }
-        target->SetTransform(turn);
-        target->DrawTextW(glyphs[i], 1, glyph_.Get(), to_d2d(r), use(active ? D2D1::ColorF(0x1B1B1F) : colors.text));
-        target->SetTransform(D2D1::Matrix3x2F::Identity());
-        if (focus_ == rows() + i) target->DrawRoundedRectangle(shape, use(colors.text), 1.5f);
+        const bool turning = i == 2 && animations_ && (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs));
+        const float angle = turning ? static_cast<float>((now - busy_since_) % kTurnMs) * 360.0f / kTurnMs : 0.0f;
+        const D2D1_POINT_2F centre{(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f};
+        canvas_.turned_text(glyphs[i], to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, centre, angle);
+        if (focus_ == rows() + i) canvas_.outline(shape, 8, colors.text);
     }
 }
 
 POINT Flyout::to_dips(LPARAM lparam) const {
-    return {MulDiv(GET_X_LPARAM(lparam), 96, dpi_), MulDiv(GET_Y_LPARAM(lparam), 96, dpi_)};
+    const int x = MulDiv(GET_X_LPARAM(lparam), 96, dpi_);
+    return {strings_.rtl ? flyout::kWidth - x : x, MulDiv(GET_Y_LPARAM(lparam), 96, dpi_)};
 }
 
 int Flyout::control_at(POINT p) const {
@@ -465,8 +334,9 @@ void Flyout::move_slider(int row, int percent, std::uint32_t duration) {
 }
 
 void Flyout::press(int button) {
-    if (button == 0 && callbacks_.link) callbacks_.link();
-    if (button == 1 && callbacks_.refresh) callbacks_.refresh();
+    if (button == 0 && callbacks_.settings) callbacks_.settings();
+    if (button == 1 && callbacks_.link) callbacks_.link();
+    if (button == 2 && callbacks_.refresh) callbacks_.refresh();
 }
 
 LRESULT CALLBACK Flyout::proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
