@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "platform/displays.h"
@@ -29,6 +30,8 @@ public:
     void open(const std::vector<Display>& displays);
     void close();
 
+    // The monitor's own list of what it supports. Takes a second or two.
+    std::string capabilities(const std::wstring& id) const;
     std::optional<VcpValue> get(const std::wstring& id, std::uint8_t code) const;
     bool set(const std::wstring& id, std::uint8_t code, std::uint32_t value) const;
 

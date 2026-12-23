@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "core/vcp.h"
 #include "core/worker.h"
 #include "platform/ddc.h"
 #include "platform/panel.h"
@@ -18,6 +19,17 @@ struct MonitorState {
     std::wstring label;
     int percent = 0;
     bool internal = false;
+    std::wstring default_label;  // label before the user's own name
+    bool hidden = false;         // not shown in the flyout
+};
+
+// What more one external monitor offers; only what it reports as supported.
+struct MonitorDetails {
+    std::wstring id;
+    std::optional<int> contrast, volume;  // percent
+    std::optional<bool> muted;
+    std::optional<int> input;
+    std::vector<std::uint8_t> inputs;
 };
 
 struct Snapshot {
@@ -34,6 +46,10 @@ public:
 
     void refresh();
     void set_brightness(const std::wstring& id, bool internal, int percent);
+    // Posts `message` with a std::vector<MonitorDetails>* in LPARAM.
+    void read_details(UINT message);
+    void set_feature(const std::wstring& id, std::uint8_t code, int percent);  // contrast, volume
+    void set_raw(const std::wstring& id, std::uint8_t code, std::uint32_t value);  // mute, input
     void displays_changed();
     void release_panel();
     void set_power(const std::vector<std::wstring>& ids, bool on, DWORD delay_ms);
@@ -53,6 +69,8 @@ private:
     Ddc ddc_;
     Panel panel_;
     std::map<std::wstring, std::uint32_t> maximum_;
+    std::map<std::wstring, std::uint32_t> feature_maximum_;  // key: id + code
+    std::map<std::wstring, Capabilities> capabilities_;
     bool open_ = false;
     bool com_ = false;
     // Last member: its thread stops before the state above goes away.

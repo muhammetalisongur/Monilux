@@ -121,35 +121,152 @@ void Controller::general_page(std::vector<Item>& items) {
 }
 
 void Controller::monitors_page(std::vector<Item>& items) {
-    if (state_.monitors.empty()) items.push_back(make(Item::Kind::note, L"none", tr("no_monitors")));
-    for (const auto& monitor : state_.monitors) {
-        const std::wstring id = monitor.id;
-        items.push_back(make(Item::Kind::heading, (L"h." + id).c_str(), monitor.label));
-        Item level = make(Item::Kind::slider, (L"level." + id).c_str(), tr("brightness"));
-        level.level = monitor.percent;
-        level.changed = [this, id](int percent) {
-            for (auto& m : state_.monitors) {
-                if (m.id != id) continue;
-                gate_.changed();
-                m.percent = percent;
-                if (m.internal) {
-                    state_.panel = percent;
-                    panel_written_at_ = GetTickCount64();
-                }
-                monitors_.set_brightness(m.id, m.internal, percent);
-                update_icon();
-                flyout_.update(rows(), linked_);
-            }
-        };
-        items.push_back(level);
-        if (monitor.internal) continue;
-        const std::string section = monitor_section(id);
-        Item power = make(Item::Kind::toggle, (L"power." + id).c_str(), tr("power_lock"));
-        power.detail = tr("power_lock_detail");
-        power.on = settings_.get_int(section, "power", 0) != 0;
-        power.toggled = [this, section](bool on) { store(section, "power", on ? "1" : "0"); };
-        items.push_back(power);
+    if (state_.monitors.empty()) {
+        items.push_back(make(Item::Kind::note, L"none", tr("no_monitors")));
+        return;
     }
+    // One monitor at a time.
+    std::size_t index = 0;
+    for (std::size_t i = 0; i < state_.monitors.size(); ++i) {
+        if (state_.monitors[i].id == selected_monitor_) index = i;
+    }
+    if (state_.monitors.size() > 1) {
+        Item selector = make(state_.monitors.size() <= 3 ? Item::Kind::segments : Item::Kind::choice, L"monitor.select", tr("monitor"));
+        for (const auto& monitor : state_.monitors) selector.options.push_back(monitor.label);
+        selector.selected = static_cast<int>(index);
+        selector.changed = [this](int chosen) {
+            if (chosen < static_cast<int>(state_.monitors.size())) selected_monitor_ = state_.monitors[chosen].id;
+        };
+        items.push_back(selector);
+    }
+
+    const MonitorState& monitor = state_.monitors[index];
+    const std::wstring id = monitor.id;
+    const std::string section = monitor_section(id);
+    // Row ids carry the monitor, so editing and animation state never cross over.
+    const auto row = [&](Item::Kind kind, const wchar_t* name, const char* label) {
+        return make(kind, (name + (L"." + id)).c_str(), tr(label));
+    };
+    // The monitor may be gone when a row reports back: look it up again.
+    const auto with_monitor = [this, id](auto&& change) {
+        for (auto& found : state_.monitors) {
+            if (found.id == id) change(found);
+        }
+    };
+
+    Item name = row(Item::Kind::field, L"name", "name");
+    name.value = widen(settings_.get(section, "name"));
+    name.placeholder = monitor.default_label;
+    name.submitted = [this, section, shown = name.value](const std::wstring& text) {
+        if (text == shown) return;
+        store(section, "name", narrow(text));
+        apply_monitor_settings();
+        flyout_.update(rows(), linked_);
+        settings_window_.refresh();
+    };
+    items.push_back(name);
+
+    Item shown = row(Item::Kind::toggle, L"shown", "show_in_panel");
+    shown.on = !monitor.hidden;
+    shown.toggled = [this, section](bool on) {
+        store(section, "hidden", on ? "0" : "1");
+        apply_monitor_settings();
+        flyout_.update(rows(), linked_);
+    };
+    items.push_back(shown);
+
+    Item level = row(Item::Kind::slider, L"level", "brightness");
+    level.level = monitor.percent;
+    level.changed = [this, with_monitor](int percent) {
+        with_monitor([&](MonitorState& found) {
+            gate_.changed();
+            found.percent = percent;
+            write(found);
+            update_icon();
+            flyout_.update(rows(), linked_);
+        });
+    };
+    items.push_back(level);
+    if (monitor.internal) return;
+
+    MonitorDetails* details = nullptr;
+    for (auto& found : details_) {
+        if (found.id == id) details = &found;
+    }
+    if (!details_requested_) {
+        details_requested_ = true;
+        monitors_.read_details(kDetailsMessage);
+    }
+    if (!details) {
+        if (details_.empty()) items.push_back(row(Item::Kind::note, L"reading", "refreshing"));
+    } else {
+        const auto slider = [&](const wchar_t* key, const char* label, std::uint8_t code, std::optional<int> MonitorDetails::*value) {
+            if (!(details->*value)) return;
+            Item item = row(Item::Kind::slider, key, label);
+            item.level = *(details->*value);
+            item.changed = [this, id, code, value](int percent) {
+                for (auto& found : details_) {
+                    if (found.id == id) found.*value = percent;
+                }
+                monitors_.set_feature(id, code, percent);
+            };
+            items.push_back(item);
+        };
+        slider(L"contrast", "contrast", vcp::kContrast, &MonitorDetails::contrast);
+        slider(L"volume", "volume", vcp::kVolume, &MonitorDetails::volume);
+        if (details->muted) {
+            Item mute = row(Item::Kind::toggle, L"mute", "mute");
+            mute.on = *details->muted;
+            mute.toggled = [this, id](bool on) {
+                for (auto& found : details_) {
+                    if (found.id == id) found.muted = on;
+                }
+                monitors_.set_raw(id, vcp::kMute, on ? 1 : 2);
+            };
+            items.push_back(mute);
+        }
+        if (!details->inputs.empty()) {
+            Item input = row(Item::Kind::choice, L"input", "input");
+            input.detail = tr("input_detail");
+            for (std::size_t i = 0; i < details->inputs.size(); ++i) {
+                input.options.push_back(input_name(details->inputs[i]));
+                if (details->inputs[i] == details->input) input.selected = static_cast<int>(i);
+            }
+            input.changed = [this, id, inputs = details->inputs](int chosen) {
+                if (chosen >= static_cast<int>(inputs.size())) return;
+                for (auto& found : details_) {
+                    if (found.id != id || found.input == inputs[chosen]) continue;
+                    found.input = inputs[chosen];
+                    monitors_.set_raw(id, vcp::kInput, inputs[chosen]);
+                }
+            };
+            items.push_back(input);
+        }
+    }
+
+    items.push_back(row(Item::Kind::heading, L"h.range", "range"));
+    const LevelRange range = range_of(monitor);
+    const auto limit = [&](const wchar_t* key, const char* label, const char* setting, int current) {
+        Item item = row(Item::Kind::slider, key, label);
+        item.level = current;
+        item.changed = [this, section, setting = std::string(setting), with_monitor](int value) {
+            store(section, setting, std::to_string(value));
+            with_monitor([&](MonitorState& found) {
+                gate_.changed();
+                write(found);
+            });
+        };
+        items.push_back(item);
+    };
+    limit(L"min", "lowest", "min", range.low);
+    limit(L"max", "highest", "max", range.high);
+    items.push_back(row(Item::Kind::note, L"range.note", "range_detail"));
+
+    Item power = row(Item::Kind::toggle, L"power", "power_lock");
+    power.detail = tr("power_lock_detail");
+    power.on = settings_.get_int(section, "power", 0) != 0;
+    power.toggled = [this, section](bool on) { store(section, "power", on ? "1" : "0"); };
+    items.push_back(power);
 }
 
 void Controller::sun_page(std::vector<Item>& items) {

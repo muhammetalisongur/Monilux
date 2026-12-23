@@ -15,6 +15,7 @@ add_library(monilux_core STATIC
     src/core/schedule.cpp
     src/core/sun.cpp
     src/core/text_edit.cpp
+    src/core/monitor_prefs.cpp
     src/core/monitor_labels.cpp
     src/core/refresh_gate.cpp
     src/core/settings.cpp
@@ -86,6 +87,7 @@ add_executable(monilux_tests
     tests/test_schedule.cpp
     tests/test_sun.cpp
     tests/test_monitor_labels.cpp
+    tests/test_monitor_prefs.cpp
     tests/test_refresh_gate.cpp
     tests/test_settings.cpp
     tests/test_tray_style.cpp

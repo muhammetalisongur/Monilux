@@ -33,6 +33,62 @@ void MonitorService::refresh() {
     worker_.post("refresh", [this] { read_all(); });
 }
 
+void MonitorService::read_details(UINT message) {
+    worker_.post("details", [this, message] {
+        open_ddc();
+        auto result = std::make_unique<std::vector<MonitorDetails>>();
+        for (const Display& display : active_displays()) {
+            if (display.internal) continue;
+            auto known = capabilities_.find(display.id);
+            if (known == capabilities_.end()) {
+                const auto parsed = parse_capabilities(ddc_.capabilities(display.id));
+                if (!parsed) continue;
+                known = capabilities_.emplace(display.id, *parsed).first;
+            }
+            const Capabilities& supports = known->second;
+            MonitorDetails details;
+            details.id = display.id;
+            const auto percent = [&](std::uint8_t code) -> std::optional<int> {
+                if (!supports.supports(code)) return std::nullopt;
+                const auto value = ddc_.get(display.id, code);
+                if (!value || !value->maximum) return std::nullopt;
+                feature_maximum_[display.id + static_cast<wchar_t>(code)] = value->maximum;
+                return to_percent(value->current, value->maximum);
+            };
+            details.contrast = percent(vcp::kContrast);
+            details.volume = percent(vcp::kVolume);
+            if (supports.supports(vcp::kMute)) {
+                if (const auto value = ddc_.get(display.id, vcp::kMute)) details.muted = (value->current & 0xFF) == 1;
+            }
+            if (supports.inputs.size() > 1) {
+                if (const auto value = ddc_.get(display.id, vcp::kInput)) {
+                    details.input = static_cast<int>(value->current & 0xFF);
+                    details.inputs = supports.inputs;
+                }
+            }
+            result->push_back(std::move(details));
+        }
+        if (PostMessageW(window_, message, 0, reinterpret_cast<LPARAM>(result.get()))) result.release();
+    });
+}
+
+void MonitorService::set_feature(const std::wstring& id, std::uint8_t code, int percent) {
+    const std::string key = "feature:" + std::to_string(code) + ":" + std::to_string(std::hash<std::wstring>{}(id));
+    worker_.post(key, [this, id, code, percent] {
+        open_ddc();
+        const auto known = feature_maximum_.find(id + static_cast<wchar_t>(code));
+        ddc_.set(id, code, from_percent(percent, known == feature_maximum_.end() ? 100 : known->second));
+    });
+}
+
+void MonitorService::set_raw(const std::wstring& id, std::uint8_t code, std::uint32_t value) {
+    const std::string key = "raw:" + std::to_string(code) + ":" + std::to_string(std::hash<std::wstring>{}(id));
+    worker_.post(key, [this, id, code, value] {
+        open_ddc();
+        ddc_.set(id, code, value);
+    });
+}
+
 void MonitorService::displays_changed() {
     worker_.post("displays", [this] {
         ddc_.close();
@@ -135,12 +191,12 @@ void MonitorService::read_all() {
         }
         if (!percent) continue;  // no brightness control
         shown.push_back(display);
-        snapshot->monitors.push_back({display.id, L"", *percent, display.internal});
+        snapshot->monitors.push_back({display.id, L"", *percent, display.internal, L"", false});
         names.push_back(!display.name.empty() ? display.name : display.internal ? L"Built-in display" : L"Monitor");
         lefts.push_back(display.left);
     }
     const auto labels = monitor_labels(names, lefts);
-    for (std::size_t i = 0; i < labels.size(); ++i) snapshot->monitors[i].label = labels[i];
+    for (std::size_t i = 0; i < labels.size(); ++i) snapshot->monitors[i].label = snapshot->monitors[i].default_label = labels[i];
 
     std::vector<std::size_t> order(shown.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;

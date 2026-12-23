@@ -91,11 +91,7 @@ void Controller::step_levels(int notches) {
     gate_.changed();
     for (auto& monitor : state_.monitors) {
         monitor.percent = std::clamp(monitor.percent + notches * 5, 0, 100);
-        if (monitor.internal) {
-            state_.panel = monitor.percent;
-            panel_written_at_ = GetTickCount64();
-        }
-        monitors_.set_brightness(monitor.id, monitor.internal, monitor.percent);
+        write(monitor);
     }
     update_icon();
 }
@@ -152,11 +148,7 @@ void Controller::apply_preset(const SunState& sun) {
     gate_.changed();
     for (auto& monitor : state_.monitors) {
         monitor.percent = std::clamp(settings_.get_int(monitor_section(monitor.id), key, common), 0, 100);
-        if (monitor.internal) {
-            state_.panel = monitor.percent;
-            panel_written_at_ = GetTickCount64();
-        }
-        monitors_.set_brightness(monitor.id, monitor.internal, monitor.percent);
+        write(monitor);
     }
     settings_.set("sun", "applied", std::to_string(sun.since));
     save_settings(settings_);
@@ -178,7 +170,7 @@ void Controller::on_panel_level(int percent) {
     state_.panel = percent;
     for (auto& monitor : state_.monitors) {
         monitor.percent = percent;
-        if (!monitor.internal) monitors_.set_brightness(monitor.id, false, percent);
+        if (!monitor.internal) write(monitor);
     }
     update_icon();
     flyout_.update(rows(), linked_);

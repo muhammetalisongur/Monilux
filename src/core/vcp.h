@@ -10,6 +10,7 @@ namespace monilux {
 
 namespace vcp {
 inline constexpr std::uint8_t kBrightness = 0x10;
+inline constexpr std::uint8_t kContrast = 0x12;
 inline constexpr std::uint8_t kInput = 0x60;
 inline constexpr std::uint8_t kVolume = 0x62;
 inline constexpr std::uint8_t kMute = 0x8D;

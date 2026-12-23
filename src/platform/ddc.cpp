@@ -58,6 +58,16 @@ void Ddc::close() {
     monitors_.clear();
 }
 
+std::string Ddc::capabilities(const std::wstring& id) const {
+    const auto it = monitors_.find(id);
+    DWORD length = 0;
+    if (it == monitors_.end() || !GetCapabilitiesStringLength(it->second, &length) || !length) return {};
+    std::string text(length, '\0');
+    if (!CapabilitiesRequestAndCapabilitiesReply(it->second, text.data(), length)) return {};
+    text.resize(strnlen(text.data(), text.size()));
+    return text;
+}
+
 std::optional<VcpValue> Ddc::get(const std::wstring& id, std::uint8_t code) const {
     const auto it = monitors_.find(id);
     if (it == monitors_.end()) return std::nullopt;

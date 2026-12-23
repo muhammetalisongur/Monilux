@@ -150,7 +150,9 @@ int Controller::linked_level() const {
 std::vector<FlyoutRow> Controller::rows() const {
     if (linked_ && !state_.monitors.empty()) return {{tr("all_monitors"), linked_level()}};
     std::vector<FlyoutRow> result;
-    for (const auto& monitor : state_.monitors) result.push_back({monitor.label, monitor.percent});
+    for (const auto& monitor : state_.monitors) {
+        if (!monitor.hidden) result.push_back({monitor.label, monitor.percent});
+    }
     return result;
 }
 
@@ -158,19 +160,47 @@ void Controller::refresh() {
     if (gate_.request()) monitors_.refresh();
 }
 
+LevelRange Controller::range_of(const MonitorState& monitor) const {
+    if (monitor.internal) return {};  // Windows owns the panel's range
+    const std::string section = monitor_section(monitor.id);
+    return make_range(settings_.get_int(section, "min", 0), settings_.get_int(section, "max", 100));
+}
+
+void Controller::write(const MonitorState& monitor) {
+    if (monitor.internal) {
+        state_.panel = monitor.percent;
+        panel_written_at_ = GetTickCount64();
+    }
+    monitors_.set_brightness(monitor.id, monitor.internal, to_hardware(monitor.percent, range_of(monitor)));
+}
+
+void Controller::apply_monitor_settings() {
+    for (auto& monitor : state_.monitors) {
+        const std::string section = monitor_section(monitor.id);
+        const std::wstring name = widen(settings_.get(section, "name"));
+        monitor.label = name.empty() ? monitor.default_label : name;
+        monitor.hidden = settings_.get_int(section, "hidden", 0) != 0;
+    }
+}
+
+void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details) {
+    details_ = std::move(*details);
+    settings_window_.refresh();
+}
+
 void Controller::level_from_user(int row, int percent) {
     gate_.changed();
     if (linked_) {
         set_all(percent);
     } else if (row < static_cast<int>(state_.monitors.size())) {
-        MonitorState& monitor = state_.monitors[row];
-        monitor.percent = percent;
-        if (monitor.internal) {
-            state_.panel = percent;
-            panel_written_at_ = GetTickCount64();
+        // rows leave the hidden monitors out
+        int visible = 0;
+        for (auto& monitor : state_.monitors) {
+            if (monitor.hidden || visible++ != row) continue;
+            monitor.percent = percent;
+            write(monitor);
+            update_icon();
         }
-        monitors_.set_brightness(monitor.id, monitor.internal, percent);
-        update_icon();
     }
 }
 
@@ -178,7 +208,7 @@ void Controller::set_all(int percent) {
     gate_.changed();
     for (auto& monitor : state_.monitors) {
         monitor.percent = percent;
-        monitors_.set_brightness(monitor.id, monitor.internal, percent);
+        write(monitor);
     }
     if (state_.panel) {
         state_.panel = percent;
@@ -207,6 +237,8 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
         return;
     }
     state_ = std::move(*snapshot);
+    for (auto& monitor : state_.monitors) monitor.percent = from_hardware(monitor.percent, range_of(monitor));
+    apply_monitor_settings();
     synced_at_ = GetTickCount64();
     update_icon();
     flyout_.update(rows(), linked_);
@@ -282,6 +314,9 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kSnapshotMessage:
         on_snapshot(std::unique_ptr<Snapshot>(reinterpret_cast<Snapshot*>(lparam)));
         return true;
+    case kDetailsMessage:
+        on_details(std::unique_ptr<std::vector<MonitorDetails>>(reinterpret_cast<std::vector<MonitorDetails>*>(lparam)));
+        return true;
     case kWheelMessage:
         on_wheel(static_cast<short>(wparam));
         return true;
@@ -296,6 +331,8 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case WM_DISPLAYCHANGE:
         monitors_.displays_changed();
+        details_.clear();
+        details_requested_ = false;
         gate_.changed();
         synced_at_ = 0;
         refresh();

@@ -226,17 +226,11 @@ void SettingsWindow::draw() {
                      i == page_ ? Canvas::Font::strong : Canvas::Font::text, colors.text);
     }
 
-    canvas_.clip(rect(kSide, 0, kWidth, kHeight));
+    // Rows scroll away under the title.
+    canvas_.clip(rect(kSide, kTitle - 12, kWidth, kHeight));
     for (std::size_t i = 0; i < items_.size(); ++i) draw_item(i, now);
     canvas_.unclip();
 
-    // The title stays while the rows scroll under it.
-    const float scrolled = std::min(1.0f, scroll_.at(now) / 40.0f);
-    if (scrolled > 0) {
-        auto back = colors.background;
-        back.a = 0.95f * scrolled;
-        canvas_.fill(rect(kSide, 0, kWidth, kTitle - 12), 0, back);
-    }
     if (page_ < static_cast<int>(pages_.size())) {
         canvas_.text(pages_[page_], rect(kContentLeft, 14, kContentRight, 56), Canvas::Font::title, colors.text);
     }

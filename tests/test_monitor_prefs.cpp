@@ -1,0 +1,36 @@
+#include <doctest.h>
+
+#include "core/monitor_prefs.h"
+
+using namespace monilux;
+
+TEST_CASE("the full range changes nothing") {
+    const LevelRange full;
+    for (int p : {0, 1, 50, 99, 100}) {
+        CHECK(to_hardware(p, full) == p);
+        CHECK(from_hardware(p, full) == p);
+    }
+}
+
+TEST_CASE("a narrowed range maps both ways") {
+    const auto range = make_range(20, 70);
+    CHECK(to_hardware(0, range) == 20);
+    CHECK(to_hardware(50, range) == 45);
+    CHECK(to_hardware(100, range) == 70);
+    CHECK(from_hardware(45, range) == 50);
+    CHECK(from_hardware(5, range) == 0);
+    CHECK(from_hardware(90, range) == 100);
+}
+
+TEST_CASE("a range is always usable") {
+    CHECK(make_range(80, 20).low == 80);
+    CHECK(make_range(80, 20).high == 90);
+    CHECK(make_range(100, 100).low == 90);
+    CHECK(make_range(-5, 300).high == 100);
+}
+
+TEST_CASE("inputs have readable names") {
+    CHECK(input_name(0x11) == L"HDMI 1");
+    CHECK(input_name(0x0F) == L"DisplayPort 1");
+    CHECK(input_name(0x5A) == L"0x5A");
+}

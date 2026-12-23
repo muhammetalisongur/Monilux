@@ -9,6 +9,7 @@
 #include "app/monitor_service.h"
 #include "app/tray.h"
 #include "app/tray_icons.h"
+#include "core/monitor_prefs.h"
 #include "core/refresh_gate.h"
 #include "core/settings.h"
 #include "core/sun.h"
@@ -20,6 +21,7 @@
 namespace monilux {
 
 inline constexpr UINT kSearchMessage = WM_APP + 13;
+inline constexpr UINT kDetailsMessage = WM_APP + 14;
 inline constexpr UINT_PTR kTypeTimer = 5;  // fires once, shortly after the last key
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
@@ -37,6 +39,10 @@ private:
     int linked_level() const;
     void level_from_user(int row, int percent);
     void set_all(int percent);
+    LevelRange range_of(const MonitorState& monitor) const;
+    void write(const MonitorState& monitor);  // its level to the hardware, through its range
+    void apply_monitor_settings();            // own names and visibility
+    void on_details(std::unique_ptr<std::vector<MonitorDetails>> details);
     void open_flyout();
     void refresh();
     void on_snapshot(std::unique_ptr<Snapshot> snapshot);
@@ -113,6 +119,9 @@ private:
     std::wstring search_text_, searched_;
     std::string search_status_;  // a string key, empty when there is nothing to say
     bool search_busy_ = false;
+    std::vector<MonitorDetails> details_;
+    bool details_requested_ = false;
+    std::wstring selected_monitor_;  // on the Monitors page
     int levels_target_ = 0;      // 0 all monitors, else monitor index + 1
     std::jthread locating_;
     MonitorService monitors_;

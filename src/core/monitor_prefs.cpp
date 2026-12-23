@@ -1,0 +1,42 @@
+#include "core/monitor_prefs.h"
+
+#include <algorithm>
+#include <cwchar>
+
+namespace monilux {
+
+LevelRange make_range(int low, int high) {
+    constexpr int kSmallest = 10;
+    low = std::clamp(low, 0, 100 - kSmallest);
+    return {low, std::clamp(high, low + kSmallest, 100)};
+}
+
+int to_hardware(int percent, const LevelRange& range) {
+    return range.low + (std::clamp(percent, 0, 100) * (range.high - range.low) + 50) / 100;
+}
+
+int from_hardware(int level, const LevelRange& range) {
+    const int span = range.high - range.low;
+    return ((std::clamp(level, range.low, range.high) - range.low) * 100 + span / 2) / span;
+}
+
+std::wstring input_name(std::uint8_t code) {
+    switch (code) {
+    case 0x01: return L"VGA 1";
+    case 0x02: return L"VGA 2";
+    case 0x03: return L"DVI 1";
+    case 0x04: return L"DVI 2";
+    case 0x0F: return L"DisplayPort 1";
+    case 0x10: return L"DisplayPort 2";
+    case 0x11: return L"HDMI 1";
+    case 0x12: return L"HDMI 2";
+    case 0x1B: return L"USB-C";  // not in the standard, but common
+    default: {
+        wchar_t text[16];
+        swprintf_s(text, L"0x%02X", code);
+        return text;
+    }
+    }
+}
+
+}  // namespace monilux
