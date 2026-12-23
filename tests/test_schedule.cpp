@@ -5,20 +5,13 @@
 using namespace monilux;
 
 TEST_CASE("a preset is due once per period") {
-    SunState state{Period::dusk, 1000, std::nullopt};
-    CHECK(preset_due(state, 0, true, false));
-    CHECK_FALSE(preset_due(state, 1000, true, false));
-    state.since = 5000;
-    CHECK(preset_due(state, 1000, true, false));
+    CHECK(preset_due(1000, 0, false));
+    CHECK_FALSE(preset_due(1000, 1000, false));
+    CHECK(preset_due(5000, 1000, false));
 }
 
-TEST_CASE("nothing is applied when off or while locked") {
-    const SunState state{Period::dusk, 1000, std::nullopt};
-    CHECK_FALSE(preset_due(state, 0, false, false));
-    CHECK_FALSE(preset_due(state, 0, true, true));
-}
+TEST_CASE("nothing is applied while locked") { CHECK_FALSE(preset_due(1000, 0, true)); }
 
-TEST_CASE("small differences in the computed start do not repeat a preset") {
-    const SunState state{Period::dusk, 1030, std::nullopt};
-    CHECK_FALSE(preset_due(state, 1000, true, false));
+TEST_CASE("a computed start that wobbles by seconds does not repeat a preset") {
+    CHECK_FALSE(preset_due(1020, 1000, false));
 }

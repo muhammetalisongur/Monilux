@@ -85,7 +85,13 @@ private:
     std::optional<Position> position() const;
     std::optional<SunState> current_sun() const;
     void run_schedule();
-    void apply_preset(const SunState& sun);
+    std::string schedule_mode() const;  // "off", "sun" or "clock"
+    // Sets every monitor to its own level of one period or time, else to the common one.
+    void apply_levels(const std::string& section, const std::string& key, const std::string& monitor_key, int fallback);
+    void sun_rows(std::vector<Item>& items);
+    void clock_rows(std::vector<Item>& items);
+    void location_rows(std::vector<Item>& items);
+    void levels_target_row(std::vector<Item>& items);
     void on_panel_level(int percent);
     void watch_panel();
     void request_location();
@@ -123,6 +129,7 @@ private:
     bool details_requested_ = false;
     std::wstring selected_monitor_;  // on the Monitors page
     int levels_target_ = 0;      // 0 all monitors, else monitor index + 1
+    bool bad_time_ = false;
     std::jthread locating_;
     MonitorService monitors_;
     Flyout flyout_;

@@ -7,7 +7,7 @@
 namespace monilux {
 
 // A preset is applied once per period, so a manual change stays until the next one.
-bool preset_due(const SunState& state, std::int64_t applied_since, bool enabled, bool locked);
+bool preset_due(std::int64_t since, std::int64_t applied_since, bool locked);
 
 // Preset level used when the settings have none.
 int default_level(Period period);

@@ -52,14 +52,17 @@ std::optional<std::int64_t> period_start(Period period, std::int64_t now, double
     return start_on(period, day_number(now, longitude), latitude, longitude);
 }
 
-SunState sun_state(std::int64_t now, double latitude, double longitude) {
+SunState sun_state(std::int64_t now, double latitude, double longitude, SunOffsets offsets) {
     const double today = day_number(now, longitude);
     SunState state;
     bool found = false;
     for (int offset = -2; offset <= 2; ++offset) {
         for (int i = 0; i < kPeriods; ++i) {
-            const auto start = start_on(static_cast<Period>(i), today + offset, latitude, longitude);
+            auto start = start_on(static_cast<Period>(i), today + offset, latitude, longitude);
             if (!start) continue;
+            const auto period = static_cast<Period>(i);
+            if (period == Period::sunrise) *start += offsets.sunrise * 60;
+            else if (period != Period::solar_noon) *start += offsets.sunset * 60;
             if (*start <= now && (!found || *start >= state.since)) {
                 state.since = *start;
                 state.period = static_cast<Period>(i);

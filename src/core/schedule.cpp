@@ -4,9 +4,9 @@
 
 namespace monilux {
 
-bool preset_due(const SunState& state, std::int64_t applied_since, bool enabled, bool locked) {
+bool preset_due(std::int64_t since, std::int64_t applied_since, bool locked) {
     // The computed start of one period moves by some seconds with the time of asking.
-    return enabled && !locked && std::llabs(state.since - applied_since) > 600;
+    return !locked && std::llabs(since - applied_since) > 30;
 }
 
 int default_level(Period period) {

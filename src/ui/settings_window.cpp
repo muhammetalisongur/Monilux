@@ -160,7 +160,12 @@ void SettingsWindow::layout() {
         case Item::Kind::toggle: p.control = rect(right - 44, middle - 11, right, middle + 11); break;
         case Item::Kind::choice: p.control = rect(right - 230, middle - 17, right, middle + 17); break;
         case Item::Kind::segments: p.control = rect(kContentLeft + 12, middle - 18, right + 4, middle + 18); break;
-        case Item::Kind::slider: p.control = rect(right - 320, middle - 14, right - 56, middle + 14); break;
+        case Item::Kind::slider: {
+            const float taken = item.button.empty() ? 0.0f : 42.0f;
+            if (taken > 0) p.button = rect(right - 34, middle - 17, right, middle + 17);
+            p.control = rect(right - 320 - taken, middle - 14, right - 56 - taken, middle + 14);
+            break;
+        }
         case Item::Kind::action:
         case Item::Kind::key: {
             const float w = std::max(90.0f, canvas_.text_width(item.button, Canvas::Font::text) + 28);
@@ -344,8 +349,9 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
         canvas_.circle({at, middle}, 12 + 3 * hover, glow);
         canvas_.circle({at, middle}, 9 + hover, colors.thumb);
         canvas_.circle({at, middle}, 4, end);
-        canvas_.text(std::to_wstring(item.level) + L"%", rect(control.right + 10, card.top, card.right - 16, card.top + kRow),
+        canvas_.text(std::to_wstring(item.level) + L"%", rect(control.right + 10, card.top, control.right + 56, card.top + kRow),
                      Canvas::Font::strong, colors.secondary, Canvas::Align::trailing);
+        if (!item.button.empty()) draw_button(button, item.button, false);
         break;
     }
     case Item::Kind::action:
@@ -478,6 +484,7 @@ void SettingsWindow::submit(const std::wstring& id) {
     if (index && edit != edits_.end() && items_[*index].submitted) {
         const auto callback = items_[*index].submitted;  // the callback may rebuild the rows
         const std::wstring text = edit->second.text();
+        if (!items_[*index].button.empty()) edit->second.set(L"");
         callback(text);
     }
 }
@@ -493,7 +500,7 @@ void SettingsWindow::type(const std::wstring& text) {
     const auto edit = edits_.find(focused_field_);
     const auto index = find(focused_field_);
     if (edit == edits_.end() || !index) return;
-    if (!edit->second.insert(text) && items_[*index].field_kind == FieldKind::number) show_hint(focused_field_, text_.numbers_only);
+    if (!edit->second.insert(text) && items_[*index].field_kind != FieldKind::text) show_hint(focused_field_, text_.numbers_only);
     edited(focused_field_);
 }
 
@@ -615,6 +622,11 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
     const Placed& p = placed_[*index];
     focus_ = -1;
     if (item.kind == Item::Kind::slider) {
+        if (!item.button.empty() && inside(p.button, content)) {
+            if (const auto remove = item.clicked) remove();
+            refresh();
+            return;
+        }
         const D2D1_RECT_F grab = rect(p.control.left - 12, p.control.top, p.control.right + 12, p.control.bottom);
         if (inside(grab, content)) {
             dragging_ = item.id;

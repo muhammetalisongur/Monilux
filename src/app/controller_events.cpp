@@ -9,6 +9,7 @@
 #include <cstdlib>
 
 #include "app/language.h"
+#include "core/clock_schedule.h"
 #include "core/schedule.h"
 #include "platform/system.h"
 
@@ -125,33 +126,65 @@ std::optional<Position> Controller::position() const {
 std::optional<SunState> Controller::current_sun() const {
     const auto at = position();
     if (!at) return std::nullopt;
-    return sun_state(unix_now(), at->latitude, at->longitude);
+    return sun_state(unix_now(), at->latitude, at->longitude,
+                     {settings_.get_int("sun", "offset_sunrise", 0), settings_.get_int("sun", "offset_sunset", 0)});
 }
 
-// Applies a due preset and arms one timer for the next change.
+std::string Controller::schedule_mode() const {
+    const std::string mode = settings_.get("schedule", "mode");
+    if (!mode.empty()) return mode;
+    return settings_.get_int("sun", "enabled", 0) ? "sun" : "off";  // written by earlier versions
+}
+
+// Applies a due level and arms one timer for the next change.
 void Controller::run_schedule() {
     KillTimer(window_, kSunTimer);
-    const auto sun = current_sun();
-    if (!sun) return;
-    const std::int64_t applied = std::strtoll(settings_.get("sun", "applied", "0").c_str(), nullptr, 10);
-    if (!state_.monitors.empty() && preset_due(*sun, applied, settings_.get_int("sun", "enabled", 0) != 0, locked_)) {
-        apply_preset(*sun);
-    }
     update_icon();  // day and night forms
-    const std::int64_t wait = std::clamp<std::int64_t>(sun->next ? *sun->next - unix_now() + 2 : kMaxWaitSeconds, 1, kMaxWaitSeconds);
-    SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(wait * 1000), nullptr, 1000);
+    const std::string mode = schedule_mode();
+    std::int64_t since = 0, wait = kMaxWaitSeconds;
+    std::string section, key, monitor_key;
+    int fallback = 50;
+    if (mode == "clock") {
+        SYSTEMTIME local;
+        GetLocalTime(&local);
+        const auto state = clock_state(parse_times(settings_.get("clock", "times")),
+                                       local.wHour * 3600 + local.wMinute * 60 + local.wSecond);
+        if (!state) return;
+        since = unix_now() - state->since_seconds;
+        wait = state->wait_seconds;
+        section = "clock";
+        monitor_key = "clock." + format_time(state->minute);
+        key = "level." + format_time(state->minute);
+    } else {
+        const auto sun = current_sun();
+        if (!sun) return;
+        // With the schedule off the timer still runs, for the day and night icon.
+        if (sun->next) wait = *sun->next - unix_now() + 2;
+        if (mode == "sun") {
+            since = sun->since;
+            section = "sun";
+            key = monitor_key = period_key(sun->period);
+            fallback = default_level(sun->period);
+        }
+    }
+    const std::int64_t applied = std::strtoll(settings_.get("schedule", "applied", "0").c_str(), nullptr, 10);
+    if (mode != "off" && !state_.monitors.empty() && preset_due(since, applied, locked_)) {
+        apply_levels(section, key, monitor_key, fallback);
+        settings_.set("schedule", "applied", std::to_string(since));
+        save_settings(settings_);
+    }
+    SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
+                        nullptr, 1000);
 }
 
-void Controller::apply_preset(const SunState& sun) {
-    const char* key = period_key(sun.period);
-    const int common = settings_.get_int("sun", key, default_level(sun.period));
+void Controller::apply_levels(const std::string& section, const std::string& key, const std::string& monitor_key, int fallback) {
+    const int common = settings_.get_int(section, key, fallback);
     gate_.changed();
     for (auto& monitor : state_.monitors) {
-        monitor.percent = std::clamp(settings_.get_int(monitor_section(monitor.id), key, common), 0, 100);
+        monitor.percent = std::clamp(settings_.get_int(monitor_section(monitor.id), monitor_key, common), 0, 100);
         write(monitor);
     }
-    settings_.set("sun", "applied", std::to_string(sun.since));
-    save_settings(settings_);
+    update_icon();
     flyout_.update(rows(), linked_);
     settings_window_.refresh();
 }

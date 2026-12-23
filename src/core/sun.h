@@ -16,8 +16,14 @@ struct SunState {
     bool dark() const { return period >= Period::sunset_start; }
 };
 
+// Minutes to move the morning and the evening by; negative is earlier.
+struct SunOffsets {
+    int sunrise = 0;
+    int sunset = 0;
+};
+
 // Latitude north and longitude east, in degrees.
-SunState sun_state(std::int64_t now, double latitude, double longitude);
+SunState sun_state(std::int64_t now, double latitude, double longitude, SunOffsets offsets = {});
 
 // Unix time of the start of a period on the solar day around `now`; none if the sun
 // does not reach that height there.

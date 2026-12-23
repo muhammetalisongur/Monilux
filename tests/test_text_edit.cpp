@@ -50,3 +50,12 @@ TEST_CASE("control characters are removed and surrogate pairs stay whole") {
     field.backspace();
     CHECK(field.text().empty());
 }
+
+TEST_CASE("a time field takes digits and one separator") {
+    TextEdit field(FieldKind::time);
+    CHECK_FALSE(field.insert(L"a-0:7:30x"));
+    CHECK(field.text() == L"0:730");
+    field.set(L"19.05");
+    CHECK(field.text() == L"19.05");
+    CHECK_FALSE(field.insert(L"1"));  // five characters at most
+}

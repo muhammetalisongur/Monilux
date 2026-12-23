@@ -34,6 +34,10 @@ bool TextEdit::insert(std::wstring_view input) {
             accept = accept && !before_minus &&
                      ((c >= L'0' && c <= L'9') || (c == L'-' && caret_ == 0) || (c == L'.' && text_.find(L'.') == std::wstring::npos));
         }
+        if (kind_ == FieldKind::time) {
+            const bool separator = (c == L':' || c == L'.') && text_.find_first_of(L":.") == std::wstring::npos;
+            accept = accept && text_.size() < 5 && ((c >= L'0' && c <= L'9') || separator);
+        }
         if (!accept) {
             all = false;
             continue;

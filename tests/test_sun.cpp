@@ -57,3 +57,12 @@ TEST_CASE("positions outside the globe are rejected") {
     CHECK_FALSE(valid_position(91, 0));
     CHECK_FALSE(valid_position(0, 181));
 }
+
+TEST_CASE("offsets move the morning and the evening") {
+    const auto dusk = *period_start(Period::sunset_start, utc(2026, 3, 20, 12, 0), 0, 0);
+    CHECK(sun_state(dusk + 60, 0, 0).period == Period::sunset_start);
+    CHECK(sun_state(dusk + 60, 0, 0, {0, 30}).period == Period::solar_noon);
+    const auto later = sun_state(dusk + 31 * 60, 0, 0, {0, 30});
+    CHECK(later.period == Period::sunset_start);
+    CHECK(later.since == dusk + 30 * 60);
+}
