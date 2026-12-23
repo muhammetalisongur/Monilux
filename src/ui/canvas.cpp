@@ -121,6 +121,7 @@ void Canvas::paint(HWND window, UINT dpi, float width, bool rtl, const std::func
         if (SUCCEEDED(target_->BindDC(memory, &client))) {
             target_->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
             rtl_ = rtl;
+            opacity_ = 1;
             width_ = width;
             mirror_ = rtl ? D2D1::Matrix3x2F::Scale(-1, 1) * D2D1::Matrix3x2F::Translation(width, 0)
                           : D2D1::Matrix3x2F::Identity();
@@ -142,7 +143,9 @@ void Canvas::paint(HWND window, UINT dpi, float width, bool rtl, const std::func
 }
 
 ID2D1SolidColorBrush* Canvas::brush(const D2D1_COLOR_F& color) {
-    solid_->SetColor(color);
+    auto faded = color;
+    faded.a *= opacity_;
+    solid_->SetColor(faded);
     return solid_.Get();
 }
 
@@ -161,7 +164,10 @@ void Canvas::line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colo
 }
 
 void Canvas::gradient(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float width) {
-    const D2D1_GRADIENT_STOP stops[] = {{0.0f, a}, {1.0f, b}};
+    auto from_colour = a, to_colour = b;
+    from_colour.a *= opacity_;
+    to_colour.a *= opacity_;
+    const D2D1_GRADIENT_STOP stops[] = {{0.0f, from_colour}, {1.0f, to_colour}};
     ComPtr<ID2D1GradientStopCollection> collection;
     ComPtr<ID2D1LinearGradientBrush> fill_brush;
     if (std::abs(to.x - from.x) > 0.5f && SUCCEEDED(target_->CreateGradientStopCollection(stops, 2, &collection)) &&

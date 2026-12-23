@@ -4,6 +4,8 @@
 #include <shellscalingapi.h>
 
 #include <algorithm>
+#include "core/motion.h"
+#include "core/scrollbar.h"
 #include <cmath>
 
 #include "platform/system.h"
@@ -13,20 +15,25 @@ namespace monilux {
 namespace {
 
 constexpr wchar_t kClass[] = L"Monilux.Settings";
-constexpr UINT_PTR kFrameTimer = 1, kCaretTimer = 2, kHintTimer = 3;
-constexpr float kWidth = 860, kHeight = 620, kSide = 230, kPad = 24, kGap = 6, kRow = 60, kOption = 36;
+constexpr UINT_PTR kFrameTimer = 1, kCaretTimer = 2, kHintTimer = 3, kScrollTimer = 4;
+constexpr UINT kRepeatDelayMs = 350, kRepeatMs = 70;
+constexpr float kBarWidth = 18, kArrow = 18;
+constexpr std::uint32_t kRowDelay = 45, kRowMs = 360, kSlide = 260, kListMs = 180;
+constexpr int kStaggered = 10;  // later rows arrive together
+constexpr float kRise = 34;
+constexpr float kMinWidth = 560, kMinHeight = 440;
+constexpr float kSideFull = 230, kSideIcons = 64, kCompactBelow = 700, kWidestContent = 760;
+constexpr float kPad = 24, kGap = 6, kRow = 60, kOption = 36;
 constexpr float kTitle = 72;  // height of the page title
 constexpr int kListRows = 7;  // more options scroll
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
 constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE771', L'\uE734', L'\uE765', L'\uE946'};  // gear, monitor, sun, brush, star, keyboard, info
-constexpr float kContentLeft = kSide + kPad, kContentRight = kWidth - kPad;
 
 D2D1_RECT_F rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, r, b); }
 bool inside(const D2D1_RECT_F& r, D2D1_POINT_2F p) { return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom; }
 bool interactive(const Item& item) {
     return item.enabled && item.kind != Item::Kind::heading && item.kind != Item::Kind::note;
 }
-D2D1_RECT_F page_rect(int i) { return rect(12, 20 + i * 44.0f, kSide - 4, 20 + i * 44.0f + 40); }
 
 std::wstring clipboard_text(HWND window) {
     std::wstring result;
@@ -82,10 +89,11 @@ void SettingsWindow::open() {
     dpi_ = x;
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
-    constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT frame{0, 0, MulDiv(static_cast<int>(kWidth), dpi_, 96), MulDiv(static_cast<int>(kHeight), dpi_, 96)};
+    constexpr DWORD style = WS_OVERLAPPEDWINDOW;
+    RECT frame{0, 0, MulDiv(static_cast<int>(wanted_width_), dpi_, 96), MulDiv(static_cast<int>(wanted_height_), dpi_, 96)};
     AdjustWindowRectExForDpi(&frame, style, FALSE, 0, dpi_);
-    const int width = frame.right - frame.left, height = frame.bottom - frame.top;
+    const int width = std::min(frame.right - frame.left, info.rcWork.right - info.rcWork.left);
+    const int height = std::min(frame.bottom - frame.top, info.rcWork.bottom - info.rcWork.top);
     text_ = model_.text();
     window_ = CreateWindowExW(0, kClass, text_.title.c_str(), style,
                               info.rcWork.left + (info.rcWork.right - info.rcWork.left - width) / 2,
@@ -97,8 +105,10 @@ void SettingsWindow::open() {
     backdrop_ = style_window(window_, light_, DWMSBT_MAINWINDOW);
     page_ = 0;
     selection_.set(0);
-    enter_.set(0);
-    enter_.aim(1, GetTickCount64(), ms(kSlow));
+    entered_ = GetTickCount64();
+    picks_.clear();
+    levels_.clear();
+    closing_.clear();
     refresh();
     ShowWindow(window_, SW_SHOW);
     SetForegroundWindow(window_);
@@ -123,6 +133,13 @@ void SettingsWindow::refresh() {
             edits_.insert_or_assign(item.id, std::move(edit));
         }
         if (item.kind == Item::Kind::toggle) switches_[item.id].aim(item.on ? 1.0f : 0.0f, GetTickCount64(), ms(kFast));
+        // Segments and sliders glide from where they were; new ones start in place.
+        const auto follow = [&](std::map<std::wstring, Tween>& tweens, float target, std::uint32_t duration) {
+            if (const auto [found, added] = tweens.try_emplace(item.id); added) found->second.set(target);
+            else found->second.aim(target, GetTickCount64(), ms(duration));
+        };
+        if (item.kind == Item::Kind::segments) follow(picks_, static_cast<float>(item.selected), kSlide);
+        if (item.kind == Item::Kind::slider) follow(levels_, static_cast<float>(item.level), item.id == dragging_ ? 0 : kSlide);
     }
     if (focus_ >= static_cast<int>(items_.size())) focus_ = -1;
     layout();
@@ -130,14 +147,31 @@ void SettingsWindow::refresh() {
 }
 
 // Rows from top to bottom, without the scroll offset.
+D2D1_RECT_F SettingsWindow::page_rect(int i) const {
+    const float inset = compact() ? 8.0f : 12.0f;
+    return rect(inset, 20 + i * 44.0f, side_ - (compact() ? 8 : 4), 20 + i * 44.0f + 40);
+}
+
 void SettingsWindow::layout() {
+    RECT client{};
+    if (window_ && GetClientRect(window_, &client) && client.right > 0) {
+        width_ = client.right * 96.0f / dpi_;
+        height_ = client.bottom * 96.0f / dpi_;
+    }
+    side_ = width_ < kCompactBelow ? kSideIcons : kSideFull;
+    // A wide window keeps readable rows and centres them.
+    const float content = std::min(kWidestContent, width_ - side_ - 2 * kPad);
+    left_ = side_ + (width_ - side_ - content) / 2;
+    right_ = left_ + content;
+    const float choice_width = std::min(230.0f, content * 0.45f);
+    const float track_width = std::min(264.0f, content * 0.45f);
     placed_.assign(items_.size(), {});
     float y = kTitle;
     for (std::size_t i = 0; i < items_.size(); ++i) {
         const Item& item = items_[i];
         Placed& p = placed_[i];
         float height = kRow;
-        const float detail_width = kContentRight - kContentLeft - 32;
+        const float detail_width = right_ - left_ - 32;
         switch (item.kind) {
         case Item::Kind::heading:
             height = 34;
@@ -151,17 +185,17 @@ void SettingsWindow::layout() {
         default:
             break;
         }
-        p.card = rect(kContentLeft, y, kContentRight, y + height);
+        p.card = rect(left_, y, right_, y + height);
         const float middle = y + kRow / 2;
-        const float right = kContentRight - 16;
+        const float right = right_ - 16;
         switch (item.kind) {
         case Item::Kind::toggle: p.control = rect(right - 44, middle - 11, right, middle + 11); break;
-        case Item::Kind::choice: p.control = rect(right - 230, middle - 17, right, middle + 17); break;
-        case Item::Kind::segments: p.control = rect(kContentLeft + 12, middle - 18, right + 4, middle + 18); break;
+        case Item::Kind::choice: p.control = rect(right - choice_width, middle - 17, right, middle + 17); break;
+        case Item::Kind::segments: p.control = rect(left_ + 12, middle - 18, right + 4, middle + 18); break;
         case Item::Kind::slider: {
             const float taken = item.button.empty() ? 0.0f : 42.0f;
             if (taken > 0) p.button = rect(right - 34, middle - 17, right, middle + 17);
-            p.control = rect(right - 320 - taken, middle - 14, right - 56 - taken, middle + 14);
+            p.control = rect(right - 56 - track_width - taken, middle - 14, right - 56 - taken, middle + 14);
             break;
         }
         case Item::Kind::action:
@@ -174,7 +208,7 @@ void SettingsWindow::layout() {
             const float w = item.button.empty() ? 0 : std::max(90.0f, canvas_.text_width(item.button, Canvas::Font::text) + 28);
             if (w > 0) p.button = rect(right - w, middle - 17, right, middle + 17);
             const float field_right = w > 0 ? right - w - 8 : right;
-            const float field_width = 230.0f;
+            const float field_width = std::min(230.0f, content * 0.42f);
             p.control = rect(field_right - field_width, middle - 17, field_right, middle + 17);
             break;
         }
@@ -183,20 +217,26 @@ void SettingsWindow::layout() {
         y += height + (item.kind == Item::Kind::heading ? 0 : kGap);
     }
     content_height_ = y + kPad;
-    const float limit = std::max(0.0f, content_height_ - kHeight);
+    const float limit = std::max(0.0f, content_height_ - height_);
     if (scroll_target_ > limit) scroll_to(limit);
 }
 
 float SettingsWindow::page_scroll() const { return scroll_.at(GetTickCount64()); }
 
 void SettingsWindow::scroll_to(float target) {
-    scroll_target_ = std::clamp(target, 0.0f, std::max(0.0f, content_height_ - kHeight));
+    scroll_target_ = std::clamp(target, 0.0f, std::max(0.0f, content_height_ - height_));
     scroll_.aim(scroll_target_, GetTickCount64(), ms(kFast));
     animate();
 }
 
 bool SettingsWindow::moving(std::uint64_t now) const {
-    if (!enter_.done(now) || !scroll_.done(now) || !selection_.done(now)) return true;
+    if (now - entered_ < kRowDelay * kStaggered + kRowMs && animations_) return true;
+    if (!scroll_.done(now) || !selection_.done(now) || !list_.done(now)) return true;
+    for (const auto* tweens : {&picks_, &levels_}) {
+        for (const auto& [id, tween] : *tweens) {
+            if (!tween.done(now)) return true;
+        }
+    }
     for (const auto& [id, tween] : switches_) {
         if (!tween.done(now)) return true;
     }
@@ -218,31 +258,37 @@ void SettingsWindow::draw() {
     canvas_.clear(colors.background);
 
     const float marker = 20 + selection_.at(now) * 44;
-    canvas_.fill(rect(12, marker, kSide - 4, marker + 40), 8, colors.card);
-    canvas_.fill(rect(16, marker + 11, 19, marker + 29), 1.5f, colors.high);
+    const D2D1_RECT_F first = page_rect(0);
+    canvas_.fill(rect(first.left, marker, first.right, marker + 40), 8, colors.card);
+    canvas_.fill(rect(first.left + 4, marker + 11, first.left + 7, marker + 29), 1.5f, colors.high);
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         const D2D1_RECT_F r = page_rect(i);
         if (hovered_page_ == i && i != page_) canvas_.fill(r, 8, colors.hover);
         canvas_.text(std::wstring(1, kPageGlyphs[i % 6]), rect(r.left + 12, r.top, r.left + 36, r.bottom), Canvas::Font::icon,
                      i == page_ ? colors.high : colors.secondary, Canvas::Align::center);
-        canvas_.text(pages_[i], rect(r.left + 46, r.top, r.right - 6, r.bottom),
-                     i == page_ ? Canvas::Font::strong : Canvas::Font::text, colors.text);
+        if (!compact()) {
+            canvas_.text(pages_[i], rect(r.left + 46, r.top, r.right - 6, r.bottom),
+                         i == page_ ? Canvas::Font::strong : Canvas::Font::text, colors.text);
+        }
     }
 
     // Rows scroll away under the title.
-    canvas_.clip(rect(kSide, kTitle - 12, kWidth, kHeight));
-    for (std::size_t i = 0; i < items_.size(); ++i) draw_item(i, now);
+    canvas_.clip(rect(side_, kTitle - 12, width_, height_));
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+        const float in = entrance(i, now);
+        canvas_.fade(in);
+        draw_item(i, now, (1 - in) * kRise);
+    }
+    canvas_.fade(1);
     canvas_.unclip();
 
     if (page_ < static_cast<int>(pages_.size())) {
-        canvas_.text(pages_[page_], rect(kContentLeft, 14, kContentRight, 56), Canvas::Font::title, colors.text);
+        const float in = entrance(0, now);
+        canvas_.fade(in);
+        canvas_.text(pages_[page_], rect(left_, 14 + (1 - in) * 14, right_, 56 + (1 - in) * 14), Canvas::Font::title, colors.text);
+        canvas_.fade(1);
     }
-    const float limit = content_height_ - kHeight;
-    if (limit > 0) {
-        const float length = (kHeight - 80) * kHeight / content_height_;
-        const float top = 64 + (kHeight - 80 - length) * scroll_.at(now) / limit;
-        canvas_.fill(rect(kWidth - 8, top, kWidth - 4, top + length), 2, colors.track);
-    }
+    draw_bar(Bar::page);
     draw_list();
 }
 
@@ -254,7 +300,7 @@ D2D1_RECT_F SettingsWindow::list_rect(std::size_t index) const {
     const float height = std::min<int>(static_cast<int>(item.options.size()), kListRows) * kOption + 8;
     // Below the control, or above it when there is no room.
     float top = control.bottom + 4;
-    if (top + height > kHeight - 8) top = std::max(8.0f, control.top - 4 - height);
+    if (top + height > height_ - 8) top = std::max(8.0f, control.top - 4 - height);
     return rect(control.left, top, control.right, top + height);
 }
 
@@ -273,6 +319,9 @@ void SettingsWindow::scroll_list(std::size_t index, float target) {
 
 void SettingsWindow::open_list(std::size_t index) {
     expanded_ = items_[index].id;
+    closing_.clear();
+    list_.set(0);
+    list_.aim(1, GetTickCount64(), ms(kListMs));
     list_hover_ = items_[index].selected;
     list_scroll_ = 0;
     scroll_list(index, (items_[index].selected - kListRows / 2) * kOption);  // the choice in view
@@ -280,8 +329,10 @@ void SettingsWindow::open_list(std::size_t index) {
 
 void SettingsWindow::close_list() {
     if (expanded_.empty()) return;
+    closing_ = expanded_;
     expanded_.clear();
-    InvalidateRect(window_, nullptr, FALSE);
+    list_.aim(0, GetTickCount64(), ms(kListMs));
+    animate();
 }
 
 void SettingsWindow::choose(std::size_t index, int option) {
@@ -293,14 +344,123 @@ void SettingsWindow::choose(std::size_t index, int option) {
     refresh();
 }
 
+std::optional<SettingsWindow::BarShape> SettingsWindow::bar_shape(Bar which) const {
+    BarShape bar;
+    float left = 0, top = 0, bottom = 0;
+    if (which == Bar::page) {
+        left = width_ - kBarWidth - 1, top = 60, bottom = height_ - 2;
+        bar.visible = height_, bar.content = content_height_, bar.scroll = page_scroll();
+    } else if (which == Bar::list) {
+        const auto index = find(expanded_);
+        if (!index) return std::nullopt;
+        const D2D1_RECT_F list = list_rect(*index);
+        left = list.right - kBarWidth - 1, top = list.top + 3, bottom = list.bottom - 3;
+        bar.visible = list.bottom - list.top - 8;
+        bar.content = items_[*index].options.size() * kOption, bar.scroll = list_scroll_;
+    }
+    if (bar.content <= bar.visible) return std::nullopt;
+    bar.up = rect(left, top, left + kBarWidth, top + kArrow);
+    bar.down = rect(left, bottom - kArrow, left + kBarWidth, bottom);
+    bar.track = rect(left, bar.up.bottom + 2, left + kBarWidth, bar.down.top - 2);
+    return bar;
+}
+
+SettingsWindow::Bar SettingsWindow::bar_at(D2D1_POINT_2F at) const {
+    // An open list lies over the page and its scrollbar.
+    const Bar which = find(expanded_) ? Bar::list : Bar::page;
+    const auto bar = bar_shape(which);
+    return bar && inside(rect(bar->up.left, bar->up.top, bar->up.right, bar->down.bottom), at) ? which : Bar::none;
+}
+
+// A thin thumb at rest; with the pointer on it, wider and with arrows.
+void SettingsWindow::draw_bar(Bar which) {
+    const auto bar = bar_shape(which);
+    if (!bar) return;
+    const Palette colors = palette(light_, backdrop_);
+    const bool hot = bar_hover_ == which || bar_held_ == which;
+    const Thumb thumb = scroll_thumb(bar->track.top, bar->track.bottom - bar->track.top, bar->visible, bar->content, bar->scroll);
+    const float centre = (bar->track.left + bar->track.right) / 2, half = hot ? 4.0f : 2.0f;
+    canvas_.fill(rect(centre - half, thumb.top, centre + half, thumb.top + thumb.length), half,
+                 hot ? colors.secondary : which == Bar::list ? colors.secondary : colors.track);
+    if (!hot) return;
+    const auto arrow = [&](const D2D1_RECT_F& box, float point) {
+        const float middle = (box.top + box.bottom) / 2;
+        canvas_.line({centre - 4, middle - 2 * point}, {centre, middle + 2 * point}, colors.text, 1.6f);
+        canvas_.line({centre, middle + 2 * point}, {centre + 4, middle - 2 * point}, colors.text, 1.6f);
+    };
+    arrow(bar->up, -1);
+    arrow(bar->down, 1);
+}
+
+void SettingsWindow::move_bar(Bar which, float target, bool gently) {
+    if (which == Bar::list) {
+        if (const auto index = find(expanded_)) scroll_list(*index, target);
+    } else if (gently) {
+        scroll_to(target);
+    } else {  // under the pointer: no easing
+        scroll_target_ = std::clamp(target, 0.0f, std::max(0.0f, content_height_ - height_));
+        scroll_.set(scroll_target_);
+        InvalidateRect(window_, nullptr, FALSE);
+    }
+}
+
+void SettingsWindow::step_bar() {
+    const float step = bar_held_ == Bar::list ? kOption : kRow;
+    move_bar(bar_held_, (bar_held_ == Bar::list ? list_scroll_ : scroll_target_) + bar_direction_ * step, true);
+}
+
+void SettingsWindow::press_bar(Bar which, D2D1_POINT_2F at) {
+    const auto bar = bar_shape(which);
+    if (!bar) return;
+    const Thumb thumb = scroll_thumb(bar->track.top, bar->track.bottom - bar->track.top, bar->visible, bar->content, bar->scroll);
+    bar_held_ = which;
+    bar_direction_ = 0;
+    SetCapture(window_);
+    if (at.y < bar->up.bottom || at.y >= bar->down.top) {
+        bar_direction_ = at.y < bar->up.bottom ? -1 : 1;
+        step_bar();
+        SetTimer(window_, kScrollTimer, kRepeatDelayMs, nullptr);
+    } else if (at.y >= thumb.top && at.y < thumb.top + thumb.length) {
+        bar_grab_ = at.y - thumb.top;
+    } else {  // beside the thumb: a screenful that way
+        bar_grab_ = -1;
+        const float screen = bar->visible * 0.85f;
+        move_bar(which, bar->scroll + (at.y < thumb.top ? -screen : screen), true);
+    }
+}
+
+void SettingsWindow::drag_bar(float y) {
+    const auto bar = bar_shape(bar_held_);
+    if (!bar || bar_direction_ != 0 || bar_grab_ < 0) return;
+    move_bar(bar_held_, scroll_for_thumb(y - bar_grab_, bar->track.top, bar->track.bottom - bar->track.top, bar->visible,
+                                         bar->content),
+             false);
+}
+
+void SettingsWindow::release_bar() {
+    if (bar_held_ == Bar::none) return;
+    bar_held_ = Bar::none;
+    bar_direction_ = 0;
+    KillTimer(window_, kScrollTimer);
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
 void SettingsWindow::draw_list() {
-    const auto index = find(expanded_);
+    const auto now = GetTickCount64();
+    if (expanded_.empty() && list_.done(now)) return;  // closed
+    const auto index = find(expanded_.empty() ? closing_ : expanded_);
     if (!index) return;
+    const float open = list_.at(now);
     const Palette colors = palette(light_, backdrop_);
     const Item& item = items_[*index];
     const D2D1_RECT_F list = list_rect(*index);
     auto back = colors.background;
     back.a = 1;
+    const bool below = list.top >= placed_[*index].control.top - page_scroll();
+    const float height = (list.bottom - list.top + 2) * open;
+    canvas_.clip(below ? rect(list.left - 2, list.top - 1, list.right + 2, list.top - 1 + height)
+                       : rect(list.left - 2, list.bottom + 1 - height, list.right + 2, list.bottom + 1));
+    canvas_.fade(open);
     canvas_.fill(rect(list.left - 1, list.top - 1, list.right + 1, list.bottom + 1), 9, colors.track);
     canvas_.fill(list, 8, back);
     canvas_.clip(rect(list.left, list.top + 4, list.right, list.bottom - 4));
@@ -310,29 +470,31 @@ void SettingsWindow::draw_list() {
         const bool chosen = static_cast<int>(o) == item.selected;
         if (static_cast<int>(o) == list_hover_) canvas_.fill(rect(list.left + 4, top + 2, list.right - 4, top + kOption - 2), 6, colors.hover);
         if (chosen) canvas_.fill(rect(list.left + 8, top + 11, list.left + 11, top + kOption - 11), 1.5f, colors.high);
-        canvas_.text(item.options[o], rect(list.left + 20, top, list.right - 16, top + kOption),
+        canvas_.text(item.options[o], rect(list.left + 20, top, list.right - kBarWidth - 4, top + kOption),
                      chosen ? Canvas::Font::strong : Canvas::Font::text, colors.text);
     }
     canvas_.unclip();
-    const float all = item.options.size() * kOption, visible = list.bottom - list.top - 8;
-    if (all > visible) {
-        const float length = std::max(24.0f, visible * visible / all);
-        const float top = list.top + 4 + (visible - length) * list_scroll_ / (all - visible);
-        canvas_.fill(rect(list.right - 7, top, list.right - 3, top + length), 2, colors.secondary);
-    }
+    draw_bar(Bar::list);
+    canvas_.fade(1);
+    canvas_.unclip();
 }
 
-void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
+float SettingsWindow::entrance(std::size_t row, std::uint64_t now) const {
+    if (!animations_) return 1;
+    return stagger(now - entered_, static_cast<int>(std::min<std::size_t>(row, kStaggered)), kRowDelay, kRowMs);
+}
+
+void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise) {
     const Palette colors = palette(light_, backdrop_);
     const Item& item = items_[index];
-    const float shift = -scroll_.at(now) + (1 - enter_.at(now)) * 18;  // pages slide up into place
+    const float shift = -scroll_.at(now) + rise;  // pages come up into place
     const auto moved = [shift](D2D1_RECT_F r) {
         r.top += shift;
         r.bottom += shift;
         return r;
     };
     const D2D1_RECT_F card = moved(placed_[index].card);
-    if (card.bottom < 0 || card.top > kHeight) return;
+    if (card.bottom < 0 || card.top > height_) return;
     const auto control = moved(placed_[index].control), button = moved(placed_[index].button);
     const float hover = hovers_.contains(item.id) ? hovers_.at(item.id).at(now) : 0.0f;
     const auto text_color = item.enabled ? colors.text : colors.secondary;
@@ -355,10 +517,12 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
     if (item.kind == Item::Kind::segments) {
         canvas_.fill(control, 8, colors.hover);
         const float width = (control.right - control.left) / item.options.size();
+        const float pill = picks_.contains(item.id) ? picks_.at(item.id).at(now) : static_cast<float>(item.selected);
+        canvas_.fill(rect(control.left + pill * width + 3, control.top + 3, control.left + (pill + 1) * width - 3, control.bottom - 3), 6,
+                     colors.high);
         for (std::size_t o = 0; o < item.options.size(); ++o) {
             const D2D1_RECT_F cell = rect(control.left + o * width + 3, control.top + 3, control.left + (o + 1) * width - 3, control.bottom - 3);
             const bool chosen = static_cast<int>(o) == item.selected;
-            if (chosen) canvas_.fill(cell, 6, colors.high);
             canvas_.text(item.options[o], cell, chosen ? Canvas::Font::strong : Canvas::Font::text,
                          chosen ? D2D1::ColorF(0x1B1B1F) : colors.text, Canvas::Align::center);
         }
@@ -395,20 +559,22 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
         break;
     }
     case Item::Kind::choice: {
-        const bool open = expanded_ == item.id;
+        const bool turning = expanded_ == item.id || (expanded_.empty() && closing_ == item.id);
         canvas_.fill(control, 6, colors.hover);
         if (item.selected >= 0 && item.selected < static_cast<int>(item.options.size())) {
             canvas_.text(item.options[item.selected], rect(control.left + 12, control.top, control.right - 32, control.bottom),
                          Canvas::Font::text, text_color);
         }
-        canvas_.text(open ? L"\uE70E" : L"\uE70D", rect(control.right - 30, control.top, control.right - 6, control.bottom),
-                     Canvas::Font::icon, colors.secondary, Canvas::Align::center);
+        canvas_.turned_text(L"\uE70D", rect(control.right - 30, control.top, control.right - 6, control.bottom), Canvas::Font::icon,
+                            colors.secondary, {control.right - 18, (control.top + control.bottom) / 2},
+                            turning ? 180 * list_.at(now) : 0);
         break;
     }
     case Item::Kind::slider: {
         const float middle = (control.top + control.bottom) / 2;
-        const float at = control.left + (control.right - control.left) * item.level / 100.0f;
-        const auto end = mix(colors.low, colors.high, item.level / 100.0f);
+        const float level = levels_.contains(item.id) && dragging_ != item.id ? levels_.at(item.id).at(now) : item.level;
+        const float at = control.left + (control.right - control.left) * level / 100.0f;
+        const auto end = mix(colors.low, colors.high, level / 100.0f);
         canvas_.line({control.left, middle}, {control.right, middle}, colors.track, 6);
         canvas_.gradient({control.left, middle}, {at, middle}, colors.low, end, 6);
         auto glow = end;
@@ -477,12 +643,12 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now) {
 
 D2D1_POINT_2F SettingsWindow::point(LPARAM lparam) const {
     float x = GET_X_LPARAM(lparam) * 96.0f / dpi_;
-    if (rtl_) x = kWidth - x;
+    if (rtl_) x = width_ - x;
     return {x, GET_Y_LPARAM(lparam) * 96.0f / dpi_};
 }
 
 std::optional<std::size_t> SettingsWindow::item_at(D2D1_POINT_2F at) const {
-    if (at.x < kSide || at.y < kTitle - 12) return std::nullopt;
+    if (at.x < side_ || at.y < kTitle - 12) return std::nullopt;
     const D2D1_POINT_2F content{at.x, at.y + page_scroll()};
     for (std::size_t i = 0; i < items_.size(); ++i) {
         if (interactive(items_[i]) && inside(placed_[i].card, content)) return i;
@@ -511,8 +677,10 @@ void SettingsWindow::select_page(int page) {
     scroll_.set(0);
     const auto now = GetTickCount64();
     selection_.aim(static_cast<float>(page), now, ms(kSlow));
-    enter_.set(0);
-    enter_.aim(1, now, ms(kSlow));
+    entered_ = now;
+    picks_.clear();
+    levels_.clear();
+    closing_.clear();
     refresh();
 }
 
@@ -658,6 +826,11 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
 }
 
 void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
+    if (const Bar bar = bar_at(at); bar != Bar::none) {
+        press_bar(bar, at);
+        animate();
+        return;
+    }
     // An open list takes the click: an entry chooses, anything else only closes it.
     if (const auto open = find(expanded_)) {
         const int entry = list_entry(*open, at);
@@ -799,7 +972,7 @@ void SettingsWindow::key_down(int key) {
             if (items_[focus_].kind == Item::Kind::field) focus_field(items_[focus_].id);
             const D2D1_RECT_F card = placed_[focus_].card;
             if (card.top - scroll_target_ < kTitle) scroll_to(card.top - kTitle);
-            else if (card.bottom - scroll_target_ > kHeight) scroll_to(card.bottom - kHeight + kPad);
+            else if (card.bottom - scroll_target_ > height_) scroll_to(card.bottom - height_ + kPad);
         }
     } else if (focus_ >= 0 && focus_ < static_cast<int>(items_.size())) {
         const Item item = items_[focus_];
@@ -832,7 +1005,7 @@ LRESULT CALLBACK SettingsWindow::proc(HWND window, UINT message, WPARAM wparam, 
 LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
     case WM_PAINT:
-        canvas_.paint(window_, dpi_, kWidth, rtl_, [this] { draw(); });
+        canvas_.paint(window_, dpi_, width_, rtl_, [this] { draw(); });
         return 0;
     case WM_ERASEBKGND:
         return 1;
@@ -846,7 +1019,10 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         break;
     case WM_TIMER:
-        if (wparam == kCaretTimer) {
+        if (wparam == kScrollTimer) {
+            step_bar();
+            SetTimer(window_, kScrollTimer, kRepeatMs, nullptr);
+        } else if (wparam == kCaretTimer) {
             caret_on_ = !caret_on_;
         } else if (wparam == kHintTimer) {
             KillTimer(window_, kHintTimer);
@@ -866,9 +1042,17 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
             tracking_ = TrackMouseEvent(&track) != FALSE;
         }
+        if (bar_held_ != Bar::none) {
+            drag_bar(at.y);
+            return 0;
+        }
         if (!dragging_.empty()) {
             if (const auto index = find(dragging_)) set_slider(*index, at.x);
             return 0;
+        }
+        if (const Bar over = bar_at(at); over != bar_hover_) {
+            bar_hover_ = over;
+            InvalidateRect(window_, nullptr, FALSE);
         }
         if (selecting_) {
             const auto index = find(focused_field_);
@@ -914,15 +1098,17 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
     case WM_MOUSELEAVE:
         tracking_ = false;
+        bar_hover_ = Bar::none;
         if (!hovered_.empty()) hovers_[hovered_].aim(0, GetTickCount64(), ms(kFast));
         hovered_.clear();
         hovered_page_ = -1;
         animate();
         return 0;
     case WM_LBUTTONUP:
-        if (!dragging_.empty() || selecting_) ReleaseCapture();
+        if (!dragging_.empty() || selecting_ || bar_held_ != Bar::none) ReleaseCapture();
         return 0;
     case WM_CAPTURECHANGED:
+        release_bar();
         if (!dragging_.empty()) {
             dragging_.clear();
             refresh();
@@ -951,6 +1137,19 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_ACTIVATE:
         if (LOWORD(wparam) == WA_INACTIVE) stop_capture();
         break;
+    case WM_SIZE:
+        if (wparam == SIZE_MINIMIZED) break;
+        close_list();
+        layout();
+        if (wparam == SIZE_RESTORED) wanted_width_ = width_, wanted_height_ = height_;
+        InvalidateRect(window_, nullptr, FALSE);
+        return 0;
+    case WM_GETMINMAXINFO: {
+        RECT least{0, 0, MulDiv(static_cast<int>(kMinWidth), dpi_, 96), MulDiv(static_cast<int>(kMinHeight), dpi_, 96)};
+        AdjustWindowRectExForDpi(&least, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi_);
+        reinterpret_cast<MINMAXINFO*>(lparam)->ptMinTrackSize = {least.right - least.left, least.bottom - least.top};
+        return 0;
+    }
     case WM_DPICHANGED: {
         dpi_ = HIWORD(wparam);
         const auto* suggested = reinterpret_cast<const RECT*>(lparam);
@@ -975,6 +1174,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         expanded_.clear();
         capturing_.clear();
         hint_id_.clear();
+        bar_held_ = bar_hover_ = Bar::none;
         dragging_.clear();
         hovered_.clear();
         focus_ = hovered_page_ = suggestion_ = -1;

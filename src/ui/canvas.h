@@ -36,6 +36,7 @@ public:
     enum class Align { leading, trailing, center };
 
     void clear(const D2D1_COLOR_F& color);
+    void fade(float opacity) { opacity_ = opacity; }  // of everything drawn next
     void fill(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color);
     void outline(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color, float width = 1.5f);
     void line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& color, float width);
@@ -62,6 +63,7 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout(const std::wstring& value, float width, Font font, bool wrap) const;
 
     bool rtl_ = false;
+    float opacity_ = 1;
     D2D1_MATRIX_3X2_F mirror_{};
     float width_ = 0;
     Microsoft::WRL::ComPtr<ID2D1Factory> factory_;

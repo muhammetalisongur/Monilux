@@ -74,7 +74,8 @@ private:
     LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
     void layout();
     void draw();
-    void draw_item(std::size_t index, std::uint64_t now);
+    void draw_item(std::size_t index, std::uint64_t now, float rise);
+    float entrance(std::size_t row, std::uint64_t now) const;  // 0 .. 1
     void animate();
     bool moving(std::uint64_t now) const;
     void select_page(int page);
@@ -98,6 +99,20 @@ private:
     void choose(std::size_t index, int option);
     void draw_list();
     void scroll_to(float target);
+    // Scrollbars of the page and of an open list: drag, click beside the thumb, or arrows.
+    enum class Bar { none, page, list };
+    struct BarShape {
+        D2D1_RECT_F up{}, track{}, down{};
+        float visible = 0, content = 0, scroll = 0;
+    };
+    std::optional<BarShape> bar_shape(Bar which) const;
+    Bar bar_at(D2D1_POINT_2F at) const;
+    void press_bar(Bar which, D2D1_POINT_2F at);
+    void drag_bar(float y);
+    void move_bar(Bar which, float target, bool gently);
+    void step_bar();
+    void release_bar();
+    void draw_bar(Bar which);
     D2D1_POINT_2F point(LPARAM lparam) const;  // in unmirrored layout coordinates
     std::optional<std::size_t> item_at(D2D1_POINT_2F at) const;
     std::optional<std::size_t> find(const std::wstring& id) const;
@@ -117,18 +132,29 @@ private:
     std::vector<Placed> placed_;
     int page_ = 0;
     float content_height_ = 0;
+    // The client size in DIPs and what follows from it (see layout()).
+    float width_ = 860, height_ = 620, side_ = 230, left_ = 254, right_ = 836;
+    float wanted_width_ = 860, wanted_height_ = 620;  // the size the user left it at
+    bool compact() const { return side_ < 100; }  // the menu shows icons only
+    D2D1_RECT_F page_rect(int i) const;
 
     std::map<std::wstring, TextEdit> edits_;
-    std::map<std::wstring, Tween> switches_, hovers_;
+    std::map<std::wstring, Tween> switches_, hovers_, picks_, levels_;  // segments, sliders
+    Tween list_;            // 0 closed .. 1 open
+    std::wstring closing_;  // the list that is still fading out
+    std::uint64_t entered_ = 0;  // when the page came in: its rows follow one by one
     std::wstring focused_field_, expanded_, capturing_, hint_id_, hint_, dragging_;
     std::wstring hovered_;
     int hovered_page_ = -1;
     int suggestion_ = -1;  // highlighted entry under the focused field
     int list_hover_ = -1;  // highlighted entry of the open list
     float list_scroll_ = 0;
+    Bar bar_hover_ = Bar::none, bar_held_ = Bar::none;
+    float bar_grab_ = 0;   // pointer to thumb top while dragging
+    int bar_direction_ = 0;  // held arrow: -1 up, 1 down, 0 dragging the thumb
     D2D1_POINT_2F pointer_{};
     int focus_ = -1;  // keyboard focus on an item, -1 until Tab is used
-    Tween enter_, scroll_, selection_;
+    Tween scroll_, selection_;
     float scroll_target_ = 0;
     bool caret_on_ = true;
     bool selecting_ = false;

@@ -173,14 +173,19 @@ it never downloads or runs anything.
   while typing and pasting, with a short message.
 - A page shows only what belongs to the chosen option.
 - A long list of choices opens over the page and scrolls by itself.
+- Scrollbars of the page and of a list can be dragged; with the pointer on them they widen and
+  show arrows that repeat while held.
+- The settings window can be resized and maximised. Below 700 DIPs the menu shows icons only;
+  in a wide window the rows keep a readable width and are centred.
 - Right-to-left languages mirror the layout.
 - Accessibility: every custom control is reachable by keyboard and exposed to screen
   readers through UI Automation.
 
 ### Motion
 
-The flyout slides in and out, sliders glide to a changed value, controls react to the
-pointer and the refresh icon turns while monitors are read. All of it is off when Windows
+The flyout slides in and out, a settings page comes in row by row, lists unroll and roll
+back, the chosen segment and sliders glide to a changed value, controls react to the pointer
+and the refresh icon turns while monitors are read. All of it is off when Windows
 "Animation effects" is off, and the backdrop is solid when "Transparency effects" is off.
 A frame timer exists only while something moves. Every later window follows the same rules.
 

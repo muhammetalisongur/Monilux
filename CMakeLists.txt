@@ -91,6 +91,8 @@ add_executable(monilux_tests
     tests/test_text_edit.cpp
     tests/test_key_binding.cpp
     tests/test_schedule.cpp
+    tests/test_scrollbar.cpp
+    tests/test_motion.cpp
     tests/test_clock_schedule.cpp
     tests/test_night_light.cpp
     tests/test_profiles.cpp
