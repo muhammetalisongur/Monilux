@@ -1,3 +1,4 @@
+#include <initializer_list>
 #include <doctest.h>
 
 #include "core/flyout_layout.h"
@@ -36,4 +37,17 @@ TEST_CASE("tray icon index covers theme, day or night and eleven knob positions"
     CHECK(tray_icon_index(false, true, 0) == 11);
     CHECK(tray_icon_index(true, false, 0) == 22);
     CHECK(tray_icon_index(true, true, 250) == 43);
+}
+
+TEST_CASE("profile buttons share the row under the footer") {
+    for (const int count : {1, 2, 4}) {
+        for (int i = 0; i < count; ++i) {
+            const auto r = monilux::profile_rect(3, count, i);
+            CHECK(r.top >= monilux::footer_button_rect(3, 0).bottom);
+            CHECK(r.bottom <= monilux::flyout_height(3) + monilux::flyout::kProfilesHeight);
+            CHECK(r.left >= 0);
+            CHECK(r.right <= monilux::flyout::kWidth);
+            if (i) CHECK(r.left > monilux::profile_rect(3, count, i - 1).right);
+        }
+    }
 }

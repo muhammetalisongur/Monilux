@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@ struct FlyoutRow {
 struct FlyoutText {
     std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme;
     bool rtl = false;
+    std::vector<std::wstring> profiles;  // saved ones, as buttons at the bottom
 };
 
 struct FlyoutCallbacks {
@@ -30,6 +32,7 @@ struct FlyoutCallbacks {
     std::function<void()> link;
     std::function<void()> refresh;
     std::function<void()> closed;
+    std::function<void(int index)> profile;
 };
 
 // The window and every graphics resource exist only while it is open. Motion follows the
@@ -66,7 +69,10 @@ private:
     void move_slider(int row, int percent, std::uint32_t duration);
     void hover(int control);
     void press(int button);
-    int buttons() const { return 4; }
+    int chips() const { return std::min(static_cast<int>(strings_.profiles.size()), flyout::kMostProfiles); }
+    int buttons() const { return 4 + chips(); }  // footer buttons, then profiles
+    int full_height() const { return flyout_height(rows()) + (chips() ? flyout::kProfilesHeight : 0); }
+    Rect button_bounds(int button) const;
     int rows() const { return static_cast<int>(rows_.size()); }
     int control_at(POINT dips) const;  // sliders first, then the buttons; -1 none
     std::uint32_t ms(std::uint32_t duration) const { return animations_ ? duration : 0; }
@@ -81,7 +87,7 @@ private:
 
     FlyoutCallbacks callbacks_;
     std::vector<Row> rows_;
-    Tween button_hover_[4];
+    Tween button_hover_[4 + flyout::kMostProfiles];
     FlyoutText strings_;
     Canvas canvas_;
     Tween height_;

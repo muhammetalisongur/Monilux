@@ -44,6 +44,8 @@ private:
     int linked_level() const;
     void level_from_user(int row, int percent);
     void set_all(int percent);
+    void move_panel(int percent);
+    std::vector<int> saved_profiles() const;
     LevelRange range_of(const MonitorState& monitor) const;
     void write(const MonitorState& monitor);  // its level to the hardware, through its range
     void apply_monitor_settings();            // own names and visibility

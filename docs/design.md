@@ -95,13 +95,14 @@ tonight.
 Monitors are read once at start, so the first open shows real values.
 
 Left click opens the flyout: one slider per monitor, or one linked slider. Buttons for
-theme, link, refresh and settings. The mouse wheel works on a slider row and on the tray
-icon. A slider moves immediately; the monitor write follows on the monitor thread.
+theme, link, refresh and settings; saved profiles sit in a row below them. The mouse wheel
+works on a slider row and on the tray icon. A slider moves immediately; the monitor write follows on the monitor thread.
 
 ### Brightness keys
-The keys cannot be blocked, and Windows moves the laptop panel itself in 10 % steps. With
-an active panel, external monitors follow the panel level, so they match the Windows
-indicator. At 0 % and 100 % no event arrives, so a single delayed read after the key is
+The keys cannot be blocked, and Windows moves its own brightness level itself. It keeps that
+level for a laptop screen even while the screen shows nothing, so wherever it exists the
+external monitors follow it and match the Windows indicator, and Monilux writes it back when
+it changes the levels itself. At 0 % and 100 % no event arrives, so a single delayed read after the key is
 released lines them up. Without a panel, Monilux steps the monitors itself and repeats
 while the key is held. Events caused by Monilux's own panel writes are ignored.
 

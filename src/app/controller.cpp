@@ -39,8 +39,10 @@ Controller::Controller(HINSTANCE instance, HWND window)
       monitors_(window, kSnapshotMessage),
       flyout_({
           [this] {
-              return FlyoutText{tr("refreshing"), tr("up_to_date"), tr("one_slider"), tr("each_monitor"), tr("read_again"),
-                                tr("settings"), tr("toggle_theme"), rtl_language()};
+              FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("one_slider"), tr("each_monitor"), tr("read_again"),
+                              tr("settings"), tr("toggle_theme"), rtl_language(), {}};
+              for (const int id : saved_profiles()) text.profiles.push_back(profile_name(id));
+              return text;
           },
           [this] { open_settings(); },
           [this] { toggle_theme(); },
@@ -58,6 +60,10 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this] {
               flyout_closed_at_ = GetTickCount64();
               monitors_.release_panel();
+          },
+          [this](int index) {
+              const auto ids = saved_profiles();
+              if (index < static_cast<int>(ids.size())) apply_profile(ids[index]);
           },
       }),
       settings_window_({
@@ -165,8 +171,21 @@ void Controller::animate_icon() {
     if (done) KillTimer(window_, kIconTimer);
 }
 
+// Windows' own level follows what Monilux sets, so that the next key press goes on from there.
+void Controller::move_panel(int percent) {
+    if (!state_.panel) return;
+    state_.panel = percent;
+    panel_written_at_ = GetTickCount64();
+    for (const auto& monitor : state_.monitors) {
+        if (monitor.internal) return;  // written with the others
+    }
+    monitors_.set_brightness(L"", true, percent);
+}
+
 int Controller::linked_level() const {
-    if (state_.panel) return *state_.panel;
+    for (const auto& monitor : state_.monitors) {
+        if (monitor.internal && state_.panel) return *state_.panel;
+    }
     if (state_.monitors.empty()) return 0;
     int sum = 0;
     for (const auto& monitor : state_.monitors) sum += monitor.percent;
@@ -238,10 +257,7 @@ void Controller::set_all(int percent) {
         monitor.percent = percent;
         write(monitor);
     }
-    if (state_.panel) {
-        state_.panel = percent;
-        panel_written_at_ = GetTickCount64();
-    }
+    move_panel(percent);
     update_icon();
 }
 

@@ -82,7 +82,9 @@ void Flyout::show(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor)
 void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
     if (!window_) return;
     const auto now = GetTickCount64();
-    const bool relayout = rows.size() != rows_.size() || linked != linked_;
+    const int chips_before = chips();
+    strings_ = callbacks_.text();
+    const bool relayout = rows.size() != rows_.size() || linked != linked_ || chips() != chips_before;
     if (relayout) {
         const bool first = rows_.empty();
         // Switching between linked and per monitor glides from the old average.
@@ -90,14 +92,13 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         for (const Row& row : rows_) average += row.shown.at(now) / static_cast<float>(rows_.size());
         rows_.assign(rows.size(), Row{});
         for (std::size_t i = 0; i < rows.size(); ++i) rows_[i].shown.set(first ? static_cast<float>(rows[i].percent) : average);
-        const auto height = static_cast<float>(flyout_height(static_cast<int>(rows.size())));
+        const auto height = static_cast<float>(full_height());
         if (first) height_.set(height);
         else height_.aim(height, now, ms(kValueMs));
         hovered_ = pressed_ = dragging_ = -1;
         if (focus_ >= static_cast<int>(rows.size()) + buttons()) focus_ = 0;
     }
     linked_ = linked;
-    strings_ = callbacks_.text();
     for (std::size_t i = 0; i < rows.size(); ++i) {
         rows_[i].label = rows[i].label;
         // The row being dragged follows the pointer, not older readings.
@@ -260,9 +261,9 @@ void Flyout::draw_row(int index, std::uint64_t now) {
 void Flyout::draw_footer(std::uint64_t now) {
     const Palette colors = palette(light_, backdrop_);
     // The footer follows the animated height, so it never jumps.
-    const int lift = flyout_height(rows()) - static_cast<int>(std::lround(height_.at(now)));
+    const int lift = full_height() - static_cast<int>(std::lround(height_.at(now)));
     const auto button_rect = [&](int i) {
-        Rect r = footer_button_rect(rows(), i);
+        Rect r = button_bounds(i);
         r.top -= lift;
         r.bottom -= lift;
         return r;
@@ -279,7 +280,7 @@ void Flyout::draw_footer(std::uint64_t now) {
     else if (button == 2) hint = strings_.read_again;
     else if (button == 3) hint = strings_.theme;
     if (!hint.empty()) {
-        const Rect leftmost = button_rect(buttons() - 1);
+        const Rect leftmost = button_rect(3);
         canvas_.text(hint, D2D1::RectF(static_cast<float>(flyout::kPadding), static_cast<float>(leftmost.top),
                                        static_cast<float>(leftmost.left - 8), static_cast<float>(leftmost.bottom)),
                      Canvas::Font::caption, colors.secondary);
@@ -287,7 +288,18 @@ void Flyout::draw_footer(std::uint64_t now) {
 
     // Buttons from the end of the row: settings, link, refresh, theme (drawn, no glyph).
     const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph};
-    for (int i = 0; i < buttons(); ++i) {
+    for (int i = 0; i < chips(); ++i) {
+        const Rect r = button_rect(4 + i);
+        const float hover = button_hover_[4 + i].at(now);
+        const float shrink = pressed_ == rows() + 4 + i ? 2.0f : 0.0f;
+        const auto shape = D2D1::RectF(r.left + shrink, r.top + shrink, r.right - shrink, r.bottom - shrink);
+        auto back = colors.hover;
+        back.a *= 1.0f + 1.4f * hover;
+        canvas_.fill(shape, 8, back);
+        canvas_.text(strings_.profiles[i], to_d2d(r), Canvas::Font::text, colors.text, Canvas::Align::center);
+        if (focus_ == rows() + 4 + i) canvas_.outline(shape, 8, colors.text);
+    }
+    for (int i = 0; i < 4; ++i) {
         const Rect r = button_rect(i);
         const float hover = button_hover_[i].at(now);
         const bool active = i == 1 && linked_;
@@ -314,6 +326,10 @@ void Flyout::draw_footer(std::uint64_t now) {
     }
 }
 
+Rect Flyout::button_bounds(int button) const {
+    return button < 4 ? footer_button_rect(rows(), button) : profile_rect(rows(), chips(), button - 4);
+}
+
 POINT Flyout::to_dips(LPARAM lparam) const {
     const int x = MulDiv(GET_X_LPARAM(lparam), 96, dpi_);
     return {strings_.rtl ? flyout::kWidth - x : x, MulDiv(GET_Y_LPARAM(lparam), 96, dpi_)};
@@ -321,7 +337,7 @@ POINT Flyout::to_dips(LPARAM lparam) const {
 
 int Flyout::control_at(POINT p) const {
     for (int i = 0; i < buttons(); ++i) {
-        if (footer_button_rect(rows(), i).contains(p.x, p.y)) return rows() + i;
+        if (button_bounds(i).contains(p.x, p.y)) return rows() + i;
     }
     for (int i = 0; i < rows(); ++i) {
         if (slider_rect(i).contains(p.x, p.y)) return i;
@@ -355,6 +371,7 @@ void Flyout::press(int button) {
     if (button == 1 && callbacks_.link) callbacks_.link();
     if (button == 2 && callbacks_.refresh) callbacks_.refresh();
     if (button == 3 && callbacks_.theme) callbacks_.theme();
+    if (button >= 4 && callbacks_.profile) callbacks_.profile(button - 4);
 }
 
 LRESULT CALLBACK Flyout::proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {

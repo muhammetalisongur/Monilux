@@ -189,7 +189,6 @@ void MonitorService::read_all() {
         std::optional<int> percent;
         if (display.internal) {
             percent = panel_.level();
-            snapshot->panel = percent;
         } else if (const auto value = ddc_.get(display.id, vcp::kBrightness)) {
             maximum_[display.id] = value->maximum;
             percent = to_percent(value->current, value->maximum);
@@ -209,6 +208,9 @@ void MonitorService::read_all() {
     std::vector<MonitorState> sorted;
     for (const std::size_t i : order) sorted.push_back(snapshot->monitors[i]);
     snapshot->monitors = std::move(sorted);
+    // Also when the built-in screen shows nothing: Windows still keeps its level, the
+    // brightness keys move it and the indicator on screen shows it.
+    snapshot->panel = panel_.level();
 
     if (PostMessageW(window_, message_, 0, reinterpret_cast<LPARAM>(snapshot.get()))) snapshot.release();
 }

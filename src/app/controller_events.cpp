@@ -94,6 +94,7 @@ void Controller::step_levels(int notches) {
         monitor.percent = std::clamp(monitor.percent + notches * 5, 0, 100);
         write(monitor);
     }
+    move_panel(linked_level());
     update_icon();
     flyout_.update(rows(), linked_);
     settings_window_.refresh();
@@ -194,6 +195,7 @@ void Controller::apply_levels(const std::string& section, const std::string& key
         monitor.percent = std::clamp(settings_.get_int(monitor_section(monitor.id), monitor_key, common), 0, 100);
         write(monitor);
     }
+    move_panel(std::clamp(common, 0, 100));
     update_icon();
     flyout_.update(rows(), linked_);
     settings_window_.refresh();
@@ -217,6 +219,7 @@ void Controller::on_panel_level(int percent) {
     }
     update_icon();
     flyout_.update(rows(), linked_);
+    settings_window_.refresh();
 }
 
 void Controller::request_location() {

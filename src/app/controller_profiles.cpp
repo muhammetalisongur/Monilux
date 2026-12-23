@@ -30,6 +30,12 @@ std::wstring Controller::profile_name(int id) const {
 
 bool Controller::profile_saved(int id) const { return settings_.get_int(profile_section(id), "saved", 0) != 0; }
 
+std::vector<int> Controller::saved_profiles() const {
+    std::vector<int> ids = profile_ids(settings_);
+    std::erase_if(ids, [this](int id) { return !profile_saved(id); });
+    return ids;
+}
+
 void Controller::capture_profile(int id) {
     const std::string section = profile_section(id);
     for (const MonitorState& monitor : state_.monitors) {
@@ -62,6 +68,7 @@ void Controller::apply_profile(int id) {
             }
         }
     }
+    move_panel(linked_level());
     const std::string night = settings_.get(section, "night");
     if (night == "on" || night == "off") set_night_light(night == "on");
     const std::string theme = settings_.get(section, "theme");

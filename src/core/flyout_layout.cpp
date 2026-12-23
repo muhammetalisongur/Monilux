@@ -29,6 +29,15 @@ Rect footer_button_rect(int rows, int from_right) {
     return {right - kButtonSize, top, right, top + kButtonSize};
 }
 
+Rect profile_rect(int rows, int count, int index) {
+    constexpr int gap = 4;
+    const int space = kWidth - kPadding;  // half a padding at each side
+    const int width = (space - gap * (count - 1)) / std::max(count, 1);
+    const int left = kPadding / 2 + index * (width + gap);
+    const int top = flyout_height(rows);
+    return {left, top, left + width, top + kButtonSize};
+}
+
 int row_at(int rows, int y) {
     for (int i = 0; i < rows; ++i) {
         const Rect r = row_rect(i);
