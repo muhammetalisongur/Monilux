@@ -1,0 +1,60 @@
+#include "platform/system.h"
+
+#include <windows.h>
+#include <shlobj.h>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
+namespace monilux {
+namespace {
+
+std::filesystem::path settings_folder() {
+    PWSTR roaming = nullptr;
+    std::filesystem::path folder;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) {
+        folder = std::filesystem::path(roaming) / L"Monilux";
+    }
+    CoTaskMemFree(roaming);
+    return folder;
+}
+
+bool personalize_flag(const wchar_t* name) {
+    DWORD value = 0, size = sizeof(value);
+    return RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", name,
+                        RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS && value != 0;
+}
+
+}  // namespace
+
+Settings load_settings() {
+    const auto file = settings_folder() / L"settings.ini";
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return {};
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    in.close();
+    if (auto parsed = Settings::parse(text)) return *parsed;
+    std::error_code ignored;
+    std::filesystem::rename(file, file.parent_path() / L"settings.bad.ini", ignored);
+    return {};
+}
+
+bool save_settings(const Settings& settings) {
+    const auto folder = settings_folder();
+    if (folder.empty()) return false;
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    const auto temporary = folder / L"settings.tmp";
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        out << settings.serialize();
+        if (!out.flush()) return false;
+    }
+    return MoveFileExW(temporary.c_str(), (folder / L"settings.ini").c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
+}
+
+bool taskbar_is_light() { return personalize_flag(L"SystemUsesLightTheme"); }
+bool apps_are_light() { return personalize_flag(L"AppsUseLightTheme"); }
+
+}  // namespace monilux

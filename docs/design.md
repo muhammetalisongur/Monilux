@@ -1,0 +1,195 @@
+# Monilux design
+
+Monilux is a small open-source tray application for Windows 10 and 11 that controls
+monitor brightness and power and switches brightness, night light and theme by the sun.
+
+- Language: C++20 on the Win32 API. No .NET, WPF, Electron or third-party runtime.
+- License: MIT. No code copied from GPL projects.
+- Distribution: GitHub Releases, winget, Chocolatey, Microsoft Store (MSI/EXE product).
+
+## 1. Priorities
+
+1. Lowest possible memory and CPU use.
+2. No polling. When nothing happens, the process does nothing.
+3. Predictable behaviour: never override a user's manual choice between two events.
+
+### Targets
+
+Idle in the tray: at most 6 MB of private memory and no processor time. Window resources
+are released when the window closes.
+
+## 2. Architecture
+
+One process, one executable, statically linked CRT (no redistributable).
+
+```
+src/
+  core/      pure logic, no Win32 UI, unit tested
+             (sun times, schedule, settings file, strings, night light blob, VCP parsing)
+  platform/  thin wrappers over Windows: DDC/CI, WMI panel, display list, registry,
+             session, location, wallpaper, HTTP
+  app/       message loop, tray icon, controller, feature wiring
+  ui/        flyout, settings window, small widget set drawn with Direct2D
+lang/        one file per language
+tests/       doctest unit tests for core/ and fakes for platform interfaces
+```
+
+`core/` never calls a monitor, the registry or the network. Features that decide
+something (what brightness now, which theme now, when is the next event) are functions of
+their inputs there; `platform/` only reads inputs and applies results.
+
+### Threads
+
+- **UI thread:** message loop, tray, windows, hooks, timers.
+- **Monitor thread:** all DDC/CI and WMI writes. DDC/CI calls block for tens of
+  milliseconds, so they never run on the UI thread. It sleeps on a condition variable.
+  Requests are coalesced: only the newest value per monitor and feature is kept, so a
+  dragged slider cannot build a queue.
+
+### Event sources (instead of polling)
+
+| Need | Source |
+|---|---|
+| Monitor added, removed, rearranged | `WM_DISPLAYCHANGE`, `RegisterDeviceNotification` |
+| Lock and unlock | `WTSRegisterSessionNotification` |
+| Brightness keys | Raw input, HID consumer usages 0x6F / 0x70 |
+| Assigned keys | `RegisterHotKey`; a low-level hook only for a key that cannot be registered |
+| Laptop panel level changed | `WmiMonitorBrightnessEvent` (asynchronous sink) |
+| Next sun event | one waitable timer set to the next transition |
+| Clock, time zone, resume from sleep | `WM_TIMECHANGE`, `WM_POWERBROADCAST` (the timer is re-armed) |
+| Theme changed | `WM_SETTINGCHANGE` |
+| Full-screen app | `SHQueryUserNotificationState` when a change is due; foreground `WinEvent` hook only while a change is waiting |
+| Idle dimming | one-shot timer re-armed from `GetLastInputInfo`; raw input only while dimmed |
+| Wheel over the tray icon | mouse hook installed while the pointer is over the icon, removed when it leaves |
+
+## 3. Monitors
+
+- The list comes from `QueryDisplayConfig` (active paths only). It gives the friendly
+  name, the device path and whether the output is internal. No monitor model or id is
+  written in code.
+- A monitor is identified by its device path; per-monitor settings are stored under it.
+  Two identical monitors get a position suffix in the UI.
+- External monitors: DDC/CI through `dxva2`. VCP codes: brightness `0x10`, power `0xD6`
+  (1 on, 4 off), input source `0x60`, speaker volume `0x62`, mute `0x8D`.
+- Laptop panel: WMI `root\wmi` (`WmiMonitorBrightness*`).
+- What a monitor supports is read from its capabilities string once, when it is first
+  seen, and cached. A control that is not supported is not shown.
+- A monitor that is waking up may miss a request: each call is tried three times, 80 ms
+  apart. After unlock the application waits before writing.
+
+## 4. Features
+
+### Flyout and tray
+The tray icon's slider knob follows the brightness (the average of all monitors) in steps
+of ten; it is white or black by the taskbar theme and shows a sun by day, a crescent by
+night. The icons are drawn ahead of time and embedded, so nothing is drawn at run time.
+
+Monitors are read once at start, so the first open shows real values.
+
+Left click opens the flyout: one slider per monitor, or one linked slider. Buttons for
+theme, link, refresh and settings. The mouse wheel works on a slider row and on the tray
+icon. A slider moves immediately; the monitor write follows on the monitor thread.
+
+### Brightness keys
+The keys cannot be blocked, and Windows moves the laptop panel itself in 10 % steps. With
+an active panel, external monitors follow the panel level, so they match the Windows
+indicator. At 0 % and 100 % no event arrives, so a single delayed read after the key is
+released lines them up. Without a panel, Monilux steps the monitors itself and repeats
+while the key is held. Events caused by Monilux's own panel writes are ignored.
+
+### Assigned keys
+Actions: brightness up, brightness down, monitors off / on. Assigned with "press a key".
+Win+L cannot be changed or blocked and is rejected with a message.
+
+### Lock
+On lock the selected monitors are switched off; on unlock they are switched on again.
+While locked no other automatic change writes to a monitor.
+
+### Sun
+Latitude and longitude typed by hand or read once from Windows location when the user
+asks. Periods: sunrise, solar noon, sunset start, dusk, night, each with a level per
+monitor. A preset is applied only when the period changes, so manual changes stay until
+then. Days without a sunrise or sunset (polar regions) keep the period that matches the
+sun's height.
+
+### Night light
+There is no official API. Monilux edits the CloudStore value only when its bytes match the
+known structure; otherwise it changes nothing and says so in settings. On at sunset, off
+at sunrise. "Not tonight" in the tray menu skips the next activation.
+
+### Theme and wallpaper
+Theme: automatic, always light, always dark, or do not touch. The system mode is written
+and broadcast first, then the app mode, because writing both at once can leave the
+taskbars of other monitors in the old colour. Changes wait until the lock screen is gone.
+
+Wallpaper: Windows default light / dark, two images chosen by the user, or do not touch.
+The default is **do not touch**. A wallpaper the user picked is never replaced unless the
+user chose one of the other options.
+
+### Profiles
+Named sets (Work, Film, Game to start with) of per-monitor levels, night light and theme.
+Automatic changes pause while a full-screen application is in front.
+
+### Input source, volume, idle dimming, updates
+Input source, speaker volume and mute appear only on monitors that report them. Idle
+dimming lowers brightness after the chosen time and restores it on input. The update check
+asks the GitHub releases API at most once a day, can be turned off, and only offers a link:
+it never downloads or runs anything.
+
+## 5. User interface
+
+- Flyout and settings are drawn with Direct2D and DirectWrite using a **software** render
+  target, so no graphics driver is loaded into the process. Everything is released when
+  the window closes.
+- Windows 11: rounded corners, Mica behind the settings window, Acrylic behind the flyout,
+  through `DwmSetWindowAttribute`. Windows 10 gets a solid background.
+- Light and dark follow the system.
+- Number fields are native edit controls with one shared filter: non-digits are dropped
+  while typing and pasting, with a short message. Latitude and longitude also allow one
+  leading minus and one decimal separator.
+- Right-to-left languages mirror the layout.
+- Accessibility: every custom control is reachable by keyboard and exposed to screen
+  readers through UI Automation.
+
+### Motion
+
+The flyout slides in and out, sliders glide to a changed value, controls react to the
+pointer and the refresh icon turns while monitors are read. All of it is off when Windows
+"Animation effects" is off, and the backdrop is solid when "Transparency effects" is off.
+A frame timer exists only while something moves. Every later window follows the same rules.
+
+## 6. Settings and logging
+
+- `%APPDATA%\Monilux\settings.ini`, UTF-8, written to a temporary file and renamed. An
+  unreadable file is kept as `settings.bad.ini` and defaults are used.
+- Start with Windows: `HKCU\...\Run`.
+- Log: `%LOCALAPPDATA%\Monilux\monilux.log`, errors and actions only, capped at 200 KB.
+  No coordinates are written to it.
+
+## 7. Languages
+
+en, tr, zh-Hans, hi, es, ar, pt-BR, fr, ru, de, ja. Each is one UTF-8 file
+`lang/<tag>.ini`, embedded as a resource; the build picks up every file in the folder, so
+adding a language means adding one file. Missing keys fall back to English. The first run
+follows the Windows display language. A test checks that every file has the same keys and
+placeholders as English.
+
+## 8. Distribution
+
+GitHub Releases (installer and portable zip with SHA-256 sums), winget, Chocolatey and the
+Microsoft Store. The installer is built with NSIS, installs silently on request and has an
+uninstaller.
+
+## 9. Privacy
+
+Monilux sends nothing about the user anywhere. The only network request is the optional
+update check. Location is read only when the user presses the button and stays in the
+settings file.
+
+## 10. Testing
+
+- Unit tests (doctest) for everything in `core/`.
+- Controller tests run against fake monitor, panel, registry and clock interfaces.
+- Automated tests never write to a real monitor, the registry, the wallpaper or the
+  network: the test executable links fakes, not `platform/`.
+- Changes to monitor control are also checked on real hardware by reading values back.
