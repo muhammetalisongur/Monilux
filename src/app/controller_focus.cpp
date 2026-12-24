@@ -106,14 +106,16 @@ void Controller::comfort_rows(std::vector<Item>& items) {
     focus.toggled = [this](bool on) { set_focus_mode(on); };
     items.push_back(focus);
 
-    Item level;
-    level.id = L"focus.level";
-    level.kind = Item::Kind::slider;
-    level.joined = true;
-    level.label = tr("focus_level");
-    level.level = settings_.get_int("focus", "level", 20);
-    level.changed = [this](int value) { store("focus", "level", std::to_string(value)); };
-    items.push_back(level);
+    if (focus.on) {
+        Item level;
+        level.id = L"focus.level";
+        level.kind = Item::Kind::slider;
+        level.joined = true;
+        level.label = tr("focus_level");
+        level.level = settings_.get_int("focus", "level", 20);
+        level.changed = [this](int value) { store("focus", "level", std::to_string(value)); };
+        items.push_back(level);
+    }
 
     Item reminder = toggle(L"break.enabled", "break_reminder", "break", "enabled", false, [this] { arm_break(); });
     reminder.detail = tr("break_detail");

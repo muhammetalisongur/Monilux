@@ -12,11 +12,13 @@ namespace monilux {
 
 struct KeyCallbacks {
     std::function<void(int direction)> brightness;  // +1 / -1 while a brightness key is down, 0 released
-    std::function<void(int direction)> assigned;    // +1 brighter, -1 darker
-    std::function<void()> toggle_power;
-    std::function<void(int index)> profile;
-    std::function<void()> focus;
+    std::function<void(int job)> assigned;          // an assigned key, by its place in the list
     std::function<void(unsigned modifiers, unsigned key)> captured;  // while capture(true)
+};
+
+struct KeyJob {
+    std::optional<KeyBinding> binding;
+    bool repeats = false;  // while the key is held
 };
 
 // Brightness keys through raw input; assigned keys as hot keys. A keyboard or mouse hook
@@ -29,19 +31,16 @@ public:
     Keys& operator=(const Keys&) = delete;
     ~Keys() {
         capture(false);
-        apply(false, {}, {}, {}, {}, {});
+        apply(false, {});
     }
 
-    void apply(bool brightness_keys, std::optional<KeyBinding> up, std::optional<KeyBinding> down,
-               std::optional<KeyBinding> toggle, std::optional<KeyBinding> focus,
-               const std::vector<std::optional<KeyBinding>>& profiles);
+    void apply(bool brightness_keys, const std::vector<KeyJob>& jobs);
     // Reports every key pressed, including the ones Windows would take before any window.
     void capture(bool on);
     bool handle(UINT message, WPARAM wparam, LPARAM lparam);
 
 private:
     void raw_input(HRAWINPUT input);
-    void run(int action);
     void listen();  // raw input, only the channels something needs
     void raw_key(unsigned key);   // a consumer usage or a device report
     void offer(unsigned modifiers, unsigned key);  // to the field being chosen

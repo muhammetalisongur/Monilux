@@ -46,28 +46,7 @@ std::optional<double> parse_degrees(const std::string& text) {
 void Controller::start_events() {
     keys_ = std::make_unique<Keys>(window_, KeyCallbacks{
         [this](int direction) { on_brightness_key(direction); },
-        [this](int direction) {
-            if (!locked_) on_wheel(direction * kKeyNotches * WHEEL_DELTA);
-        },
-        [this] {
-            // Windows' own screen off, when chosen: after the key is released, or it wakes at once.
-            if (settings_.get("keys", "off") == "windows") {
-                if (!locked_) SetTimer(window_, kScreenOffTimer, 700, nullptr);
-                return;
-            }
-            if (const auto targets = power_targets(); !targets.empty()) switched_ = targets;
-            if (switched_.empty() || locked_) return;
-            // The key decides about these now, not a profile.
-            std::erase_if(profile_off_, [this](const std::wstring& id) {
-                return std::find(switched_.begin(), switched_.end(), id) != switched_.end();
-            });
-            monitors_.toggle_power(switched_);
-        },
-        [this](int index) {
-            const auto ids = profile_ids(settings_);
-            if (index < static_cast<int>(ids.size())) choose_profile(ids[index]);
-        },
-        [this] { set_focus_mode(!focus_); },
+        [this](int job) { on_key(job); },
         [this](unsigned modifiers, unsigned key) { settings_window_.captured_key(key, modifiers); },
     });
     apply_key_settings();
@@ -80,14 +59,6 @@ void Controller::stop_events() {
     keys_.reset();
     end_idle();
     for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer}) KillTimer(window_, timer);
-}
-
-void Controller::apply_key_settings() {
-    std::vector<std::optional<KeyBinding>> profiles;
-    for (const int id : profile_ids(settings_)) profiles.push_back(parse_binding(settings_.get(profile_section(id), "key")));
-    keys_->apply(settings_.get_int("keys", "brightness", 1) != 0, parse_binding(settings_.get("keys", "up")),
-                 parse_binding(settings_.get("keys", "down")), parse_binding(settings_.get("keys", "toggle")),
-                 parse_binding(settings_.get("keys", "focus")), profiles);
 }
 
 // With a panel in use Windows moves it itself and its events bring the others along.
@@ -105,6 +76,7 @@ void Controller::on_brightness_key(int direction) {
     repeats_ = 0;
     if (panel || locked_) return;
     on_wheel(direction * kKeyNotches * WHEEL_DELTA);
+    peek_flyout();
     SetTimer(window_, kRepeatTimer, kRepeatDelayMs, nullptr);
 }
 

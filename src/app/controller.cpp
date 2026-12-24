@@ -28,6 +28,7 @@ constexpr UINT kCommandExit = 2;
 constexpr UINT kCommandSettings = 3;
 constexpr UINT kCommandSkipNight = 4;
 constexpr UINT kCommandFocus = 5;
+constexpr UINT kCommandPause = 6;
 constexpr UINT kCommandProfile = 100;  // plus the profile id
 constexpr UINT_PTR kIconTimer = 1;
 constexpr UINT kIconFrameMs = 35;
@@ -44,7 +45,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
       flyout_({
           [this] {
               FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("one_slider"), tr("each_monitor"), tr("read_again"),
-                              tr("settings"), tr("toggle_theme"), tr("contrast"), tr("volume"), rtl_language(), {}};
+                              tr("settings"), tr("toggle_theme"), tr("contrast"), tr("volume"), tr("screens_off"), rtl_language(), {}};
               for (const int id : saved_profiles()) {
                   text.profiles.push_back({profile_glyph(profile_icon(settings_, id)), profile_name(id), id == active_profile_});
               }
@@ -73,18 +74,22 @@ Controller::Controller(HINSTANCE instance, HWND window)
               choose_profile(ids[index]);
           },
           [this](const std::wstring& id) { expand_row(id); },
+          [this] {
+              flyout_.close();
+              screens_off();
+          },
       }),
       settings_window_({
           [this] { return page_names(); },
           [this](int page) { return page_items(page); },
           [this] {
               return SettingsText{L"Monilux - " + tr("settings"), tr("key_press"), tr("numbers_only"), tr("key_reserved"),
-                                  tr("key_single")};
+                                  tr("key_single"), tr("key_cancel"), tr("remove")};
           },
           [] { return rtl_language(); },
           [this](bool capturing) {
               if (!keys_) return;
-              if (capturing) keys_->apply(false, {}, {}, {}, {}, {});
+              if (capturing) keys_->apply(false, {});
               keys_->capture(capturing);
               if (!capturing) apply_key_settings();
           },
@@ -347,14 +352,7 @@ void Controller::set_all(int percent) {
 void Controller::open_flyout() {
     // The click that just closed it must not open it again.
     if (GetTickCount64() - flyout_closed_at_ < 300) return;
-    RECT icon{};
-    POINT anchor;
-    if (tray_.bounds(icon)) {
-        anchor = {(icon.left + icon.right) / 2, icon.top};
-    } else {
-        GetCursorPos(&anchor);
-    }
-    flyout_.show(rows(), linked_, anchor);  // the last known values at once
+    flyout_.show(rows(), linked_, flyout_anchor());  // the last known values at once
     load_details();
     refresh();                              // then the real ones
 }
@@ -423,6 +421,7 @@ void Controller::show_menu(POINT at) {
         const UINT checked = settings_.get_int("night", "skip", 0) ? MF_CHECKED : MF_UNCHECKED;
         AppendMenuW(menu, MF_STRING | checked, kCommandSkipNight, tr("not_tonight").c_str());
     }
+    if (schedule_on()) AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0u), kCommandPause, tr("pause_schedule").c_str());
     if (state_.monitors.size() > 1) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
     // Saved profiles are one click away.
     bool separated = false;
@@ -506,6 +505,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandSettings) open_settings();
         if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
         if (LOWORD(wparam) == kCommandFocus) set_focus_mode(!focus_);
+        if (LOWORD(wparam) == kCommandPause) pause_schedule(!paused_);
         if (LOWORD(wparam) > kCommandProfile) choose_profile(LOWORD(wparam) - kCommandProfile);
         return true;
     case WM_TIMER:

@@ -11,10 +11,7 @@ namespace {
 
 constexpr USAGE kConsumerPage = 0x0C;
 constexpr USAGE kBrightnessUp = 0x6F, kBrightnessDown = 0x70;
-constexpr int kProfileKeys = 32;
-constexpr int kFocus = 3;
-constexpr int kFirstProfile = 4;
-constexpr int kActions = kFirstProfile + kProfileKeys;  // brighter, darker, power, focus, profiles
+constexpr int kActions = 64;
 constexpr int kHotKeyBase = 1;
 constexpr UINT_PTR kDeviceTimer = 0x4B01;
 constexpr UINT kDeviceWait = 200, kSettle = 600;  // ms
@@ -24,6 +21,7 @@ HHOOK g_hook = nullptr;
 HWND g_target = nullptr;
 UINT g_message = 0;
 std::optional<KeyBinding> g_hooked[kActions];
+bool g_repeats[kActions]{};
 bool g_down[256]{};
 HHOOK g_capture = nullptr;
 UINT g_captured = 0;
@@ -122,7 +120,7 @@ LRESULT CALLBACK on_mouse(int code, WPARAM wparam, LPARAM lparam) {
                     mask_windows_key();
                     // A held tilt repeats; only the brightness should follow that.
                     const ULONGLONG now = GetTickCount64();
-                    if (!tilt || action < 2 || now - g_tilted > 500) PostMessageW(g_target, g_message, action, 0);
+                    if (!tilt || g_repeats[action] || now - g_tilted > 500) PostMessageW(g_target, g_message, action, 0);
                     if (tilt) g_tilted = now;
                     else g_button_down[slot] = true;
                     return 1;
@@ -192,9 +190,8 @@ LRESULT CALLBACK on_key(int code, WPARAM wparam, LPARAM lparam) {
         for (int action = 0; action < kActions; ++action) {
             if (!g_hooked[action] || g_hooked[action]->key != key_of(key)) continue;
             if (pressed && g_hooked[action]->modifiers == current_modifiers()) {
-                // The power key must not repeat while held.
                 mask_windows_key();
-                if (action < 2 || !g_down[key.vkCode & 0xFF]) PostMessageW(g_target, g_message, action, 0);
+                if (g_repeats[action] || !g_down[key.vkCode & 0xFF]) PostMessageW(g_target, g_message, action, 0);
                 g_down[key.vkCode & 0xFF] = true;
                 return 1;
             }
@@ -209,9 +206,7 @@ LRESULT CALLBACK on_key(int code, WPARAM wparam, LPARAM lparam) {
 
 }  // namespace
 
-void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::optional<KeyBinding> down,
-                 std::optional<KeyBinding> toggle, std::optional<KeyBinding> focus,
-                 const std::vector<std::optional<KeyBinding>>& profiles) {
+void Keys::apply(bool brightness_keys, const std::vector<KeyJob>& jobs) {
     brightness_ = brightness_keys;
     raw_keys_.clear();
     device_keys_ = false;
@@ -225,14 +220,15 @@ void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::option
     }
     g_target = window_;
     g_message = RegisterWindowMessageW(L"Monilux.HookedKey");
-    std::optional<KeyBinding> bindings[kActions] = {up, down, toggle, focus};
-    for (std::size_t i = 0; i < profiles.size() && i < kProfileKeys; ++i) bindings[kFirstProfile + i] = profiles[i];
     bool need_hook = false, need_mouse = false;
     for (int action = 0; action < kActions; ++action) {
         UnregisterHotKey(window_, kHotKeyBase + action);
         g_hooked[action].reset();
         g_buttons[action].reset();
-        const auto& binding = bindings[action];
+        g_repeats[action] = false;
+        if (action >= static_cast<int>(jobs.size())) continue;
+        const auto& binding = jobs[action].binding;
+        g_repeats[action] = jobs[action].repeats;
         if (!binding || is_reserved(*binding)) continue;
         const KeyKind kind = key_kind(binding->key);
         if (kind == KeyKind::consumer || kind == KeyKind::device) {
@@ -250,7 +246,7 @@ void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::option
             need_hook = true;
             continue;
         }
-        const UINT repeat = action >= 2 ? MOD_NOREPEAT : 0;
+        const UINT repeat = jobs[action].repeats ? 0 : MOD_NOREPEAT;
         if (!RegisterHotKey(window_, kHotKeyBase + action, binding->modifiers | repeat, binding->key)) {
             g_hooked[action] = binding;
             need_hook = true;
@@ -316,7 +312,7 @@ void Keys::raw_key(unsigned key) {
     }
     for (const auto& [action, binding] : raw_keys_) {
         if (binding == now) {
-            run(action);
+            if (callbacks_.assigned) callbacks_.assigned(action);
             return;
         }
     }
@@ -347,25 +343,13 @@ void Keys::device_report(HANDLE device, const RID_DEVICE_INFO_HID& info, const B
     SetTimer(window_, kDeviceTimer, kDeviceWait, nullptr);
 }
 
-void Keys::run(int action) {
-    if (action >= kFirstProfile) {
-        if (callbacks_.profile) callbacks_.profile(action - kFirstProfile);
-    } else if (action == kFocus) {
-        if (callbacks_.focus) callbacks_.focus();
-    } else if (action == 2) {
-        if (callbacks_.toggle_power) callbacks_.toggle_power();
-    } else if (callbacks_.assigned) {
-        callbacks_.assigned(action == 0 ? 1 : -1);
-    }
-}
-
 bool Keys::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == WM_HOTKEY && wparam >= kHotKeyBase && wparam < kHotKeyBase + kActions) {
-        run(static_cast<int>(wparam) - kHotKeyBase);
+        if (callbacks_.assigned) callbacks_.assigned(static_cast<int>(wparam) - kHotKeyBase);
         return true;
     }
     if (g_message && message == g_message) {
-        run(static_cast<int>(wparam));
+        if (callbacks_.assigned) callbacks_.assigned(static_cast<int>(wparam));
         return true;
     }
     if (g_captured && message == g_captured) {

@@ -12,6 +12,7 @@
 #include "core/profiles.h"
 #include "core/clock_schedule.h"
 #include "platform/system.h"
+#include "ui/identify.h"
 
 namespace monilux {
 namespace {
@@ -108,16 +109,14 @@ void Controller::general_page(std::vector<Item>& items) {
         flyout_.update(rows(), linked_);
     }));
 
-    items.push_back(make(Item::Kind::heading, L"h.tray", tr("tray_icon")));
     const auto style = parse_tray_style(settings_.get("tray", "style"));
-    Item icon = make(Item::Kind::choice, L"tray.style", tr("tray_icon"));
+    Item icon = make(Item::Kind::choice, L"tray.style", tr("look"));
     icon.options = {L"Monilux", tr("icon_sun"), tr("icon_monitor")};
     icon.selected = static_cast<int>(style);
     icon.changed = [this](int index) {
         store("tray", "style", std::string(to_string(static_cast<TrayStyle>(index))));
         update_icon();
     };
-    items.push_back(icon);
     // How the icon answers a change of brightness. Monilux's own icon has a knob that can
     // stay, move or glide; the Windows ones stay or move.
     const bool own = style == TrayStyle::monilux;
@@ -132,7 +131,12 @@ void Controller::general_page(std::vector<Item>& items) {
         store("tray", "animate", index == (own ? 2 : 1) ? "1" : "0");
         update_icon();
     };
-    items.push_back(motion);
+    if (section(items, L"fold.tray", tr("tray_icon"), icon.options[icon.selected] + L"  \u00B7  " + motion.options[motion.selected])) {
+        const std::size_t from = items.size();
+        items.push_back(icon);
+        items.push_back(motion);
+        join(items, from);
+    }
     comfort_rows(items);
 }
 
@@ -158,7 +162,7 @@ void Controller::monitors_page(std::vector<Item>& items) {
 
     const MonitorState& monitor = state_.monitors[index];
     const std::wstring id = monitor.id;
-    const std::string section = monitor_section(id);
+    const std::string section_name = monitor_section(id);
     // Row ids carry the monitor, so editing and animation state never cross over.
     const auto row = [&](Item::Kind kind, const wchar_t* name, const char* label) {
         return make(kind, (name + (L"." + id)).c_str(), tr(label));
@@ -170,18 +174,70 @@ void Controller::monitors_page(std::vector<Item>& items) {
         }
     };
 
+    Item level = row(Item::Kind::slider, L"level", "brightness");
+    level.level = monitor.percent;
+    level.changed = [this, with_monitor](int percent) {
+        with_monitor([&](MonitorState& found) {
+            gate_.changed();
+            found.percent = percent;
+            write(found);
+            update_icon();
+            flyout_.update(rows(), linked_);
+        });
+    };
+    const std::size_t levels_from = items.size() + 1;
+    items.push_back(level);
+    if (!monitor.internal) detail_rows(items, monitor);
+    join(items, levels_from);
+
+    if (!monitor.internal) {
+        Item power = row(Item::Kind::toggle, L"power", "power_lock");
+        power.detail = tr("power_lock_detail");
+        power.on = settings_.get_int(section_name, "power", 0) != 0;
+        power.toggled = [this, section_name](bool on) { store(section_name, "power", on ? "1" : "0"); };
+        items.push_back(power);
+    }
+
     Item name = row(Item::Kind::field, L"name", "name");
-    name.value = widen(settings_.get(section, "name"));
+    name.value = widen(settings_.get(section_name, "name"));
     name.placeholder = monitor.default_label;
-    name.submitted = [this, section, shown = name.value](const std::wstring& text) {
+    name.submitted = [this, section_name, shown = name.value](const std::wstring& text) {
         if (text == shown) return;
-        store(section, "name", narrow(text));
+        store(section_name, "name", narrow(text));
         apply_monitor_settings();
         flyout_.update(rows(), linked_);
         settings_window_.refresh();
     };
     items.push_back(name);
+    if (state_.monitors.size() > 1) {
+        Item which = row(Item::Kind::action, L"identify", "identify");
+        which.detail = tr("identify_detail");
+        which.button = tr("show");
+        which.quiet = true;
+        which.joined = true;
+        which.clicked = [this] {
+            std::map<std::wstring, std::wstring> names;
+            for (const MonitorState& found : state_.monitors) names[found.id] = found.label;
+            identify_monitors(names);
+        };
+        items.push_back(which);
+    }
 
+    const LevelRange range = range_of(monitor);
+    std::wstring more = tr(monitor.internal ? "connection_windows" : "connection_ddc");
+    if (range.low != 0 || range.high != 100) {
+        more += L"  \u00B7  " + tr("range") + L" " + std::to_wstring(range.low) + L" - " + std::to_wstring(range.high) + L"%";
+    }
+    if (!section(items, L"fold.monitor.more", tr("options"), more)) return;
+    const std::size_t from = items.size();
+    Item shown = row(Item::Kind::toggle, L"shown", "show_in_panel");
+    shown.on = !monitor.hidden;
+    shown.toggled = [this, section_name](bool on) {
+        store(section_name, "hidden", on ? "0" : "1");
+        apply_monitor_settings();
+        flyout_.update(rows(), linked_);
+    };
+    items.push_back(shown);
     if (state_.monitors.size() > 1) {
         Item place = row(Item::Kind::choice, L"order", "order");
         for (std::size_t i = 0; i < state_.monitors.size(); ++i) place.options.push_back(std::to_wstring(i + 1));
@@ -199,32 +255,32 @@ void Controller::monitors_page(std::vector<Item>& items) {
         };
         items.push_back(place);
     }
+    if (!monitor.internal) {
+        const auto limit = [&](const wchar_t* key, const char* label, const char* setting, int current) {
+            Item item = row(Item::Kind::slider, key, label);
+            item.level = current;
+            item.changed = [this, section_name, setting = std::string(setting), with_monitor](int value) {
+                store(section_name, setting, std::to_string(value));
+                with_monitor([&](MonitorState& found) {
+                    gate_.changed();
+                    write(found);
+                });
+            };
+            items.push_back(item);
+        };
+        limit(L"min", "lowest", "min", range.low);
+        limit(L"max", "highest", "max", range.high);
+        items.push_back(row(Item::Kind::note, L"range.note", "range_detail"));
+    }
+    join(items, from);
+}
 
-    Item shown = row(Item::Kind::toggle, L"shown", "show_in_panel");
-    shown.on = !monitor.hidden;
-    shown.toggled = [this, section](bool on) {
-        store(section, "hidden", on ? "0" : "1");
-        apply_monitor_settings();
-        flyout_.update(rows(), linked_);
+// Contrast, volume and input: only what the monitor says it has.
+void Controller::detail_rows(std::vector<Item>& items, const MonitorState& monitor) {
+    const std::wstring id = monitor.id;
+    const auto row = [&](Item::Kind kind, const wchar_t* name, const char* label) {
+        return make(kind, (name + (L"." + id)).c_str(), tr(label));
     };
-    items.push_back(shown);
-
-    Item level = row(Item::Kind::slider, L"level", "brightness");
-    level.level = monitor.percent;
-    level.changed = [this, with_monitor](int percent) {
-        with_monitor([&](MonitorState& found) {
-            gate_.changed();
-            found.percent = percent;
-            write(found);
-            update_icon();
-            flyout_.update(rows(), linked_);
-        });
-    };
-    items.push_back(level);
-    Item connection = row(Item::Kind::note, L"connection", monitor.internal ? "connection_windows" : "connection_ddc");
-    connection.label += L" \u00B7 " + monitor.default_label;
-    items.push_back(connection);
-    if (monitor.internal) return;
 
     MonitorDetails* details = nullptr;
     for (auto& found : details_) {
@@ -281,36 +337,22 @@ void Controller::monitors_page(std::vector<Item>& items) {
         }
     }
 
-    items.push_back(row(Item::Kind::heading, L"h.range", "range"));
-    const LevelRange range = range_of(monitor);
-    const auto limit = [&](const wchar_t* key, const char* label, const char* setting, int current) {
-        Item item = row(Item::Kind::slider, key, label);
-        item.level = current;
-        item.changed = [this, section, setting = std::string(setting), with_monitor](int value) {
-            store(section, setting, std::to_string(value));
-            with_monitor([&](MonitorState& found) {
-                gate_.changed();
-                write(found);
-            });
-        };
-        items.push_back(item);
-    };
-    limit(L"min", "lowest", "min", range.low);
-    limit(L"max", "highest", "max", range.high);
-    items.push_back(row(Item::Kind::note, L"range.note", "range_detail"));
-
-    Item power = row(Item::Kind::toggle, L"power", "power_lock");
-    power.detail = tr("power_lock_detail");
-    power.on = settings_.get_int(section, "power", 0) != 0;
-    power.toggled = [this, section](bool on) { store(section, "power", on ? "1" : "0"); };
-    items.push_back(power);
 }
 
 void Controller::location_rows(std::vector<Item>& items) {
     const auto at = position();
     const std::string method = settings_.get("location", "method", "search");
 
-    items.push_back(make(Item::Kind::heading, L"h.location", tr("location")));
+    // Known: one line, opened to change it. Not known: asked for at once.
+    const bool folded = at.has_value();
+    if (folded) {
+        const std::wstring place = widen(settings_.get("sun", "place"));
+        const std::wstring where = degrees(settings_.get("sun", "latitude")) + L", " + degrees(settings_.get("sun", "longitude"));
+        if (!this->section(items, L"fold.location", tr("location"), place.empty() ? where : place + L"  \u00B7  " + where)) return;
+    } else {
+        items.push_back(make(Item::Kind::heading, L"h.location", tr("needs_location")));
+    }
+    const std::size_t from = items.size();
     Item selector = make(Item::Kind::segments, L"location.method");
     selector.options = {tr("method_windows"), tr("method_search"), tr("method_coordinates")};
     selector.selected = method == "windows" ? 0 : method == "coordinates" ? 2 : 1;
@@ -375,6 +417,7 @@ void Controller::location_rows(std::vector<Item>& items) {
         coordinate(L"location.longitude", "longitude", "longitude", 180);
     }
     if (!search_status_.empty()) items.push_back(make(Item::Kind::note, L"search.status", tr(search_status_.c_str())));
+    if (folded) join(items, from);
 }
 
 bool Controller::section(std::vector<Item>& items, const std::wstring& id, std::wstring label, std::wstring summary) {
@@ -389,51 +432,10 @@ bool Controller::section(std::vector<Item>& items, const std::wstring& id, std::
     return open;
 }
 
-void Controller::keys_page(std::vector<Item>& items) {
-    Item brightness = toggle(L"keys.brightness", "brightness_keys", "keys", "brightness", true, [this] { apply_key_settings(); });
-    brightness.detail = tr("brightness_keys_detail");
-    items.push_back(brightness);
-
-    const struct { const wchar_t* id; const char* label; const char* key; } actions[] = {
-        {L"keys.up", "key_up", "up"}, {L"keys.down", "key_down", "down"}, {L"keys.toggle", "key_power", "toggle"},
-        {L"keys.focus", "focus_mode", "focus"}};
-    for (const auto& action : actions) {
-        Item item = make(Item::Kind::key, action.id, tr(action.label));
-        const auto binding = parse_binding(settings_.get("keys", action.key));
-        item.value = binding ? binding_name(*binding) : tr("key_none");
-        item.button = tr("key_change");
-        item.captured = [this, key = std::string(action.key)](std::optional<KeyBinding> binding) {
-            const std::string text = binding ? to_string(*binding) : "";
-            release_key(settings_, text);
-            store("keys", key, text);
-        };
-        items.push_back(item);
-    }
-    Item off = make(Item::Kind::choice, L"keys.off", tr("off_action"));
-    off.joined = true;
-    off.options = {tr("off_monitors"), tr("off_windows")};
-    off.selected = settings_.get("keys", "off") == "windows" ? 1 : 0;
-    off.changed = [this](int index) { store("keys", "off", index ? "windows" : "monitors"); };
-    items.push_back(off);
-
-    Item step = make(Item::Kind::field, L"keys.step", tr("step"));
-    step.field_kind = FieldKind::number;
-    step.value = std::to_wstring(settings_.get_int("keys", "step", 5));
-    step.submitted = [this, shown = step.value](const std::wstring& text) {
-        if (text == shown) return;
-        store("keys", "step", std::to_string(std::clamp(std::wcstol(text.c_str(), nullptr, 10), 1L, 25L)));
-        settings_window_.refresh();
-    };
-    items.push_back(make(Item::Kind::heading, L"h.wheel", tr("wheel")));
-    Item wheel = toggle(L"wheel.enabled", "wheel_on", "wheel", "enabled", true);
-    items.push_back(wheel);
-    if (wheel.on) {
-        Item invert = toggle(L"wheel.invert", "wheel_invert", "wheel", "invert", false);
-        invert.joined = true;
-        items.push_back(invert);
-    }
-    items.push_back(step);
+void Controller::join(std::vector<Item>& items, std::size_t from) {
+    for (std::size_t i = from; i < items.size(); ++i) items[i].joined = true;
 }
+
 void Controller::choose_place(const Place& chosen) {
     const Place place = chosen;  // clearing the list below destroys the original
     settings_.set("sun", "latitude", std::to_string(place.latitude));

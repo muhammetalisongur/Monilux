@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <charconv>
 
+#include "core/shortcuts.h"
+
 namespace monilux {
 namespace {
 
@@ -155,13 +157,7 @@ bool passing_window(std::wstring_view window_class, std::wstring_view program) {
 }
 
 void release_key(Settings& settings, std::string_view binding) {
-    if (binding.empty()) return;
-    for (const char* key : {"up", "down", "toggle", "focus"}) {
-        if (settings.get("keys", key) == binding) settings.set("keys", key, "");
-    }
-    for (const int id : profile_ids(settings)) {
-        if (settings.get(profile_section(id), "key") == binding) settings.set(profile_section(id), "key", "");
-    }
+    for (KeyOwner owner; !(owner = key_owner(settings, binding)).section.empty();) settings.set(owner.section, owner.key, "");
 }
 
 std::vector<bool> keep_one_on(std::vector<bool> off) {

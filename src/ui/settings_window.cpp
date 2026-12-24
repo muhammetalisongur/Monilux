@@ -28,6 +28,7 @@ constexpr float kTitle = 72;  // height of the page title
 constexpr int kListRows = 9;  // more options scroll
 constexpr int kPickerRows = 5;
 constexpr float kColumn = 72, kColumnArrow = 26;
+constexpr float kRemove = 30;  // the cross in a key's chip
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
 constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE771', L'\uE734', L'\uE765', L'\uE946'};  // gear, monitor, sun, brush, star, keyboard, info
 
@@ -237,8 +238,13 @@ void SettingsWindow::layout() {
                 p.button = rect(right - 34, middle - 17, right, middle + 17);
                 break;
             }
-            const float w = std::max(90.0f, canvas_.text_width(item.button, Canvas::Font::text) + 28);
+            const std::wstring& words = capturing_ == item.id ? text_.cancel : item.button;
+            const float w = std::max(90.0f, canvas_.text_width(words, Canvas::Font::text) + 28);
             p.button = rect(right - w, middle - 17, right, middle + 17);
+            if (item.kind == Item::Kind::key && item.clicked) {
+                const float chip = canvas_.text_width(item.value, Canvas::Font::strong) + 14 + kRemove;
+                p.control = rect(std::max(left_ + 140, p.button.left - 10 - chip), middle - 17, p.button.left - 10, middle + 17);
+            }
             break;
         }
         case Item::Kind::field: {
@@ -301,7 +307,7 @@ void SettingsWindow::draw() {
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         const D2D1_RECT_F r = page_rect(i);
         if (hovered_page_ == i && i != page_) canvas_.fill(r, 8, colors.hover);
-        canvas_.text(std::wstring(1, kPageGlyphs[i % 6]), rect(r.left + 12, r.top, r.left + 36, r.bottom), Canvas::Font::icon,
+        canvas_.text(std::wstring(1, kPageGlyphs[i % std::size(kPageGlyphs)]), rect(r.left + 12, r.top, r.left + 36, r.bottom), Canvas::Font::icon,
                      i == page_ ? colors.high : colors.secondary, Canvas::Align::center);
         if (!compact()) {
             canvas_.text(pages_[i], rect(r.left + 46, r.top, r.right - 6, r.bottom),
@@ -670,6 +676,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     if (item.kind == Item::Kind::slider) label_right = control.left - 12;
     else if (item.kind == Item::Kind::toggle || item.kind == Item::Kind::choice || item.kind == Item::Kind::field ||
              item.kind == Item::Kind::time) label_right = control.left - 12;
+    else if (item.kind == Item::Kind::key && item.clicked) label_right = control.left - 12;
     else label_right = button.left - 12;
     const std::wstring& detail = hint_id_ == item.id ? hint_ : capturing_ == item.id ? text_.press_a_key : item.detail;
     const float first_line = card.top + (detail.empty() ? 0.0f : -9.0f);
@@ -746,9 +753,17 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         canvas_.glyph(L'\uE823', {control.right - 19, (control.top + control.bottom) / 2}, 14, colors.secondary);
         break;
     case Item::Kind::key:
-        canvas_.text(item.value, rect(card.left + 16, card.top, button.left - 14, card.top + kRow), Canvas::Font::strong,
-                     colors.secondary, Canvas::Align::trailing);
-        draw_button(button, item.button, capturing_ == item.id);
+        if (item.clicked) {
+            // The key as a chip; its cross takes it away.
+            canvas_.fill(control, 17, colors.hover);
+            canvas_.text(item.value, rect(control.left + 14, control.top, control.right - kRemove, control.bottom),
+                         Canvas::Font::strong, text_color);
+            const D2D1_POINT_2F cross{control.right - kRemove / 2 - 1, (control.top + control.bottom) / 2};
+            const D2D1_POINT_2F at{pointer_.x, pointer_.y};
+            if (inside(rect(control.right - kRemove, control.top, control.right, control.bottom), at)) canvas_.circle(cross, 12, colors.track);
+            canvas_.glyph(L'\uE711', cross, 10, colors.secondary);
+        }
+        draw_button(button, capturing_ == item.id ? text_.cancel : item.button, capturing_ == item.id);
         break;
     case Item::Kind::field: {
         const bool focused = focused_field_ == item.id;
@@ -877,7 +892,8 @@ void SettingsWindow::submit(const std::wstring& id) {
 void SettingsWindow::show_hint(const std::wstring& id, const std::wstring& text) {
     hint_id_ = id;
     hint_ = text;
-    SetTimer(window_, kHintTimer, 2500, nullptr);
+    if (!window_) return;
+    SetTimer(window_, kHintTimer, 4000, nullptr);
     InvalidateRect(window_, nullptr, FALSE);
 }
 
@@ -1042,7 +1058,14 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
             }
         }
     } else if (item.kind == Item::Kind::key) {
-        if (inside(p.button, content)) activate(*index, content);
+        if (item.clicked && inside(rect(p.control.right - kRemove, p.control.top, p.control.right, p.control.bottom), content)) {
+            stop_capture();
+            const auto remove = item.clicked;  // the callback rebuilds the rows
+            remove();
+            refresh();
+        } else if (inside(p.button, content)) {
+            activate(*index, content);
+        }
     } else if (item.kind == Item::Kind::action) {
         if (item.fold || inside(p.button, content)) activate(*index, content);  // a section opens anywhere
     } else if (item.kind == Item::Kind::segments) {
@@ -1149,6 +1172,8 @@ void SettingsWindow::key_down(int key) {
         } else if ((item.kind == Item::Kind::choice || item.kind == Item::Kind::segments) && (key == VK_LEFT || key == VK_RIGHT)) {
             const int count = static_cast<int>(item.options.size());
             if (count && item.changed) item.changed((item.selected + (key == VK_RIGHT ? 1 : count - 1)) % count), refresh();
+        } else if (item.kind == Item::Kind::key && key == VK_DELETE && item.clicked) {
+            item.clicked(), refresh();
         } else if (key == VK_RETURN || key == VK_SPACE) {
             activate(focus_, {0, 0});
         }
@@ -1205,6 +1230,8 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
     case WM_MOUSEMOVE: {
         const D2D1_POINT_2F at = point(lparam);
+        pointer_ = at;
+        if (const auto row = item_at(at); row && items_[*row].kind == Item::Kind::key) InvalidateRect(window_, nullptr, FALSE);
         if (!tracking_) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
             tracking_ = TrackMouseEvent(&track) != FALSE;

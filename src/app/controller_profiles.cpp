@@ -315,6 +315,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
         items.push_back(item);
     };
     if (ids.empty()) {
+        items.push_back(make(Item::Kind::note, L"profile.about", tr("profile_about")));
         add();
         return;
     }
@@ -331,7 +332,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
     selector.changed = [this, ids](int chosen) {
         if (chosen < static_cast<int>(ids.size())) selected_profile_ = ids[chosen];
     };
-    items.push_back(selector);
+    if (ids.size() > 1) items.push_back(selector);
 
     Item name = make(Item::Kind::field, L"profile.name" + suffix, tr("name"));
     name.value = widen(settings_.get(section_name, "name"));
@@ -373,16 +374,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
         items.push_back(apply);
     }
 
-    Item key = make(Item::Kind::key, L"profile.key" + suffix, tr("shortcut"));
-    const auto binding = parse_binding(settings_.get(section_name, "key"));
-    key.value = binding ? binding_name(*binding) : tr("key_none");
-    key.button = tr("key_change");
-    key.captured = [this, section_name](std::optional<KeyBinding> chosen) {
-        const std::string binding = chosen ? to_string(*chosen) : "";
-        release_key(settings_, binding);
-        store(section_name, "key", binding);
-    };
-    items.push_back(key);
+    items.push_back(key_row(L"profile.key" + suffix, tr("shortcut"), section_name, "key"));
 
     for (const MonitorState& monitor : state_.monitors) profile_monitor_rows(items, id, monitor);
     std::vector<bool> off;

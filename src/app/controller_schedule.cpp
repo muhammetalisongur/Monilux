@@ -56,7 +56,7 @@ std::int64_t Controller::apply_brightness() {
     std::int64_t wait = kLongest;
     // With the schedule off the timer still runs, for the day and night icon.
     if (const auto sun = current_sun(); sun && sun->next) wait = *sun->next - unix_now() + 2;
-    if (!schedule_on()) return wait;
+    if (!schedule_on() || paused_) return wait;
 
     SYSTEMTIME local;
     GetLocalTime(&local);
@@ -127,55 +127,84 @@ void Controller::reapply_schedule() {
     run_schedule();
 }
 
+void Controller::pause_schedule(bool paused) {
+    paused_ = paused;
+    if (paused) cancel_ramp();
+    run_schedule();  // resumed: what fell due meanwhile
+    settings_window_.refresh();
+}
+
 void Controller::sun_page(std::vector<Item>& items) {
     Item enabled = make(Item::Kind::toggle, L"schedule.enabled", tr("schedule_auto"));
     enabled.on = schedule_on();
+    if (!enabled.on) enabled.detail = tr("schedule_off");
     enabled.toggled = [this](bool on) {
         settings_.set("schedule", "enabled", on ? "1" : "0");
+        paused_ = false;
         cancel_ramp();
         reapply_schedule();
     };
     items.push_back(enabled);
-
-    if (enabled.on) entry_rows(items);
-    else items.push_back(make(Item::Kind::note, L"schedule.off", tr("schedule_off")));
-
-    location_rows(items);
-    bool sun = false;
-    for (const ScheduleEntry& entry : schedule_entries(settings_)) sun = sun || entry.event.has_value();
     if (!enabled.on) return idle_rows(items);
 
-    if (sun && position()) {
-        items.push_back(make(Item::Kind::heading, L"h.offsets", tr("offsets")));
-        const auto offset = [&](const wchar_t* id, const char* label, const char* key) {
-            Item field = make(Item::Kind::field, id, tr(label));
-            field.field_kind = FieldKind::number;
-            field.value = std::to_wstring(settings_.get_int("sun", key, 0));
-            field.submitted = [this, key = std::string(key), shown = field.value](const std::wstring& text) {
-                if (text == shown) return;
-                store("sun", key, std::to_string(std::clamp(static_cast<int>(std::wcstol(text.c_str(), nullptr, 10)), -180, 180)));
-                run_schedule();
-                settings_window_.refresh();
-            };
-            items.push_back(field);
-        };
-        offset(L"offset.sunrise", "sunrise", "offset_sunrise");
-        offset(L"offset.sunset", "sunset", "offset_sunset");
-        items.push_back(make(Item::Kind::note, L"offset.note", tr("offset_detail")));
-    }
-
-    items.push_back(make(Item::Kind::heading, L"h.options", tr("options")));
-    if (state_.monitors.size() > 1) {
-        items.push_back(toggle(L"schedule.per_monitor", "per_monitor", "schedule", "per_monitor", false,
-                               [this] { reapply_schedule(); }));
-    }
-    Item gradual = toggle(L"schedule.gradual", "gradual", "schedule", "gradual", false);
-    gradual.detail = tr("gradual_detail");
-    items.push_back(gradual);
-    Item pause = toggle(L"pause", "pause_fullscreen", "general", "pause_fullscreen", true, [this] { run_schedule(); });
-    pause.detail = tr("pause_fullscreen_detail");
+    Item pause = make(Item::Kind::toggle, L"schedule.pause", tr("pause_schedule"));
+    pause.detail = tr("pause_schedule_detail");
+    pause.joined = true;
+    pause.on = paused_;
+    pause.toggled = [this](bool on) { pause_schedule(on); };
     items.push_back(pause);
+
+    entry_rows(items);
+
+    bool sun = false;
+    for (const ScheduleEntry& entry : schedule_entries(settings_)) sun = sun || entry.event.has_value();
+    if (sun) location_rows(items);
+
+    // What few people change stays folded away.
+    if (section(items, L"schedule.more", tr("options"), schedule_summary())) {
+        const std::size_t from = items.size();
+        if (state_.monitors.size() > 1) {
+            items.push_back(toggle(L"schedule.per_monitor", "per_monitor", "schedule", "per_monitor", false,
+                                   [this] { reapply_schedule(); }));
+        }
+        Item gradual = toggle(L"schedule.gradual", "gradual", "schedule", "gradual", false);
+        gradual.detail = tr("gradual_detail");
+        items.push_back(gradual);
+        Item full = toggle(L"pause", "pause_fullscreen", "general", "pause_fullscreen", true, [this] { run_schedule(); });
+        full.detail = tr("pause_fullscreen_detail");
+        items.push_back(full);
+        if (sun && position()) {
+            const auto offset = [&](const wchar_t* id, const char* label, const char* key) {
+                Item field = make(Item::Kind::field, id, tr("offsets") + L": " + tr(label));
+                field.field_kind = FieldKind::number;
+                field.value = std::to_wstring(settings_.get_int("sun", key, 0));
+                field.submitted = [this, key = std::string(key), shown = field.value](const std::wstring& text) {
+                    if (text == shown) return;
+                    store("sun", key, std::to_string(std::clamp(static_cast<int>(std::wcstol(text.c_str(), nullptr, 10)), -180, 180)));
+                    run_schedule();
+                    settings_window_.refresh();
+                };
+                items.push_back(field);
+            };
+            offset(L"offset.sunrise", "sunrise", "offset_sunrise");
+            offset(L"offset.sunset", "sunset", "offset_sunset");
+            items.push_back(make(Item::Kind::note, L"offset.note", tr("offset_detail")));
+        }
+        join(items, from);
+    }
     idle_rows(items);
+}
+
+// The options that are on, in a line.
+std::wstring Controller::schedule_summary() const {
+    std::wstring summary;
+    const auto add = [&](bool on, const char* label) {
+        if (on) summary += (summary.empty() ? L"" : L"  \u00B7  ") + tr(label);
+    };
+    add(settings_.get_int("schedule", "per_monitor", 0) != 0 && state_.monitors.size() > 1, "per_monitor");
+    add(settings_.get_int("schedule", "gradual", 0) != 0, "gradual");
+    add(settings_.get_int("general", "pause_fullscreen", 1) != 0, "pause_fullscreen");
+    return summary;
 }
 
 // One card per entry, in the order they happen today.

@@ -9,7 +9,7 @@
 namespace monilux {
 namespace {
 
-constexpr wchar_t kPage[] = L"page:", kEntry[] = L"entry:", kOption[] = L"option:";
+constexpr wchar_t kPage[] = L"page:", kEntry[] = L"entry:", kOption[] = L"option:", kClear[] = L"clear:";
 
 // Row and option of "option:3:row-id" or "entry:3:row-id".
 std::pair<int, std::wstring> split(const std::wstring& id) {
@@ -97,6 +97,12 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             break;
         }
         }
+        if (item.kind == Item::Kind::key && item.clicked) {
+            AccessNode clear{kClear + item.id, item.label + L": " + text_.remove, UIA_ButtonControlTypeId,
+                             pixels(D2D1::RectF(placed.control.right - 30, placed.control.top, placed.control.right, placed.control.bottom), scroll)};
+            clear.invokable = true;
+            nodes.push_back(std::move(clear));
+        }
         nodes.push_back(std::move(node));
     }
     if (const auto index = find(expanded_)) {
@@ -125,6 +131,12 @@ void SettingsWindow::access_invoke(const std::wstring& id) {
         const auto changed = items_[*index].changed;  // the callback rebuilds the rows
         changed(option);
         refresh();
+    } else if (id.starts_with(kClear)) {
+        const auto index = find(id.substr(std::size(kClear) - 1));
+        if (!index || !items_[*index].clicked) return;
+        const auto remove = items_[*index].clicked;
+        remove();
+        refresh();
     } else if (id.starts_with(kEntry)) {
         const auto [option, row] = split(id);
         if (const auto index = find(row)) choose(*index, option);
@@ -143,6 +155,7 @@ void SettingsWindow::access_set(const std::wstring& id, int value) {
     if (!index || items_[*index].kind != Item::Kind::slider) return;
     const D2D1_RECT_F control = placed_[*index].control;
     set_slider(*index, control.left + value * (control.right - control.left) / 100);
+    refresh();  // a summary above may name the value
 }
 
 void SettingsWindow::access_text(const std::wstring& id, const std::wstring& value) {

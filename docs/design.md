@@ -179,6 +179,19 @@ Off by default. After the chosen minutes without input the screens go down to th
 level and come back on the first key or movement. Not while a full-screen application or
 something that keeps the display on (a video, a call) is running.
 
+### Assigning keys
+An assigned key is shown as a chip whose cross takes it away; Delete on the row does the same.
+A key has one job: given to another row it moves there, and the row says what it did before.
+Besides the fixed actions the user can add shortcuts: brighter, darker, a level, or off / on, for
+one monitor or all. The levels appear for 1.8 seconds after such a key, without taking the focus
+and never over a full-screen program; this can be turned off.
+
+### Settings pages
+What is used daily comes first and the rest sits in closed sections with a one-line summary. A
+question is asked only when its answer matters: the location when something follows the sun, the
+level of the other screens while focus mode is on. "Which one is it?" shows every monitor its name.
+The schedule can be paused, from its page or the tray menu, until resumed or the next start.
+
 ### Keys and wheel
 The step of the wheel and of assigned keys is 1 to 25 percent. The wheel over the tray icon
 can be turned off or reversed. The off key either switches the chosen monitors off over

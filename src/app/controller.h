@@ -15,6 +15,7 @@
 #include "core/refresh_gate.h"
 #include "core/schedule_list.h"
 #include "core/settings.h"
+#include "core/shortcuts.h"
 #include "core/sun.h"
 #include "platform/geocode.h"
 #include "platform/location.h"
@@ -79,8 +80,21 @@ private:
     std::vector<Item> page_items(int page);
     void general_page(std::vector<Item>& items);
     void monitors_page(std::vector<Item>& items);
+    void detail_rows(std::vector<Item>& items, const MonitorState& monitor);
     void sun_page(std::vector<Item>& items);
+    // controller_keys.cpp
     void keys_page(std::vector<Item>& items);
+    void shortcut_rows(std::vector<Item>& items);
+    Item key_row(const std::wstring& id, std::wstring label, const std::string& section, const std::string& key);
+    std::wstring shortcut_name(const Shortcut& shortcut) const;
+    std::wstring owner_name(const KeyOwner& owner) const;
+    void on_key(int job);
+    void run_shortcut(const Shortcut& shortcut);
+    void toggle_screens();
+    void toggle_power(const std::vector<std::wstring>& ids);
+    void screens_off();
+    void peek_flyout();
+    POINT flyout_anchor() const;
     // controller_about.cpp
     void about_page(std::vector<Item>& items);
     void check_updates();
@@ -98,6 +112,9 @@ private:
     void store(const std::string& section, const std::string& key, const std::string& value);
     void search(const std::wstring& query);
     void theme_page(std::vector<Item>& items);
+    void wallpaper_rows(std::vector<Item>& items);
+    void day_night_rows(std::vector<Item>& items);
+    void appearance_again();
     // controller_profiles.cpp
     std::wstring profile_name(int id) const;
     bool profile_saved(int id) const;
@@ -124,6 +141,8 @@ private:
     void comfort_rows(std::vector<Item>& items);
     // A section header: closed it shows summary, a click opens what belongs under it.
     bool section(std::vector<Item>& items, const std::wstring& id, std::wstring label, std::wstring summary);
+    // The rows from here on belong to the card above them.
+    static void join(std::vector<Item>& items, std::size_t from);
     void on_foreground(HWND window);
     ProfileMonitor current_values(const MonitorState& monitor) const;
     void set_values(MonitorState& monitor, const ProfileMonitor& values);
@@ -162,6 +181,8 @@ private:
     void step_ramp();
     void cancel_ramp();
     void reapply_schedule();  // the one in force, at once
+    void pause_schedule(bool paused);
+    std::wstring schedule_summary() const;
     void entry_rows(std::vector<Item>& items);
     void location_rows(std::vector<Item>& items);
     void on_panel_level(int percent);
@@ -188,7 +209,8 @@ private:
     std::wstring tip_;           // what its tooltip says
     bool locked_ = false;
     // A monitor that is off can drop out of the list: remember what was switched.
-    std::vector<std::wstring> switched_;
+    std::vector<std::wstring> switched_, all_switched_;
+    bool paused_ = false;  // the schedule, until resumed or Monilux starts again
     bool watching_panel_ = false;
     ULONGLONG panel_written_at_ = 0;  // our own panel writes come back as events
     int held_direction_ = 0;

@@ -17,6 +17,8 @@ namespace {
 constexpr wchar_t kClass[] = L"Monilux.Flyout";
 constexpr UINT_PTR kFrameTimer = 1;
 constexpr UINT_PTR kStatusTimer = 2;
+constexpr UINT_PTR kPeekTimer = 3;
+constexpr UINT kPeekMs = 1800;
 constexpr UINT kFrameMs = 10;
 constexpr std::uint32_t kValueMs = 260;
 constexpr std::uint32_t kHoverMs = 120;
@@ -60,7 +62,7 @@ bool Flyout::create() {
     return true;
 }
 
-void Flyout::show(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor) {
+void Flyout::appear(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor, bool activate) {
     if (closing_) destroy();
     anchor_ = anchor;
     const bool opening = !window_;
@@ -74,10 +76,24 @@ void Flyout::show(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor)
         slide_.set(animations_ ? 1.0f : 0.0f);
         slide_.aim(0, now, ms(kOpenMs));
         place();
-        ShowWindow(window_, SW_SHOW);
-        SetForegroundWindow(window_);
+        ShowWindow(window_, activate ? SW_SHOW : SW_SHOWNOACTIVATE);
         animate();
     }
+    if (activate) SetForegroundWindow(window_);
+}
+
+void Flyout::show(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor) {
+    peeking_ = false;
+    appear(rows, linked, anchor, true);
+    if (window_) KillTimer(window_, kPeekTimer);
+}
+
+void Flyout::peek(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor) {
+    if (is_open() && !peeking_) return update(rows, linked);  // opened by hand: it stays
+    appear(rows, linked, anchor, false);
+    if (!window_) return;
+    peeking_ = true;
+    SetTimer(window_, kPeekTimer, kPeekMs, nullptr);
 }
 
 void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
@@ -221,7 +237,7 @@ void Flyout::destroy() {
     canvas_.release();
     for (Tween& tween : button_hover_) tween.set(0);
     hovered_ = pressed_ = dragging_ = focus_ = -1;
-    busy_ = closing_ = tracking_ = false;
+    busy_ = closing_ = tracking_ = peeking_ = false;
     done_until_ = 0;
     wheel_rest_ = 0;
 }
@@ -314,9 +330,9 @@ void Flyout::draw_footer(std::uint64_t now) {
     // Saved profiles at the start of the footer: the one in use is filled.
     for (int i = 0; i < chips(); ++i) {
         const FlyoutChip& chip = strings_.profiles[i];
-        const Rect r = button_rect(4 + i);
-        const float hover = button_hover_[4 + i].at(now);
-        const float shrink = pressed_ == rows() + 4 + i ? 2.0f : 0.0f;
+        const Rect r = button_rect(kButtons + i);
+        const float hover = button_hover_[kButtons + i].at(now);
+        const float shrink = pressed_ == rows() + kButtons + i ? 2.0f : 0.0f;
         const auto shape = D2D1::RectF(r.left + shrink, r.top + shrink, r.right - shrink, r.bottom - shrink);
         const float round = (shape.bottom - shape.top) / 2;
         auto back = colors.hover;
@@ -324,12 +340,12 @@ void Flyout::draw_footer(std::uint64_t now) {
         canvas_.fill(shape, round, chip.active ? mix(colors.high, colors.sun, hover) : back);
         canvas_.glyph(chip.glyph, {(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f}, 15.0f + hover,
                       chip.active ? D2D1::ColorF(0x1B1B1F) : colors.text);
-        if (focus_ == rows() + 4 + i) canvas_.outline(shape, round, colors.text);
+        if (focus_ == rows() + kButtons + i) canvas_.outline(shape, round, colors.text);
     }
 
-    // Buttons from the end of the row: settings, link, refresh, theme.
+    // Buttons from the end of the row: settings, link, refresh, theme, screens off.
     const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < kButtons; ++i) {
         const Rect r = button_rect(i);
         const float hover = button_hover_[i].at(now);
         const bool active = i == 1 && linked_;
@@ -343,7 +359,7 @@ void Flyout::draw_footer(std::uint64_t now) {
         const float angle = turning ? static_cast<float>((now - busy_since_) % kTurnMs) * 360.0f / kTurnMs : 0.0f;
         const D2D1_POINT_2F centre{(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f};
         // The theme button shows what is on now: a sun in light mode, a moon in dark mode.
-        const wchar_t* const glyph = i < 3 ? glyphs[i] : light_ ? L"\uE706" : L"\uE708";
+        const wchar_t* const glyph = i < 3 ? glyphs[i] : i == 4 ? L"\uE7E8" : light_ ? L"\uE706" : L"\uE708";
         canvas_.turned_text(glyph, to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, centre, angle);
         if (focus_ == rows() + i) canvas_.outline(shape, 8, colors.text);
     }
@@ -375,7 +391,8 @@ std::wstring Flyout::button_name(int button) const {
     if (button == 1) return linked_ ? strings_.each_monitor : strings_.one_slider;
     if (button == 2) return strings_.read_again;
     if (button == 3) return strings_.theme;
-    return strings_.profiles[button - 4].name;
+    if (button == 4) return strings_.screens_off;
+    return strings_.profiles[button - kButtons].name;
 }
 
 std::vector<AccessNode> Flyout::access_nodes() const {
@@ -410,7 +427,7 @@ std::vector<AccessNode> Flyout::access_nodes() const {
         AccessNode button{L"button:" + std::to_wstring(i), button_name(i), UIA_ButtonControlTypeId, pixels(button_bounds(i))};
         button.invokable = true;
         button.focused = focus_ == rows() + i;
-        if (i >= 4) button.toggled = strings_.profiles[i - 4].active;
+        if (i >= kButtons) button.toggled = strings_.profiles[i - kButtons].active;
         nodes.push_back(std::move(button));
     }
     return nodes;
@@ -436,7 +453,7 @@ void Flyout::draw_hint(int button, const std::wstring& hint) {
 }
 
 Rect Flyout::button_bounds(int button) const {
-    return button < 4 ? footer_button_rect(shapes_, button) : profile_rect(shapes_, button - 4);
+    return button < kButtons ? footer_button_rect(shapes_, button) : profile_rect(shapes_, button - kButtons);
 }
 
 POINT Flyout::to_dips(LPARAM lparam) const {
@@ -481,7 +498,8 @@ void Flyout::press(int button) {
     if (button == 1 && callbacks_.link) callbacks_.link();
     if (button == 2 && callbacks_.refresh) callbacks_.refresh();
     if (button == 3 && callbacks_.theme) callbacks_.theme();
-    if (button >= 4 && button < buttons() && callbacks_.profile) callbacks_.profile(button - 4);
+    if (button == 4 && callbacks_.screens_off) callbacks_.screens_off();
+    if (button >= kButtons && button < buttons() && callbacks_.profile) callbacks_.profile(button - kButtons);
     // Past the buttons come the rows' expanders.
     if (button >= buttons() && button - buttons() < rows() && callbacks_.expand) {
         const std::wstring id = rows_[button - buttons()].data.id;  // the rows are replaced meanwhile
@@ -528,6 +546,11 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             InvalidateRect(window_, nullptr, FALSE);
             return 0;
         }
+        if (wparam == kPeekTimer) {
+            KillTimer(window_, kPeekTimer);
+            if (peeking_) close();
+            return 0;
+        }
         if (closing_ && slide_.done(now)) {
             destroy();
             return 0;
@@ -541,6 +564,7 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_ACTIVATE:
         // Destroying a window inside its own activation change is unsafe: close afterwards.
         if (LOWORD(wparam) == WA_INACTIVE) PostMessageW(window_, WM_CLOSE, 0, 0);
+        else peeking_ = false;  // used: from now on it stays like one opened by hand
         return 0;
     case WM_CLOSE:
         close();
@@ -560,6 +584,7 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_MOUSEMOVE: {
         if (closing_) return 0;
         const POINT p = to_dips(lparam);
+        if (peeking_) SetTimer(window_, kPeekTimer, kPeekMs, nullptr);  // not from under the pointer
         if (!tracking_) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
             tracking_ = TrackMouseEvent(&track) != FALSE;

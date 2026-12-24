@@ -95,14 +95,16 @@ void Controller::skip_tonight() {
     settings_window_.refresh();
 }
 
-void Controller::theme_page(std::vector<Item>& items) {
-    // Forget what was applied, so that a new choice takes effect at once.
-    const auto again = [this] {
-        settings_.set("night", "applied", "");
-        store("theme", "applied", "");
-        run_schedule();
-    };
+// Forgets what was applied, so that a new choice takes effect at once.
+void Controller::appearance_again() {
+    settings_.set("night", "applied", "");
+    store("theme", "applied", "");
+    run_schedule();
+}
 
+// When the night begins: asked only if the theme or night light follows it.
+void Controller::day_night_rows(std::vector<Item>& items) {
+    const auto again = [this] { appearance_again(); };
     items.push_back(make(Item::Kind::heading, L"h.daynight", tr("day_night")));
     const bool clock = settings_.get("daynight", "source", "sun") == "clock";
     Item source = make(Item::Kind::segments, L"daynight.source");
@@ -126,9 +128,28 @@ void Controller::theme_page(std::vector<Item>& items) {
         };
         time(L"daynight.day", "day_from", "day", "07:00");
         time(L"daynight.night", "night_from", "night", "19:00");
-    } else if (!position()) {
-        items.push_back(make(Item::Kind::note, L"daynight.location", tr("needs_location")));
+    } else {
+        location_rows(items);
     }
+}
+
+void Controller::theme_page(std::vector<Item>& items) {
+    const auto again = [this] { appearance_again(); };
+    items.push_back(make(Item::Kind::heading, L"h.theme", tr("theme")));
+    constexpr const char* themes[] = {"leave", "auto", "light", "dark"};
+    Item theme = make(Item::Kind::segments, L"theme.mode");
+    theme.options = {tr("leave"), tr("theme_auto"), tr("theme_light"), tr("theme_dark")};
+    const std::string mode = settings_.get("theme", "mode", "leave");
+    for (int i = 0; i < 4; ++i) {
+        if (mode == themes[i]) theme.selected = i;
+    }
+    theme.changed = [this, again](int index) {
+        constexpr const char* names[] = {"leave", "auto", "light", "dark"};
+        store("theme", "mode", names[index]);
+        again();
+    };
+    items.push_back(theme);
+    if (mode != "leave") wallpaper_rows(items);
 
     items.push_back(make(Item::Kind::heading, L"h.night", tr("night_light")));
     if (!night_light()) {
@@ -151,22 +172,11 @@ void Controller::theme_page(std::vector<Item>& items) {
         }
     }
 
-    items.push_back(make(Item::Kind::heading, L"h.theme", tr("theme")));
-    constexpr const char* themes[] = {"leave", "auto", "light", "dark"};
-    Item theme = make(Item::Kind::segments, L"theme.mode");
-    theme.options = {tr("leave"), tr("theme_auto"), tr("theme_light"), tr("theme_dark")};
-    const std::string mode = settings_.get("theme", "mode", "leave");
-    for (int i = 0; i < 4; ++i) {
-        if (mode == themes[i]) theme.selected = i;
-    }
-    theme.changed = [this, again](int index) {
-        constexpr const char* names[] = {"leave", "auto", "light", "dark"};
-        store("theme", "mode", names[index]);
-        again();
-    };
-    items.push_back(theme);
-    if (mode == "leave") return;
+    if (mode == "auto" || night_follows()) day_night_rows(items);
+}
 
+void Controller::wallpaper_rows(std::vector<Item>& items) {
+    const auto again = [this] { appearance_again(); };
     items.push_back(make(Item::Kind::heading, L"h.wallpaper", tr("wallpaper")));
     const std::string wallpaper = settings_.get("wallpaper", "mode", "leave");
     Item choice = make(Item::Kind::segments, L"wallpaper.mode");

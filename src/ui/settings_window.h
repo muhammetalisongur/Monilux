@@ -40,13 +40,13 @@ struct Item {
 
     std::function<void(bool)> toggled;
     std::function<void(int)> changed;                   // chosen option, suggestion or slider value
-    std::function<void()> clicked;                      // action rows
+    std::function<void()> clicked;                      // action rows; key: remove it
     std::function<void(const std::wstring&)> submitted;  // field: Enter, its button or leaving it
     std::function<void(std::optional<KeyBinding>)> captured;
 };
 
 struct SettingsText {
-    std::wstring title, press_a_key, numbers_only, reserved, needs_modifier;
+    std::wstring title, press_a_key, numbers_only, reserved, needs_modifier, cancel, remove;
 };
 
 struct SettingsModel {
@@ -67,6 +67,7 @@ public:
 
     void open();  // or bring to the front
     void refresh();  // the model changed
+    void hint(const std::wstring& id, const std::wstring& text) { show_hint(id, text); }  // beside a row, for a moment
     void captured_key(unsigned key, unsigned modifiers);  // ignored unless a key is being chosen
     void close();
 

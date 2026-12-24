@@ -42,7 +42,7 @@ TEST_CASE("profile chips share the footer with the buttons") {
         CHECK(r.top >= row_rect(rows, 1).bottom);
         CHECK(r.bottom <= flyout_height(rows));
         CHECK(r.left >= 0);
-        CHECK(r.right < footer_button_rect(rows, 3).left);
+        CHECK(r.right < footer_button_rect(rows, 4).left);
         if (i) CHECK(r.left > profile_rect(rows, i - 1).right);
     }
 }
