@@ -9,6 +9,10 @@ namespace monilux {
 enum class Period { sunrise, solar_noon, sunset_start, dusk, night };
 inline constexpr int kPeriods = 5;
 
+// Moments of the sun a change can be tied to, in the order they happen.
+enum class SunEvent { dawn, sunrise, solar_noon, golden_hour, sunset_start, sunset, dusk, night };
+inline constexpr int kSunEvents = 8;
+
 struct SunState {
     Period period = Period::night;
     std::int64_t since = 0;               // start of the period, Unix seconds (UTC); 0 if unknown
@@ -28,6 +32,9 @@ SunState sun_state(std::int64_t now, double latitude, double longitude, SunOffse
 // Unix time of the start of a period on the solar day around `now`; none if the sun
 // does not reach that height there.
 std::optional<std::int64_t> period_start(Period period, std::int64_t now, double latitude, double longitude);
+
+// Unix time of an event on the solar day around `now`; none if the sun does not get there.
+std::optional<std::int64_t> sun_event(SunEvent event, std::int64_t now, double latitude, double longitude);
 
 bool valid_position(double latitude, double longitude);
 

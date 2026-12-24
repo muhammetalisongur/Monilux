@@ -53,6 +53,7 @@ void Controller::capture_profile(int id) {
 void Controller::apply_profile(int id) {
     if (locked_ || !profile_saved(id)) return;
     const std::string section = profile_section(id);
+    cancel_ramp();
     gate_.changed();
     for (MonitorState& monitor : state_.monitors) {
         const int level = settings_.get_int(section, "level:" + narrow(monitor.id), -1);

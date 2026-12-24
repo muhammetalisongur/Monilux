@@ -9,8 +9,6 @@
 #include <cstdlib>
 
 #include "app/language.h"
-#include "core/clock_schedule.h"
-#include "core/schedule.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -90,6 +88,7 @@ void Controller::on_brightness_key(int direction) {
 
 void Controller::step_levels(int notches) {
     if (locked_) return;
+    cancel_ramp();
     gate_.changed();
     for (auto& monitor : state_.monitors) {
         monitor.percent = std::clamp(monitor.percent + notches * 5, 0, 100);
@@ -112,6 +111,7 @@ std::vector<std::wstring> Controller::power_targets() const {
 // Win+L cannot be changed; the lock is only noticed.
 void Controller::on_lock(bool locked) {
     locked_ = locked;
+    cancel_ramp();
     on_brightness_key(0);
     if (locked) {
         if (const auto targets = power_targets(); !targets.empty()) switched_ = targets;
@@ -134,12 +134,6 @@ std::optional<SunState> Controller::current_sun() const {
                      {settings_.get_int("sun", "offset_sunrise", 0), settings_.get_int("sun", "offset_sunset", 0)});
 }
 
-std::string Controller::schedule_mode() const {
-    const std::string mode = settings_.get("schedule", "mode");
-    if (!mode.empty()) return mode;
-    return settings_.get_int("sun", "enabled", 0) ? "sun" : "off";  // written by earlier versions
-}
-
 // Applies what is due and arms one timer for the next change.
 void Controller::run_schedule() {
     KillTimer(window_, kSunTimer);
@@ -149,57 +143,6 @@ void Controller::run_schedule() {
     const std::int64_t wait = paused ? 60 : std::min(apply_brightness(), apply_appearance());
     SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
                         nullptr, 1000);
-}
-
-// Returns the seconds until the next level change.
-std::int64_t Controller::apply_brightness() {
-    const std::string mode = schedule_mode();
-    std::int64_t since = 0, wait = kMaxWaitSeconds;
-    std::string section, key, monitor_key;
-    int fallback = 50;
-    if (mode == "clock") {
-        SYSTEMTIME local;
-        GetLocalTime(&local);
-        const auto state = clock_state(parse_times(settings_.get("clock", "times")),
-                                       local.wHour * 3600 + local.wMinute * 60 + local.wSecond);
-        if (!state) return kMaxWaitSeconds;
-        since = unix_now() - state->since_seconds;
-        wait = state->wait_seconds;
-        section = "clock";
-        monitor_key = "clock." + format_time(state->minute);
-        key = "level." + format_time(state->minute);
-    } else {
-        const auto sun = current_sun();
-        if (!sun) return kMaxWaitSeconds;
-        // With the schedule off the timer still runs, for the day and night icon.
-        if (sun->next) wait = *sun->next - unix_now() + 2;
-        if (mode == "sun") {
-            since = sun->since;
-            section = "sun";
-            key = monitor_key = period_key(sun->period);
-            fallback = default_level(sun->period);
-        }
-    }
-    const std::int64_t applied = std::strtoll(settings_.get("schedule", "applied", "0").c_str(), nullptr, 10);
-    if (mode != "off" && !state_.monitors.empty() && preset_due(since, applied, locked_)) {
-        apply_levels(section, key, monitor_key, fallback);
-        settings_.set("schedule", "applied", std::to_string(since));
-        save_settings(settings_);
-    }
-    return wait;
-}
-
-void Controller::apply_levels(const std::string& section, const std::string& key, const std::string& monitor_key, int fallback) {
-    const int common = settings_.get_int(section, key, fallback);
-    gate_.changed();
-    for (auto& monitor : state_.monitors) {
-        monitor.percent = std::clamp(settings_.get_int(monitor_section(monitor.id), monitor_key, common), 0, 100);
-        write(monitor);
-    }
-    move_panel(std::clamp(common, 0, 100));
-    update_icon();
-    flyout_.update(rows(), linked_);
-    settings_window_.refresh();
 }
 
 // The WMI event is watched only while there is a panel to watch.
@@ -212,6 +155,7 @@ void Controller::watch_panel() {
 
 void Controller::on_panel_level(int percent) {
     if (locked_ || GetTickCount64() - panel_written_at_ < kEchoMs) return;
+    cancel_ramp();
     gate_.changed();
     state_.panel = percent;
     for (auto& monitor : state_.monitors) {
@@ -265,7 +209,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         if (wparam == PBT_APMRESUMEAUTOMATIC) run_schedule();
         return false;
     case WM_TIMER:
-        if (wparam == kSunTimer) {
+        if (wparam == kRampTimer) {
+            step_ramp();
+        } else if (wparam == kSunTimer) {
             run_schedule();
         } else if (wparam == kRepeatTimer) {
             on_wheel(held_direction_ * kKeyNotches * WHEEL_DELTA);

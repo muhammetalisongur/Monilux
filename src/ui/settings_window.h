@@ -22,7 +22,7 @@ struct Item {
     std::wstring id;       // stable across rebuilds: animation and editing state hang on it
     std::wstring label;
     std::wstring detail;
-    std::wstring button;   // action and field rows
+    std::wstring button;   // action, field, choice and slider rows
     std::wstring value;    // field content, key name
     std::wstring placeholder;           // field: shown while empty
     std::vector<std::wstring> options;  // choice and segments; field: results, offered in a list
@@ -31,7 +31,7 @@ struct Item {
     bool on = false;
     bool enabled = true;
     bool quiet = false;    // action: a secondary button
-    bool clears = false;   // field: empties once its button or Enter has used it
+    bool joined = false;   // part of the card above
     FieldKind field_kind = FieldKind::text;
 
     std::function<void(bool)> toggled;
@@ -68,6 +68,7 @@ public:
 private:
     struct Placed {
         D2D1_RECT_F card{}, control{}, button{};
+        float below = 0;  // height the card background reaches further, over joined rows
     };
 
     static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);

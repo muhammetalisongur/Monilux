@@ -1,0 +1,158 @@
+#include "core/schedule_list.h"
+
+#include <algorithm>
+#include <charconv>
+
+#include "core/clock_schedule.h"
+#include "core/schedule.h"
+
+namespace monilux {
+namespace {
+
+constexpr std::int64_t kDay = 24 * 60 * 60;
+constexpr const char* kEventNames[kSunEvents] = {"dawn", "sunrise", "solar_noon", "golden_hour", "sunset_start",
+                                                 "sunset", "dusk", "night"};
+
+std::vector<int> numbers(const std::string& text) {
+    std::vector<int> ids;
+    for (std::size_t start = 0; start < text.size();) {
+        const std::size_t end = std::min(text.find(',', start), text.size());
+        int id = 0;
+        const auto parsed = std::from_chars(text.data() + start, text.data() + end, id);
+        if (parsed.ec == std::errc() && id > 0 && std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+        start = end + 1;
+    }
+    return ids;
+}
+
+void store_ids(Settings& settings, const std::vector<int>& ids) {
+    std::string text;
+    for (const int id : ids) text += (text.empty() ? "" : ",") + std::to_string(id);
+    settings.set("schedule", "entries", text.empty() ? "none" : text);
+}
+
+std::vector<int> entry_ids(const Settings& settings) { return numbers(settings.get("schedule", "entries")); }
+
+}  // namespace
+
+std::string entry_section(int id) { return "entry:" + std::to_string(id); }
+
+std::vector<ScheduleEntry> schedule_entries(const Settings& settings) {
+    std::vector<ScheduleEntry> entries;
+    for (const int id : entry_ids(settings)) {
+        const std::string section = entry_section(id);
+        ScheduleEntry entry;
+        entry.id = id;
+        const std::string when = settings.get(section, "when");
+        for (int i = 0; i < kSunEvents; ++i) {
+            if (when == kEventNames[i]) entry.event = static_cast<SunEvent>(i);
+        }
+        entry.minute = parse_time(settings.get(section, "time")).value_or(12 * 60);
+        entry.level = std::clamp(settings.get_int(section, "level", 50), 0, 100);
+        entries.push_back(entry);
+    }
+    return entries;
+}
+
+void save_entry(Settings& settings, const ScheduleEntry& entry) {
+    const std::string section = entry_section(entry.id);
+    settings.set(section, "when", entry.event ? kEventNames[static_cast<int>(*entry.event)] : "clock");
+    settings.set(section, "time", format_time(entry.minute));
+    settings.set(section, "level", std::to_string(entry.level));
+}
+
+int add_entry(Settings& settings, int minute, int level) {
+    auto ids = entry_ids(settings);
+    int id = settings.get_int("schedule", "next", 1);
+    for (const int used : ids) id = std::max(id, used + 1);
+    ids.push_back(id);
+    store_ids(settings, ids);
+    settings.set("schedule", "next", std::to_string(id + 1));
+    save_entry(settings, {id, std::nullopt, minute, level});
+    return id;
+}
+
+void remove_entry(Settings& settings, int id) {
+    auto ids = entry_ids(settings);
+    std::erase(ids, id);
+    store_ids(settings, ids);
+    // Its section is left empty; ids are never used again.
+    for (const char* key : {"when", "time", "level"}) settings.set(entry_section(id), key, "");
+}
+
+int entry_level(const Settings& settings, const ScheduleEntry& entry, const std::string& monitor) {
+    return std::clamp(settings.get_int(entry_section(entry.id), "level:" + monitor, entry.level), 0, 100);
+}
+
+void set_entry_level(Settings& settings, int id, const std::string& monitor, int level) {
+    settings.set(entry_section(id), "level:" + monitor, std::to_string(level));
+}
+
+void migrate_schedule(Settings& settings, const std::vector<std::string>& monitors) {
+    if (!settings.get("schedule", "entries").empty()) return;
+    std::string mode = settings.get("schedule", "mode");
+    if (mode.empty()) mode = settings.get_int("sun", "enabled", 0) ? "sun" : "off";
+
+    bool per_monitor = false;
+    const auto own_levels = [&](int id, const std::string& key) {
+        for (const std::string& monitor : monitors) {
+            const int level = settings.get_int("monitor:" + monitor, key, -1);
+            if (level < 0) continue;
+            set_entry_level(settings, id, monitor, level);
+            per_monitor = true;
+        }
+    };
+    const bool clock = mode == "clock" || (mode == "off" && !settings.get("clock", "times").empty());
+    if (clock) {
+        for (const int minute : parse_times(settings.get("clock", "times"))) {
+            const std::string time = format_time(minute);
+            own_levels(add_entry(settings, minute, settings.get_int("clock", "level." + time, 50)), "clock." + time);
+        }
+    } else if (mode == "sun" || !settings.get("sun", "latitude").empty()) {
+        constexpr SunEvent events[kPeriods] = {SunEvent::sunrise, SunEvent::solar_noon, SunEvent::sunset_start,
+                                               SunEvent::dusk, SunEvent::night};
+        for (int p = 0; p < kPeriods; ++p) {
+            const auto period = static_cast<Period>(p);
+            const int id = add_entry(settings, 12 * 60, settings.get_int("sun", period_key(period), default_level(period)));
+            auto entry = schedule_entries(settings).back();
+            entry.event = events[p];
+            save_entry(settings, entry);
+            own_levels(id, period_key(period));
+        }
+    }
+    if (settings.get("schedule", "entries").empty()) settings.set("schedule", "entries", "none");
+    settings.set("schedule", "per_monitor", per_monitor ? "1" : "0");
+    settings.set("schedule", "enabled", mode == "off" ? "0" : "1");
+}
+
+std::optional<ScheduleNow> schedule_now(const std::vector<ScheduleEntry>& entries, std::int64_t now, int second_of_day,
+                                        std::optional<SchedulePlace> place) {
+    std::optional<ScheduleNow> result;
+    std::optional<std::int64_t> next;
+    const auto consider = [&](int id, std::int64_t start) {
+        if (start <= now) {
+            if (!result || start >= result->since) result = ScheduleNow{id, start, 0};
+        } else if (!next || start < *next) {
+            next = start;
+        }
+    };
+    for (const ScheduleEntry& entry : entries) {
+        if (!entry.event) {
+            const std::int64_t today = now - second_of_day + entry.minute * 60;
+            for (int day = -1; day <= 1; ++day) consider(entry.id, today + day * kDay);
+            continue;
+        }
+        if (!place) continue;
+        for (int day = -2; day <= 2; ++day) {
+            if (auto start = sun_event(*entry.event, now + day * kDay, place->latitude, place->longitude)) {
+                if (*entry.event <= SunEvent::sunrise) *start += place->offsets.sunrise * 60;
+                else if (*entry.event >= SunEvent::golden_hour) *start += place->offsets.sunset * 60;
+                consider(entry.id, *start);
+            }
+        }
+    }
+    if (result) result->wait_seconds = next ? std::max<std::int64_t>(*next - now, 1) : kDay;
+    return result;
+}
+
+}  // namespace monilux

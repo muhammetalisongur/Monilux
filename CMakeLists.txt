@@ -13,6 +13,7 @@ add_library(monilux_core STATIC
     src/core/i18n.cpp
     src/core/key_binding.cpp
     src/core/schedule.cpp
+    src/core/schedule_list.cpp
     src/core/sun.cpp
     src/core/text_edit.cpp
     src/core/monitor_prefs.cpp
@@ -56,6 +57,7 @@ add_executable(Monilux WIN32
     src/app/controller_events.cpp
     src/app/controller_theme.cpp
     src/app/controller_profiles.cpp
+    src/app/controller_schedule.cpp
     src/platform/appearance.cpp
     src/app/key_names.cpp
     src/app/language.cpp
@@ -93,6 +95,7 @@ add_executable(monilux_tests
     tests/test_text_edit.cpp
     tests/test_key_binding.cpp
     tests/test_schedule.cpp
+    tests/test_schedule_list.cpp
     tests/test_scrollbar.cpp
     tests/test_motion.cpp
     tests/test_clock_schedule.cpp

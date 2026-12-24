@@ -10,7 +10,6 @@
 #include "app/key_names.h"
 #include "app/language.h"
 #include "core/clock_schedule.h"
-#include "core/schedule.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -18,7 +17,6 @@ namespace {
 
 constexpr wchar_t kDefaultServer[] = L"photon.komoot.io";
 constexpr std::size_t kShortestQuery = 2;
-constexpr const char* kPeriodLabels[kPeriods] = {"sunrise", "solar_noon", "sunset_start", "dusk", "night"};
 
 Item make(Item::Kind kind, const wchar_t* id, std::wstring label = {}) {
     Item item;
@@ -108,10 +106,6 @@ void Controller::general_page(std::vector<Item>& items) {
         linked_ = settings_.get_int("flyout", "linked", 0) != 0;
         flyout_.update(rows(), linked_);
     }));
-
-    Item pause = toggle(L"pause", "pause_fullscreen", "general", "pause_fullscreen", true, [this] { run_schedule(); });
-    pause.detail = tr("pause_fullscreen_detail");
-    items.push_back(pause);
 
     items.push_back(make(Item::Kind::heading, L"h.tray", tr("tray_icon")));
     const auto style = parse_tray_style(settings_.get("tray", "style"));
@@ -289,24 +283,6 @@ void Controller::monitors_page(std::vector<Item>& items) {
     items.push_back(power);
 }
 
-void Controller::sun_page(std::vector<Item>& items) {
-    Item mode = make(Item::Kind::segments, L"schedule.mode");
-    mode.options = {tr("mode_off"), tr("mode_sun"), tr("mode_clock")};
-    const std::string current = schedule_mode();
-    mode.selected = current == "sun" ? 1 : current == "clock" ? 2 : 0;
-    mode.changed = [this](int index) {
-        constexpr const char* names[] = {"off", "sun", "clock"};
-        settings_.set("schedule", "mode", names[index]);
-        store("schedule", "applied", "0");  // apply the level in force at once
-        bad_time_ = false;
-        run_schedule();
-    };
-    items.push_back(mode);
-    if (mode.selected == 1) sun_rows(items);
-    else if (mode.selected == 2) clock_rows(items);
-    else items.push_back(make(Item::Kind::note, L"schedule.off", tr("schedule_off")));
-}
-
 void Controller::location_rows(std::vector<Item>& items) {
     const auto at = position();
     const std::string method = settings_.get("location", "method", "search");
@@ -378,110 +354,6 @@ void Controller::location_rows(std::vector<Item>& items) {
     if (!search_status_.empty()) items.push_back(make(Item::Kind::note, L"search.status", tr(search_status_.c_str())));
 }
 
-void Controller::levels_target_row(std::vector<Item>& items) {
-    Item target = make(Item::Kind::choice, L"levels.target", tr("levels_for"));
-    target.options.push_back(tr("all_monitors"));
-    for (const auto& monitor : state_.monitors) target.options.push_back(monitor.label);
-    if (levels_target_ > static_cast<int>(state_.monitors.size())) levels_target_ = 0;
-    target.selected = levels_target_;
-    target.changed = [this](int index) { levels_target_ = index; };
-    items.push_back(target);
-}
-
-void Controller::sun_rows(std::vector<Item>& items) {
-    location_rows(items);
-    // Nothing below makes sense before there is a location.
-    const auto at = position();
-    if (!at) {
-        items.push_back(make(Item::Kind::note, L"sun.first", tr("needs_location")));
-        return;
-    }
-    items.push_back(make(Item::Kind::heading, L"h.levels", tr("levels")));
-    levels_target_row(items);
-
-    const std::string section = levels_target_ ? monitor_section(state_.monitors[levels_target_ - 1].id) : "sun";
-    const auto now = static_cast<std::int64_t>(std::time(nullptr));
-    for (int p = 0; p < kPeriods; ++p) {
-        const auto period = static_cast<Period>(p);
-        Item level = make(Item::Kind::slider, (L"period." + std::to_wstring(levels_target_) + L"." + std::to_wstring(p)).c_str(),
-                          tr(kPeriodLabels[p]));
-        // Today's time of this period, offset included.
-        if (auto start = period_start(period, now, at->latitude, at->longitude)) {
-            const char* offset = period == Period::sunrise ? "offset_sunrise" : period == Period::solar_noon ? "" : "offset_sunset";
-            const std::time_t when = *start + settings_.get_int("sun", offset, 0) * 60;
-            std::tm local{};
-            if (localtime_s(&local, &when) == 0) level.detail = widen(format_time(local.tm_hour * 60 + local.tm_min));
-        }
-        const int common = settings_.get_int("sun", period_key(period), default_level(period));
-        level.level = settings_.get_int(section, period_key(period), common);
-        level.changed = [this, section, period](int value) { store(section, period_key(period), std::to_string(value)); };
-        items.push_back(level);
-    }
-
-    items.push_back(make(Item::Kind::heading, L"h.offsets", tr("offsets")));
-    const auto offset = [&](const wchar_t* id, const char* label, const char* key) {
-        Item field = make(Item::Kind::field, id, tr(label));
-        field.field_kind = FieldKind::number;
-        field.value = std::to_wstring(settings_.get_int("sun", key, 0));
-        field.submitted = [this, key = std::string(key), shown = field.value](const std::wstring& text) {
-            if (text == shown) return;
-            store("sun", key, std::to_string(std::clamp(static_cast<int>(std::wcstol(text.c_str(), nullptr, 10)), -180, 180)));
-            run_schedule();
-            settings_window_.refresh();
-        };
-        items.push_back(field);
-    };
-    offset(L"offset.sunrise", "sunrise", "offset_sunrise");
-    offset(L"offset.sunset", "sunset_start", "offset_sunset");
-    items.push_back(make(Item::Kind::note, L"offset.note", tr("offset_detail")));
-}
-
-void Controller::clock_rows(std::vector<Item>& items) {
-    items.push_back(make(Item::Kind::heading, L"h.times", tr("levels")));
-    const auto times = parse_times(settings_.get("clock", "times"));
-    if (!times.empty()) levels_target_row(items);
-    else items.push_back(make(Item::Kind::note, L"times.none", tr("no_times")));
-
-    const std::string section = levels_target_ && !times.empty() ? monitor_section(state_.monitors[levels_target_ - 1].id) : "clock";
-    for (const int minute : times) {
-        const std::string time = format_time(minute);
-        const std::string key = (section == "clock" ? "level." : "clock.") + time;
-        Item level = make(Item::Kind::slider, (L"time." + std::to_wstring(levels_target_) + L"." + widen(time)).c_str(), widen(time));
-        level.level = settings_.get_int(section, key, settings_.get_int("clock", "level." + time, 50));
-        level.changed = [this, section, key](int value) { store(section, key, std::to_string(value)); };
-        level.button = L"\u2715";
-        level.clicked = [this, minute] {
-            auto left = parse_times(settings_.get("clock", "times"));
-            std::erase(left, minute);
-            settings_.set("clock", "times", format_times(left));
-            store("schedule", "applied", "0");
-            run_schedule();
-        };
-        items.push_back(level);
-    }
-
-    Item add = make(Item::Kind::field, L"time.add", tr("add_time"));
-    add.field_kind = FieldKind::time;
-    add.placeholder = L"07:30";
-    add.button = tr("add");
-    add.clears = true;
-    add.submitted = [this](const std::wstring& text) {
-        if (text.empty()) return;
-        const auto minute = parse_time(narrow(text));
-        bad_time_ = !minute;
-        if (minute) {
-            auto all = parse_times(settings_.get("clock", "times"));
-            add_time(all, *minute);
-            settings_.set("clock", "times", format_times(all));
-            store("schedule", "applied", "0");
-            run_schedule();
-        }
-        settings_window_.refresh();
-    };
-    items.push_back(add);
-    if (bad_time_) items.push_back(make(Item::Kind::note, L"time.bad", tr("bad_time")));
-}
-
 void Controller::keys_page(std::vector<Item>& items) {
     Item brightness = toggle(L"keys.brightness", "brightness_keys", "keys", "brightness", true, [this] { apply_key_settings(); });
     brightness.detail = tr("brightness_keys_detail");
@@ -528,7 +400,6 @@ void Controller::choose_place(const Place& chosen) {
 // Without a location there is no sun: the automation goes off with it.
 void Controller::remove_location() {
     for (const char* key : {"latitude", "longitude", "place"}) settings_.set("sun", key, "");
-    if (schedule_mode() == "sun") settings_.set("schedule", "mode", "off");
     settings_.set("sun", "enabled", "0");
     save_settings(settings_);
     search_status_.clear();

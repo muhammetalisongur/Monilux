@@ -1,0 +1,49 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/settings.h"
+#include "core/sun.h"
+
+namespace monilux {
+
+// The user's list of brightness changes: each at a clock time or at a moment of the sun.
+struct ScheduleEntry {
+    int id = 0;
+    std::optional<SunEvent> event;  // empty: the clock time below
+    int minute = 12 * 60;           // local time, minutes after midnight
+    int level = 50;                 // percent, for monitors without their own
+};
+
+std::string entry_section(int id);  // its section in the settings file
+std::vector<ScheduleEntry> schedule_entries(const Settings& settings);
+void save_entry(Settings& settings, const ScheduleEntry& entry);
+int add_entry(Settings& settings, int minute, int level);
+void remove_entry(Settings& settings, int id);
+// Own level of one monitor in an entry, else the entry's.
+int entry_level(const Settings& settings, const ScheduleEntry& entry, const std::string& monitor);
+void set_entry_level(Settings& settings, int id, const std::string& monitor, int level);
+
+// Builds the list from the settings of earlier versions, once. `monitors` are the sections
+// that may hold their own levels, without the "monitor:" prefix.
+void migrate_schedule(Settings& settings, const std::vector<std::string>& monitors);
+
+struct ScheduleNow {
+    int id = 0;                      // the entry in force
+    std::int64_t since = 0;          // when it started, Unix seconds
+    std::int64_t wait_seconds = 0;   // until the next one starts
+};
+
+struct SchedulePlace {
+    double latitude = 0, longitude = 0;
+    SunOffsets offsets;
+};
+
+// `second_of_day` is local time. Sun entries are left out without a place.
+std::optional<ScheduleNow> schedule_now(const std::vector<ScheduleEntry>& entries, std::int64_t now, int second_of_day,
+                                        std::optional<SchedulePlace> place);
+
+}  // namespace monilux

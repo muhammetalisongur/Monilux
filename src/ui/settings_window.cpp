@@ -25,7 +25,7 @@ constexpr float kMinWidth = 560, kMinHeight = 440;
 constexpr float kSideFull = 230, kSideIcons = 64, kCompactBelow = 700, kWidestContent = 760;
 constexpr float kPad = 24, kGap = 6, kRow = 60, kOption = 36;
 constexpr float kTitle = 72;  // height of the page title
-constexpr int kListRows = 7;  // more options scroll
+constexpr int kListRows = 9;  // more options scroll
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
 constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE771', L'\uE734', L'\uE765', L'\uE946'};  // gear, monitor, sun, brush, star, keyboard, info
 
@@ -197,12 +197,23 @@ void SettingsWindow::layout() {
         default:
             break;
         }
+        std::size_t head = i;
+        if (item.joined) {
+            y -= kGap;
+            while (head > 0 && items_[head].joined) --head;
+        }
         p.card = rect(left_, y, right_, y + height);
+        if (head != i) placed_[head].below = y + height - placed_[head].card.bottom;
         const float middle = y + kRow / 2;
         const float right = right_ - 16;
         switch (item.kind) {
         case Item::Kind::toggle: p.control = rect(right - 44, middle - 11, right, middle + 11); break;
-        case Item::Kind::choice: p.control = rect(right - choice_width, middle - 17, right, middle + 17); break;
+        case Item::Kind::choice: {
+            const float taken = item.button.empty() ? 0.0f : 42.0f;
+            if (taken > 0) p.button = rect(right - 34, middle - 17, right, middle + 17);
+            p.control = rect(right - choice_width - taken, middle - 17, right - taken, middle + 17);
+            break;
+        }
         case Item::Kind::segments: p.control = rect(left_ + 12, middle - 18, right + 4, middle + 18); break;
         case Item::Kind::slider: {
             const float taken = item.button.empty() ? 0.0f : 42.0f;
@@ -527,14 +538,19 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         return;
     }
     if (item.kind == Item::Kind::note) {
-        canvas_.text(item.label, rect(card.left + 4, card.top + 2, card.right - 4, card.bottom), Canvas::Font::caption,
+        const float indent = item.joined ? 16.0f : 4.0f;
+        canvas_.text(item.label, rect(card.left + indent, card.top + 2, card.right - indent, card.bottom), Canvas::Font::caption,
                      colors.secondary, Canvas::Align::leading, true);
         return;
     }
 
-    auto back = colors.card;
-    back.a += hover * 0.04f;
-    canvas_.fill(card, 8, back);
+    if (!item.joined) {
+        auto back = colors.card;
+        back.a += hover * 0.04f;
+        auto whole = card;
+        whole.bottom += placed_[index].below;
+        canvas_.fill(whole, 8, back);
+    }
     if (focus_ == static_cast<int>(index)) canvas_.outline(card, 8, colors.high);
 
     if (item.kind == Item::Kind::segments) {
@@ -592,6 +608,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         canvas_.turned_text(L"\uE70D", rect(control.right - 30, control.top, control.right - 6, control.bottom), Canvas::Font::icon,
                             colors.secondary, {control.right - 18, (control.top + control.bottom) / 2},
                             turning ? 180 * list_.at(now) : 0);
+        if (!item.button.empty()) draw_button(button, item.button, false);
         break;
     }
     case Item::Kind::slider: {
@@ -737,7 +754,6 @@ void SettingsWindow::submit(const std::wstring& id) {
     if (index && edit != edits_.end() && items_[*index].submitted) {
         const auto callback = items_[*index].submitted;  // the callback may rebuild the rows
         const std::wstring text = edit->second.text();
-        if (items_[*index].clears) edit->second.set(L"");
         callback(text);
     }
 }
@@ -889,6 +905,9 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
         if (inside(p.button, content)) activate(*index, content);
     } else if (item.kind == Item::Kind::segments) {
         if (inside(p.control, content)) activate(*index, content);
+    } else if (item.kind == Item::Kind::choice && !item.button.empty() && inside(p.button, content)) {
+        if (const auto remove = item.clicked) remove();
+        refresh();
     } else {
         activate(*index, content);
     }

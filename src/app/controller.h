@@ -11,6 +11,7 @@
 #include "app/tray_icons.h"
 #include "core/monitor_prefs.h"
 #include "core/refresh_gate.h"
+#include "core/schedule_list.h"
 #include "core/settings.h"
 #include "core/sun.h"
 #include "platform/geocode.h"
@@ -23,6 +24,7 @@ namespace monilux {
 
 inline constexpr UINT kSearchMessage = WM_APP + 13;
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
+inline constexpr UINT_PTR kRampTimer = 5;
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
 // Which half of the day it is, and the seconds until that may change.
@@ -110,13 +112,15 @@ private:
     std::optional<Position> position() const;
     std::optional<SunState> current_sun() const;
     void run_schedule();
-    std::string schedule_mode() const;  // "off", "sun" or "clock"
-    // Sets every monitor to its own level of one period or time, else to the common one.
-    void apply_levels(const std::string& section, const std::string& key, const std::string& monitor_key, int fallback);
-    void sun_rows(std::vector<Item>& items);
-    void clock_rows(std::vector<Item>& items);
+    // controller_schedule.cpp
+    bool schedule_on() const;
+    std::optional<SchedulePlace> schedule_place() const;
+    void apply_entry(const ScheduleEntry& entry);
+    void step_ramp();
+    void cancel_ramp();
+    void reapply_schedule();  // the one in force, at once
+    void entry_rows(std::vector<Item>& items);
     void location_rows(std::vector<Item>& items);
-    void levels_target_row(std::vector<Item>& items);
     void on_panel_level(int percent);
     void watch_panel();
     void request_location();
@@ -156,7 +160,12 @@ private:
     bool details_requested_ = false;
     bool details_ready_ = false;  // the answer is in, even if it is empty
     std::wstring selected_monitor_;  // on the Monitors page
-    int levels_target_ = 0;      // 0 all monitors, else monitor index + 1
+    struct Ramp {
+        std::wstring id;
+        int from = 0, to = 0;
+    };
+    std::vector<Ramp> ramp_;     // a gradual change under way
+    int ramp_step_ = 0, ramp_common_ = 0;
     bool bad_time_ = false;
     int selected_profile_ = 0;   // on the Profiles page
     std::jthread locating_;

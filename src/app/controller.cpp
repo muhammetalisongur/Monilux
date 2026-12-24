@@ -247,6 +247,7 @@ void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details
 }
 
 void Controller::level_from_user(int row, int percent) {
+    cancel_ramp();
     gate_.changed();
     if (linked_) {
         set_all(percent);
@@ -293,6 +294,13 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
         return;
     }
     state_ = std::move(*snapshot);
+    // Settings of earlier versions, once; the monitors name their sections.
+    if (settings_.get("schedule", "entries").empty()) {
+        std::vector<std::string> ids;
+        for (const auto& monitor : state_.monitors) ids.push_back(narrow(monitor.id));
+        migrate_schedule(settings_, ids);
+        save_settings(settings_);
+    }
     for (auto& monitor : state_.monitors) monitor.percent = from_hardware(monitor.percent, range_of(monitor));
     apply_monitor_settings();
     synced_at_ = GetTickCount64();
@@ -401,7 +409,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) > kCommandProfile) apply_profile(LOWORD(wparam) - kCommandProfile);
         return true;
     case WM_TIMER:
-        if (wparam != kIconTimer) return false;
+        if (wparam != kIconTimer) return false;  // the others: controller_events.cpp
         animate_icon();
         return true;
     case WM_DISPLAYCHANGE:
@@ -409,6 +417,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         details_.clear();
         details_requested_ = false;
         details_ready_ = false;
+        cancel_ramp();
         gate_.changed();
         synced_at_ = 0;
         refresh();
