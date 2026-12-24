@@ -147,10 +147,17 @@ The default is **do not touch**. A wallpaper the user picked is never replaced u
 user chose one of the other options.
 
 ### Profiles
-Named sets (Work, Film, Game to start with) of per-monitor brightness and contrast, and
-optionally night light and theme. Saved from the current values, applied from settings, the
-tray menu, the flyout or a key of their own. Automatic changes pause while a full-screen
-application is in front. This can be turned off.
+Named sets (Work, Film, Game to start with). For each monitor a profile leaves it, sets
+brightness, contrast, volume and input, or switches it off; at least one screen always stays
+on. Night light and theme are optional. A profile can last until changed or for 15 to 120
+minutes, after which what was there comes back, and can be tied to programs: it applies while
+one of them is in front. In the flyout the saved ones are small round buttons in the footer.
+Automatic changes pause while a full-screen application is in front (can be turned off).
+
+### Focus mode and breaks
+Focus mode keeps the screen with the window in front bright and dims the others; it follows
+foreground changes reported by Windows. The break reminder is one timer and one notification,
+skipped after five minutes away and during a full screen. Both are off by default.
 
 ### Idle dimming
 Off by default. After the chosen minutes without input the screens go down to the chosen
@@ -190,8 +197,8 @@ the old settings file as `settings.bak.ini`.
 - The settings window can be resized and maximised. Below 700 DIPs the menu shows icons only;
   in a wide window the rows keep a readable width and are centred.
 - Right-to-left languages mirror the layout.
-- Accessibility: every custom control is reachable by keyboard. Exposing them to screen
-  readers through UI Automation is still to be done.
+- Accessibility: every custom control is reachable by keyboard, and the settings window and
+  the flyout are exposed to screen readers through UI Automation.
 
 ### Motion
 
@@ -219,8 +226,8 @@ placeholders as English.
 ## 8. Distribution
 
 GitHub Releases (installer and portable zip with SHA-256 sums), winget, Chocolatey and the
-Microsoft Store. The installer is built with NSIS, installs silently on request and has an
-uninstaller.
+Microsoft Store. The installer (`installer/monilux.nsi`, NSIS) installs for the current user, silently on
+request, and has an uninstaller.
 
 ## 9. Privacy
 
