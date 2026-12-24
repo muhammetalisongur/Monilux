@@ -169,13 +169,16 @@ void Controller::restore_held() {
 }
 
 void Controller::watch_programs() {
-    watch_foreground(any_profile_apps(settings_), window_, kForegroundMessage);
+    watch_foreground(focus_ || any_profile_apps(settings_), window_, kForegroundMessage);
 }
 
 void Controller::on_foreground(HWND window) {
     if (!window) {  // the program that brought a profile up has ended
         if (app_profile_) restore_held();
         return;
+    }
+    if (focus_) {  // the window that came to the front takes the light with it
+        if (!locked_ && !dimmed_) follow_focus(window);
     }
     const std::wstring program = program_of(window);
     if (program.empty()) return;

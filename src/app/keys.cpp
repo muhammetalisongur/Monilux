@@ -10,7 +10,9 @@ namespace {
 constexpr USAGE kConsumerPage = 0x0C;
 constexpr USAGE kBrightnessUp = 0x6F, kBrightnessDown = 0x70;
 constexpr int kProfileKeys = 8;
-constexpr int kActions = 3 + kProfileKeys;  // brighter, darker, power, then profiles
+constexpr int kFocus = 3;
+constexpr int kFirstProfile = 4;
+constexpr int kActions = kFirstProfile + kProfileKeys;  // brighter, darker, power, focus, profiles
 constexpr int kHotKeyBase = 1;
 
 // State of the fallback hook; there is one Keys object per process.
@@ -50,7 +52,8 @@ LRESULT CALLBACK on_key(int code, WPARAM wparam, LPARAM lparam) {
 }  // namespace
 
 void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::optional<KeyBinding> down,
-                 std::optional<KeyBinding> toggle, const std::vector<std::optional<KeyBinding>>& profiles) {
+                 std::optional<KeyBinding> toggle, std::optional<KeyBinding> focus,
+                 const std::vector<std::optional<KeyBinding>>& profiles) {
     if (brightness_keys != raw_) {
         const RAWINPUTDEVICE device{kConsumerPage, 0x01, static_cast<DWORD>(brightness_keys ? RIDEV_INPUTSINK : RIDEV_REMOVE),
                                     brightness_keys ? window_ : nullptr};
@@ -62,8 +65,8 @@ void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::option
     }
     g_target = window_;
     g_message = RegisterWindowMessageW(L"Monilux.HookedKey");
-    std::optional<KeyBinding> bindings[kActions] = {up, down, toggle};
-    for (std::size_t i = 0; i < profiles.size() && i < kProfileKeys; ++i) bindings[3 + i] = profiles[i];
+    std::optional<KeyBinding> bindings[kActions] = {up, down, toggle, focus};
+    for (std::size_t i = 0; i < profiles.size() && i < kProfileKeys; ++i) bindings[kFirstProfile + i] = profiles[i];
     bool need_hook = false;
     for (int action = 0; action < kActions; ++action) {
         UnregisterHotKey(window_, kHotKeyBase + action);
@@ -80,8 +83,10 @@ void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::option
 }
 
 void Keys::run(int action) {
-    if (action >= 3) {
-        if (callbacks_.profile) callbacks_.profile(action - 3);
+    if (action >= kFirstProfile) {
+        if (callbacks_.profile) callbacks_.profile(action - kFirstProfile);
+    } else if (action == kFocus) {
+        if (callbacks_.focus) callbacks_.focus();
     } else if (action == 2) {
         if (callbacks_.toggle_power) callbacks_.toggle_power();
     } else if (callbacks_.assigned) {

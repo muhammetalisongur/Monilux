@@ -61,6 +61,7 @@ add_executable(Monilux WIN32
     src/app/controller_schedule.cpp
     src/app/controller_about.cpp
     src/app/controller_idle.cpp
+    src/app/controller_focus.cpp
     src/platform/appearance.cpp
     src/platform/programs.cpp
     src/app/key_names.cpp

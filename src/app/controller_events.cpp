@@ -61,6 +61,7 @@ void Controller::start_events() {
             const auto ids = profile_ids(settings_);
             if (index < static_cast<int>(ids.size())) apply_profile(ids[index]);
         },
+        [this] { set_focus_mode(!focus_); },
     });
     apply_key_settings();
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);
@@ -71,14 +72,15 @@ void Controller::stop_events() {
     WTSUnRegisterSessionNotification(window_);
     keys_.reset();
     end_idle();
-    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer}) KillTimer(window_, timer);
+    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer}) KillTimer(window_, timer);
 }
 
 void Controller::apply_key_settings() {
     std::vector<std::optional<KeyBinding>> profiles;
     for (const int id : profile_ids(settings_)) profiles.push_back(parse_binding(settings_.get(profile_section(id), "key")));
     keys_->apply(settings_.get_int("keys", "brightness", 1) != 0, parse_binding(settings_.get("keys", "up")),
-                 parse_binding(settings_.get("keys", "down")), parse_binding(settings_.get("keys", "toggle")), profiles);
+                 parse_binding(settings_.get("keys", "down")), parse_binding(settings_.get("keys", "toggle")),
+                 parse_binding(settings_.get("keys", "focus")), profiles);
 }
 
 // With a panel in use Windows moves it itself and its events bring the others along.
@@ -126,6 +128,7 @@ std::vector<std::wstring> Controller::power_targets() const {
 // Win+L cannot be changed; the lock is only noticed.
 void Controller::on_lock(bool locked) {
     end_idle();
+    set_focus_mode(false);
     locked_ = locked;
     cancel_ramp();
     on_brightness_key(0);
@@ -133,7 +136,10 @@ void Controller::on_lock(bool locked) {
         if (const auto targets = power_targets(); !targets.empty()) switched_ = targets;
     }
     if (!switched_.empty()) monitors_.set_power(switched_, !locked, locked ? 0 : kUnlockDelayMs);
-    if (!locked) run_schedule();
+    if (!locked) {
+        arm_break();  // the time away was the break
+        run_schedule();
+    }
 }
 
 std::optional<Position> Controller::position() const {
@@ -158,7 +164,7 @@ void Controller::run_schedule() {
     // Nothing changes under a game or a film. Looked at again a minute later, only then.
     const bool paused = settings_.get_int("general", "pause_fullscreen", 1) != 0 && full_screen_in_front();
     // A profile that is only for a while is not overwritten by the schedule meanwhile.
-    const std::int64_t wait = paused || dimmed_ || held_ ? 60 : std::min(apply_brightness(), apply_appearance());
+    const std::int64_t wait = paused || dimmed_ || held_ || focus_ ? 60 : std::min(apply_brightness(), apply_appearance());
     SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
                         nullptr, 1000);
 }
@@ -233,6 +239,8 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         } else if (wparam == kScreenOffTimer) {
             KillTimer(window_, kScreenOffTimer);
             DefWindowProcW(window_, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+        } else if (wparam == kBreakTimer) {
+            on_break_timer();
         } else if (wparam == kProfileTimer) {
             restore_held();
         } else if (wparam == kRampTimer) {

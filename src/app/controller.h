@@ -26,7 +26,7 @@ namespace monilux {
 inline constexpr UINT kSearchMessage = WM_APP + 13;
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
 inline constexpr UINT kUpdateMessage = WM_APP + 16;
-inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8;
+inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8, kBreakTimer = 9;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
@@ -107,6 +107,13 @@ private:
     void restore_held();
     void forget_held();
     void watch_programs();
+    // controller_focus.cpp
+    void set_focus_mode(bool on);
+    void focus_on(const std::wstring& id);
+    void follow_focus(HWND window);
+    void arm_break();
+    void on_break_timer();
+    void comfort_rows(std::vector<Item>& items);
     void on_foreground(HWND window);
     ProfileMonitor current_values(const MonitorState& monitor) const;
     void set_values(MonitorState& monitor, const ProfileMonitor& values);
@@ -210,6 +217,9 @@ private:
     std::vector<std::wstring> profile_off_;  // monitors a profile switched off
     int active_profile_ = 0;                 // 0 after any change by hand or by the schedule
     int app_profile_ = 0;                    // brought up by the program in front
+    bool focus_ = false;                     // only the screen in use stays bright
+    std::wstring focused_;
+    std::vector<std::pair<std::wstring, int>> before_focus_;
     MonitorService monitors_;
     Flyout flyout_;
     SettingsWindow settings_window_;

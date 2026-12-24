@@ -25,6 +25,7 @@ constexpr UINT kCommandOpen = 1;
 constexpr UINT kCommandExit = 2;
 constexpr UINT kCommandSettings = 3;
 constexpr UINT kCommandSkipNight = 4;
+constexpr UINT kCommandFocus = 5;
 constexpr UINT kCommandProfile = 100;  // plus the profile id
 constexpr UINT_PTR kIconTimer = 1;
 constexpr UINT kIconFrameMs = 35;
@@ -81,7 +82,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [] { return rtl_language(); },
           [this](bool capturing) {
-              if (capturing) keys_->apply(false, {}, {}, {}, {});
+              if (capturing) keys_->apply(false, {}, {}, {}, {}, {});
               else apply_key_settings();
           },
       }),
@@ -100,6 +101,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
     start_events();
     arm_idle();
     watch_programs();
+    arm_break();
     if (!settings_.get_int("general", "welcomed", 0)) show_welcome();
 }
 
@@ -112,6 +114,8 @@ Controller::~Controller() {
     stop_events();
     watch_foreground(false, window_, kForegroundMessage);
     watch_exit(nullptr, window_, kForegroundMessage);
+    // The dimmed screens get their levels back.
+    focus_on({});
     // Nobody is left to wake them later.
     if (!profile_off_.empty()) monitors_.set_profile_power(profile_off_, {});
     TrayWheel::stop();
@@ -398,6 +402,7 @@ void Controller::show_menu(POINT at) {
         const UINT checked = settings_.get_int("night", "skip", 0) ? MF_CHECKED : MF_UNCHECKED;
         AppendMenuW(menu, MF_STRING | checked, kCommandSkipNight, tr("not_tonight").c_str());
     }
+    if (state_.monitors.size() > 1) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
     // Saved profiles are one click away.
     bool separated = false;
     for (const int id : profile_ids(settings_)) {
@@ -469,6 +474,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandExit) DestroyWindow(window_);
         if (LOWORD(wparam) == kCommandSettings) open_settings();
         if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
+        if (LOWORD(wparam) == kCommandFocus) set_focus_mode(!focus_);
         if (LOWORD(wparam) > kCommandProfile) apply_profile(LOWORD(wparam) - kCommandProfile);
         return true;
     case WM_TIMER:

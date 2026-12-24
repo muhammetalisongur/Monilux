@@ -132,6 +132,7 @@ void Controller::general_page(std::vector<Item>& items) {
         update_icon();
     };
     items.push_back(motion);
+    comfort_rows(items);
 }
 
 void Controller::monitors_page(std::vector<Item>& items) {
@@ -381,7 +382,8 @@ void Controller::keys_page(std::vector<Item>& items) {
     items.push_back(brightness);
 
     const struct { const wchar_t* id; const char* label; const char* key; } actions[] = {
-        {L"keys.up", "key_up", "up"}, {L"keys.down", "key_down", "down"}, {L"keys.toggle", "key_power", "toggle"}};
+        {L"keys.up", "key_up", "up"}, {L"keys.down", "key_down", "down"}, {L"keys.toggle", "key_power", "toggle"},
+        {L"keys.focus", "focus_mode", "focus"}};
     for (const auto& action : actions) {
         Item item = make(Item::Kind::key, action.id, tr(action.label));
         const auto binding = parse_binding(settings_.get("keys", action.key));
