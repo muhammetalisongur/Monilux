@@ -897,7 +897,17 @@ void SettingsWindow::stop_capture() {
     if (model_.capturing) model_.capturing(false);
 }
 
-void SettingsWindow::capture_key(int key) {
+namespace {
+
+unsigned held_modifiers() {
+    return (GetKeyState(VK_MENU) < 0 ? kAlt : 0) | (GetKeyState(VK_CONTROL) < 0 ? kControl : 0) |
+           (GetKeyState(VK_SHIFT) < 0 ? kShift : 0) | (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0 ? kWin : 0);
+}
+
+}  // namespace
+
+void SettingsWindow::captured_key(unsigned key, unsigned modifiers) {
+    if (capturing_.empty()) return;
     if (key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU || key == VK_LWIN || key == VK_RWIN) return;
     const auto index = find(capturing_);
     if (!index) {
@@ -905,14 +915,11 @@ void SettingsWindow::capture_key(int key) {
         return;
     }
     const Item item = items_[*index];
-    const unsigned modifiers = (GetKeyState(VK_MENU) < 0 ? kAlt : 0) | (GetKeyState(VK_CONTROL) < 0 ? kControl : 0) |
-                               (GetKeyState(VK_SHIFT) < 0 ? kShift : 0) |
-                               (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0 ? kWin : 0);
     std::optional<KeyBinding> binding;
     if (key == VK_DELETE || key == VK_BACK) {
         binding = std::nullopt;
     } else if (key != VK_ESCAPE) {
-        binding = KeyBinding{modifiers, static_cast<unsigned>(key)};
+        binding = KeyBinding{modifiers, key};
         if (is_reserved(*binding)) {
             show_hint(item.id, text_.reserved);
             return;
@@ -1052,7 +1059,7 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
 void SettingsWindow::key_down(int key) {
     const bool control = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
     if (!capturing_.empty()) {
-        capture_key(key);
+        captured_key(static_cast<unsigned>(key), held_modifiers());
         return;
     }
     if (picker_open()) {
@@ -1296,7 +1303,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
     case WM_SYSKEYDOWN:
         if (!capturing_.empty()) {
-            capture_key(static_cast<int>(wparam));
+            captured_key(static_cast<unsigned>(wparam), held_modifiers());
             return 0;
         }
         break;

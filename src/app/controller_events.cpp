@@ -68,6 +68,7 @@ void Controller::start_events() {
             if (index < static_cast<int>(ids.size())) choose_profile(ids[index]);
         },
         [this] { set_focus_mode(!focus_); },
+        [this](unsigned modifiers, unsigned key) { settings_window_.captured_key(key, modifiers); },
     });
     apply_key_settings();
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);

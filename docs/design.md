@@ -108,6 +108,11 @@ while the key is held. Events caused by Monilux's own panel writes are ignored.
 
 ### Assigned keys
 Actions: brightness up, brightness down, monitors off / on. Assigned with "press a key".
+While waiting for the key a low-level hook takes every key, so combinations Windows would
+handle before any window (emoji, voice typing, screen snip, Copilot) and Print Screen can be
+assigned; Alt+Tab and Alt+F4 pass through. Keys that have no virtual key code are read as HID
+consumer usages. Keys that stay inside the keyboard or its own software (Fn, backlight) send
+Windows nothing and cannot be assigned.
 Win+L cannot be changed or blocked and is rejected with a message.
 
 ### Lock

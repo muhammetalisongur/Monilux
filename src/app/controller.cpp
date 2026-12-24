@@ -83,8 +83,10 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [] { return rtl_language(); },
           [this](bool capturing) {
+              if (!keys_) return;
               if (capturing) keys_->apply(false, {}, {}, {}, {}, {});
-              else apply_key_settings();
+              keys_->capture(capturing);
+              if (!capturing) apply_key_settings();
           },
       }),
       welcome_({

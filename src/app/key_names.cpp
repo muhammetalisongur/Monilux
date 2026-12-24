@@ -12,10 +12,21 @@ std::wstring binding_name(const KeyBinding& binding) {
     if (binding.modifiers & kControl) name += L"Ctrl + ";
     if (binding.modifiers & kAlt) name += L"Alt + ";
     if (binding.modifiers & kShift) name += L"Shift + ";
+    if (binding.key & kHidKey) {
+        wchar_t usage[24]{};
+        swprintf_s(usage, L"Media key 0x%03X", binding.key & 0xFFFF);
+        return name + usage;
+    }
+    if (binding.key >= VK_F13 && binding.key <= VK_F24) return name + L"F" + std::to_wstring(binding.key - VK_F1 + 1);
     // Keys for which Windows has no useful name.
     const struct { unsigned key; const wchar_t* name; } special[] = {
         {VK_BROWSER_SEARCH, L"Search"}, {VK_BROWSER_HOME, L"Home page"}, {VK_LAUNCH_MAIL, L"Mail"},
         {VK_MEDIA_PLAY_PAUSE, L"Play/Pause"}, {VK_LAUNCH_APP2, L"Calculator"}, {VK_SNAPSHOT, L"Print Screen"}, {VK_PAUSE, L"Pause"},
+        {VK_BROWSER_BACK, L"Back"}, {VK_BROWSER_FORWARD, L"Forward"}, {VK_BROWSER_REFRESH, L"Refresh"},
+        {VK_BROWSER_STOP, L"Stop"}, {VK_BROWSER_FAVORITES, L"Favorites"}, {VK_VOLUME_MUTE, L"Mute"},
+        {VK_VOLUME_DOWN, L"Volume down"}, {VK_VOLUME_UP, L"Volume up"}, {VK_MEDIA_NEXT_TRACK, L"Next track"},
+        {VK_MEDIA_PREV_TRACK, L"Previous track"}, {VK_MEDIA_STOP, L"Stop media"}, {VK_LAUNCH_APP1, L"This PC"},
+        {VK_LAUNCH_MEDIA_SELECT, L"Media player"}, {VK_SLEEP, L"Sleep"}, {VK_APPS, L"Menu"},
     };
     for (const auto& entry : special) {
         if (entry.key == binding.key) return name + entry.name;

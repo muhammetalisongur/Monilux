@@ -67,6 +67,7 @@ public:
 
     void open();  // or bring to the front
     void refresh();  // the model changed
+    void captured_key(unsigned key, unsigned modifiers);  // ignored unless a key is being chosen
     void close();
 
 private:
@@ -92,7 +93,6 @@ private:
     void activate(std::size_t index, D2D1_POINT_2F at);
     void click(D2D1_POINT_2F at, bool shift);
     void key_down(int key);
-    void capture_key(int key);
     void stop_capture();
     void focus_field(const std::wstring& id);
     void leave_field();
