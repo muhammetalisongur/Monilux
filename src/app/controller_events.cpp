@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 #include "app/language.h"
 #include "core/profiles.h"
@@ -55,11 +56,16 @@ void Controller::start_events() {
                 return;
             }
             if (const auto targets = power_targets(); !targets.empty()) switched_ = targets;
-            if (!switched_.empty() && !locked_) monitors_.toggle_power(switched_);
+            if (switched_.empty() || locked_) return;
+            // The key decides about these now, not a profile.
+            std::erase_if(profile_off_, [this](const std::wstring& id) {
+                return std::find(switched_.begin(), switched_.end(), id) != switched_.end();
+            });
+            monitors_.toggle_power(switched_);
         },
         [this](int index) {
             const auto ids = profile_ids(settings_);
-            if (index < static_cast<int>(ids.size())) apply_profile(ids[index]);
+            if (index < static_cast<int>(ids.size())) choose_profile(ids[index]);
         },
         [this] { set_focus_mode(!focus_); },
     });
@@ -103,7 +109,9 @@ void Controller::on_brightness_key(int direction) {
 
 void Controller::step_levels(int notches) {
     if (locked_) return;
-    active_profile_ = 0;
+    std::vector<std::wstring> touched;
+    for (const auto& monitor : state_.monitors) touched.push_back(monitor.id);
+    changed_by_hand(touched);
     cancel_ramp();
     gate_.changed();
     const int step = std::clamp(settings_.get_int("keys", "step", 5), 1, 25);
@@ -128,17 +136,27 @@ std::vector<std::wstring> Controller::power_targets() const {
 // Win+L cannot be changed; the lock is only noticed.
 void Controller::on_lock(bool locked) {
     end_idle();
-    set_focus_mode(false);
+    if (locked) {
+        focus_after_unlock_ = focus_;
+        set_focus_mode(false);
+    }
     locked_ = locked;
     cancel_ramp();
     on_brightness_key(0);
     if (locked) {
         if (const auto targets = power_targets(); !targets.empty()) switched_ = targets;
     }
-    if (!switched_.empty()) monitors_.set_power(switched_, !locked, locked ? 0 : kUnlockDelayMs);
+    std::vector<std::wstring> targets = switched_;
+    if (!locked) {  // a screen a profile switched off stays off
+        std::erase_if(targets, [this](const std::wstring& id) {
+            return std::find(profile_off_.begin(), profile_off_.end(), id) != profile_off_.end();
+        });
+    }
+    if (!targets.empty()) monitors_.set_power(targets, !locked, locked ? 0 : kUnlockDelayMs);
     if (!locked) {
         arm_break();  // the time away was the break
         run_schedule();
+        if (std::exchange(focus_after_unlock_, false)) set_focus_mode(true);
     }
 }
 

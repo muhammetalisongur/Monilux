@@ -70,4 +70,16 @@ void Settings::set(std::string_view section, std::string_view key, std::string_v
     sections_[std::string(section)][std::string(key)] = std::move(clean);
 }
 
+std::vector<std::string> Settings::keys(std::string_view section) const {
+    std::vector<std::string> result;
+    if (const auto s = sections_.find(section); s != sections_.end()) {
+        for (const auto& [key, value] : s->second) result.push_back(key);
+    }
+    return result;
+}
+
+void Settings::erase_section(std::string_view section) {
+    if (const auto s = sections_.find(section); s != sections_.end()) sections_.erase(s);
+}
+
 }  // namespace monilux

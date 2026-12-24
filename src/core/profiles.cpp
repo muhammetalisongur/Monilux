@@ -63,10 +63,7 @@ void remove_profile(Settings& settings, int id) {
     auto ids = profile_ids(settings);
     std::erase(ids, id);
     store_ids(settings, ids);
-    // The id is not used again, so what was kept per monitor is never read again.
-    for (const char* key : {"name", "saved", "night", "theme", "key", "icon", "apps", "minutes"}) {
-        settings.set(profile_section(id), key, "");
-    }
+    settings.erase_section(profile_section(id));
 }
 
 ProfileMonitor profile_monitor(const Settings& settings, int id, const std::string& monitor) {
@@ -90,13 +87,81 @@ void set_profile_monitor(Settings& settings, int id, const std::string& monitor,
     put("contrast:", wanted.contrast);
     put("volume:", wanted.volume);
     put("input:", wanted.input);
-    if (wanted.touches()) settings.set(section, "saved", "1");
 }
 
 bool profile_has_content(const Settings& settings, int id) {
     const std::string section = profile_section(id);
-    return settings.get_int(section, "saved", 0) != 0 || !settings.get(section, "night").empty() ||
-           !settings.get(section, "theme").empty();
+    if (!settings.get(section, "night").empty() || !settings.get(section, "theme").empty()) return true;
+    for (const std::string& key : settings.keys(section)) {
+        const bool monitor = key.starts_with("off:") || key.starts_with("level:") || key.starts_with("contrast:") ||
+                             key.starts_with("volume:") || key.starts_with("input:");
+        if (monitor && !settings.get(section, key).empty()) return true;
+    }
+    return false;
+}
+
+ProfileMonitor values_to_return(const ProfileMonitor& wanted, const ProfileMonitor& now) {
+    ProfileMonitor result;
+    if (wanted.off) return result;  // switched back on, it shows what it showed
+    if (wanted.level) result.level = now.level;
+    if (wanted.contrast) result.contrast = now.contrast;
+    if (wanted.volume) result.volume = now.volume;
+    if (wanted.input) result.input = now.input;
+    return result;
+}
+
+void keep_first(ProfileMonitor& kept, const ProfileMonitor& later) {
+    if (!kept.level) kept.level = later.level;
+    if (!kept.contrast) kept.contrast = later.contrast;
+    if (!kept.volume) kept.volume = later.volume;
+    if (!kept.input) kept.input = later.input;
+}
+
+PowerPlan power_plan(const std::vector<std::wstring>& connected, const std::vector<std::wstring>& wanted_off,
+                     const std::vector<std::wstring>& off_before) {
+    const auto in = [](const std::vector<std::wstring>& list, const std::wstring& id) {
+        return std::find(list.begin(), list.end(), id) != list.end();
+    };
+    PowerPlan plan;
+    // Told again even when already off: the monitor's own buttons may have switched it on.
+    for (const std::wstring& id : connected) {
+        if (in(wanted_off, id)) plan.sleep.push_back(id);
+    }
+    plan.off_after = plan.sleep;
+    for (const std::wstring& id : off_before) {
+        if (!in(wanted_off, id)) plan.wake.push_back(id);
+        else if (!in(plan.off_after, id)) plan.off_after.push_back(id);  // off and no longer listed by Windows
+    }
+    return plan;
+}
+
+bool passing_window(std::wstring_view window_class, std::wstring_view program) {
+    const auto same = [](std::wstring_view a, std::wstring_view b) {
+        return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](wchar_t x, wchar_t y) {
+            const auto low = [](wchar_t c) { return c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c; };
+            return low(x) == low(y);
+        });
+    };
+    for (const std::wstring_view shell : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"NotifyIconOverflowWindow",
+                                          L"TopLevelWindowForOverflowXamlIsland", L"XamlExplorerHostIslandWindow",
+                                          L"ForegroundStaging", L"MultitaskingViewFrame", L"TaskSwitcherWnd"}) {
+        if (window_class == shell) return true;
+    }
+    for (const std::wstring_view host : {L"StartMenuExperienceHost.exe", L"SearchHost.exe", L"SearchApp.exe",
+                                         L"ShellExperienceHost.exe", L"LockApp.exe"}) {
+        if (same(program, host)) return true;
+    }
+    return false;
+}
+
+void release_key(Settings& settings, std::string_view binding) {
+    if (binding.empty()) return;
+    for (const char* key : {"up", "down", "toggle", "focus"}) {
+        if (settings.get("keys", key) == binding) settings.set("keys", key, "");
+    }
+    for (const int id : profile_ids(settings)) {
+        if (settings.get(profile_section(id), "key") == binding) settings.set(profile_section(id), "key", "");
+    }
 }
 
 std::vector<bool> keep_one_on(std::vector<bool> off) {

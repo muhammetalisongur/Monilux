@@ -73,3 +73,95 @@ TEST_CASE("a program belongs to one profile, whatever its case") {
     remove_profile_app(settings, 3, "Player.exe");
     CHECK_FALSE(profile_for_app(settings, "player.exe"));
 }
+
+TEST_CASE("a removed profile leaves nothing behind") {
+    Settings settings;
+    ProfileMonitor wanted;
+    wanted.level = 40;
+    set_profile_monitor(settings, 2, "a", wanted);
+    settings.set(profile_section(2), "key", "2,112");
+    remove_profile(settings, 2);
+    CHECK(settings.keys(profile_section(2)).empty());
+}
+
+TEST_CASE("a profile with nothing left in it is not offered") {
+    Settings settings;
+    ProfileMonitor wanted;
+    wanted.off = true;
+    set_profile_monitor(settings, 1, "a", wanted);
+    CHECK(profile_has_content(settings, 1));
+    set_profile_monitor(settings, 1, "a", ProfileMonitor{});
+    CHECK_FALSE(profile_has_content(settings, 1));
+    settings.set(profile_section(1), "theme", "dark");
+    CHECK(profile_has_content(settings, 1));
+}
+
+TEST_CASE("only what a temporary profile changes comes back") {
+    ProfileMonitor now;
+    now.level = 60;
+    now.contrast = 75;
+    now.volume = 30;
+    now.input = 17;
+    ProfileMonitor wanted;
+    wanted.level = 20;
+    const ProfileMonitor back = values_to_return(wanted, now);
+    CHECK(back.level == 60);
+    CHECK_FALSE(back.contrast);
+    CHECK_FALSE(back.volume);
+    CHECK_FALSE(back.input);
+    ProfileMonitor off;
+    off.off = true;
+    CHECK_FALSE(values_to_return(off, now).touches());
+    CHECK_FALSE(values_to_return(ProfileMonitor{}, now).touches());
+}
+
+TEST_CASE("a second temporary profile keeps the first state") {
+    ProfileMonitor kept, later;
+    kept.level = 60;
+    later.level = 20;
+    later.contrast = 75;
+    keep_first(kept, later);
+    CHECK(kept.level == 60);
+    CHECK(kept.contrast == 75);
+}
+
+TEST_CASE("monitors are switched off and back on as profiles change") {
+    const std::vector<std::wstring> all{L"a", L"b", L"c"};
+    PowerPlan plan = power_plan(all, {L"b"}, {});
+    CHECK(plan.sleep == std::vector<std::wstring>{L"b"});
+    CHECK(plan.wake.empty());
+    CHECK(plan.off_after == std::vector<std::wstring>{L"b"});
+    plan = power_plan(all, {L"c"}, {L"b"});
+    CHECK(plan.wake == std::vector<std::wstring>{L"b"});
+    CHECK(plan.sleep == std::vector<std::wstring>{L"c"});
+    // A monitor Windows stopped listing while off is still remembered, and woken later.
+    plan = power_plan({L"a"}, {L"b"}, {L"b"});
+    CHECK(plan.sleep.empty());
+    CHECK(plan.off_after == std::vector<std::wstring>{L"b"});
+    plan = power_plan({L"a"}, {}, {L"b"});
+    CHECK(plan.wake == std::vector<std::wstring>{L"b"});
+    CHECK(plan.off_after.empty());
+}
+
+TEST_CASE("the taskbar, Start and the task switcher do not end a program's turn") {
+    CHECK(passing_window(L"Shell_TrayWnd", L"explorer.exe"));
+    CHECK(passing_window(L"TopLevelWindowForOverflowXamlIsland", L"explorer.exe"));
+    CHECK(passing_window(L"XamlExplorerHostIslandWindow", L"explorer.exe"));
+    CHECK(passing_window(L"Windows.UI.Core.CoreWindow", L"searchhost.exe"));
+    CHECK_FALSE(passing_window(L"CabinetWClass", L"explorer.exe"));
+    CHECK_FALSE(passing_window(L"Progman", L"explorer.exe"));
+    CHECK_FALSE(passing_window(L"Notepad", L"notepad.exe"));
+}
+
+TEST_CASE("a key is taken from whatever had it before") {
+    Settings settings;
+    settings.set("keys", "up", "2,112");
+    settings.set("keys", "down", "2,113");
+    settings.set(profile_section(2), "key", "2,112");
+    release_key(settings, "2,112");
+    CHECK(settings.get("keys", "up").empty());
+    CHECK(settings.get(profile_section(2), "key").empty());
+    CHECK(settings.get("keys", "down") == "2,113");
+    release_key(settings, "");
+    CHECK(settings.get("keys", "down") == "2,113");
+}

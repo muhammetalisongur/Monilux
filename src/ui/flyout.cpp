@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "platform/appearance.h"
 #include "platform/system.h"
 
 
@@ -54,7 +55,7 @@ bool Flyout::create() {
     if (!window_) return false;
 
     animations_ = animations_enabled();
-    light_ = apps_are_light();
+    light_ = light_theme();
     backdrop_ = style_window(window_, light_, DWMSBT_TRANSIENTWINDOW);
     return true;
 }
@@ -190,7 +191,7 @@ void Flyout::animate() {
 
 void Flyout::theme_changed() {
     if (!window_) return;
-    light_ = apps_are_light();
+    light_ = light_theme();
     backdrop_ = style_window(window_, light_, DWMSBT_TRANSIENTWINDOW);
     InvalidateRect(window_, nullptr, FALSE);
 }
@@ -325,7 +326,7 @@ void Flyout::draw_footer(std::uint64_t now) {
         if (focus_ == rows() + 4 + i) canvas_.outline(shape, round, colors.text);
     }
 
-    // Buttons from the end of the row: settings, link, refresh, theme (drawn, no glyph).
+    // Buttons from the end of the row: settings, link, refresh, theme.
     const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph};
     for (int i = 0; i < 4; ++i) {
         const Rect r = button_rect(i);
@@ -340,16 +341,9 @@ void Flyout::draw_footer(std::uint64_t now) {
         const bool turning = i == 2 && animations_ && (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs));
         const float angle = turning ? static_cast<float>((now - busy_since_) % kTurnMs) * 360.0f / kTurnMs : 0.0f;
         const D2D1_POINT_2F centre{(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f};
-        if (i == 3) {
-            constexpr float radius = 7.5f;
-            const auto box = D2D1::RectF(centre.x - radius, centre.y - radius, centre.x + radius, centre.y + radius);
-            canvas_.clip(D2D1::RectF(centre.x, box.top - 1, box.right + 1, box.bottom + 1));
-            canvas_.circle(centre, radius, colors.text);
-            canvas_.unclip();
-            canvas_.outline(box, radius, colors.text, 1.4f);
-        } else {
-            canvas_.turned_text(glyphs[i], to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, centre, angle);
-        }
+        // The theme button shows what is on now: a sun in light mode, a moon in dark mode.
+        const wchar_t* const glyph = i < 3 ? glyphs[i] : light_ ? L"\uE706" : L"\uE708";
+        canvas_.turned_text(glyph, to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, centre, angle);
         if (focus_ == rows() + i) canvas_.outline(shape, 8, colors.text);
     }
 

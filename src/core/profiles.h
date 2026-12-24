@@ -25,8 +25,27 @@ struct ProfileMonitor {
 ProfileMonitor profile_monitor(const Settings& settings, int id, const std::string& monitor);
 void set_profile_monitor(Settings& settings, int id, const std::string& monitor, const ProfileMonitor& wanted);
 
-// Saved means applying it would do something, or it was saved by an earlier version.
+// Saved means applying it would do something.
 bool profile_has_content(const Settings& settings, int id);
+
+// What has to come back after a temporary profile: only what it changes.
+ProfileMonitor values_to_return(const ProfileMonitor& wanted, const ProfileMonitor& now);
+// A second temporary profile still goes back to the state before the first.
+void keep_first(ProfileMonitor& kept, const ProfileMonitor& later);
+
+// Which monitors to switch off and on. `wanted_off` is what should be off from now on.
+struct PowerPlan {
+    std::vector<std::wstring> sleep, wake, off_after;
+};
+PowerPlan power_plan(const std::vector<std::wstring>& connected, const std::vector<std::wstring>& wanted_off,
+                     const std::vector<std::wstring>& off_before);
+
+// Taskbar, task switcher, Start and search come to the front on the way to something else:
+// they do not end the program that was in front.
+bool passing_window(std::wstring_view window_class, std::wstring_view program);
+
+// A key has one job: taken from whatever else had it.
+void release_key(Settings& settings, std::string_view binding);
 
 // One screen always stays on: without it there is nothing to turn the others back on with.
 std::vector<bool> keep_one_on(std::vector<bool> off);

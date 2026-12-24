@@ -104,8 +104,15 @@ private:
     // `hold`: what is there now comes back later (after a time, or when the program leaves).
     void apply_profile(int id);
     void apply_profile(int id, bool hold);
+    void apply_now(int id, bool hold);
+    void choose_profile(int id);  // chip, menu or key: again on a temporary one goes back
+    void cancel_pending();
+    void delete_profile(int id);
     void restore_held();
-    void forget_held();
+    void shut_down();  // what Monilux changed for now is given back
+    // What a monitor shows apart from idle dimming and focus mode.
+    int resting_level(const MonitorState& monitor) const;
+    void changed_by_hand(const std::vector<std::wstring>& ids);    void forget_held();
     void watch_programs();
     // controller_focus.cpp
     void set_focus_mode(bool on);
@@ -217,6 +224,9 @@ private:
     std::vector<std::wstring> profile_off_;  // monitors a profile switched off
     int active_profile_ = 0;                 // 0 after any change by hand or by the schedule
     int app_profile_ = 0;                    // brought up by the program in front
+    int pending_profile_ = 0;                // waiting for fresh values before it is applied
+    bool pending_hold_ = false;
+    bool focus_after_unlock_ = false;
     bool focus_ = false;                     // only the screen in use stays bright
     std::wstring focused_;
     std::vector<std::pair<std::wstring, int>> before_focus_;

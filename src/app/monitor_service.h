@@ -58,6 +58,7 @@ public:
     void set_profile_power(const std::vector<std::wstring>& on, const std::vector<std::wstring>& off);
     // Panel changes and read_panel() post `message` with the level in WPARAM.
     void watch_panel(bool watch, UINT message);
+    void flush();  // waits, briefly, until what is queued has been done
     void read_panel(UINT message);
 
 private:

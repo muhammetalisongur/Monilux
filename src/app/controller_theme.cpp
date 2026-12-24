@@ -76,12 +76,14 @@ void Controller::apply_theme(std::optional<bool> night) {
 // Colours and, only if the user chose so, the wallpaper.
 void Controller::show_theme(bool light) {
     set_light_theme(light);
+    update_icon();
+    flyout_.theme_changed();
     const std::string wallpaper = settings_.get("wallpaper", "mode", "leave");
     if (wallpaper == "windows") set_wallpaper(windows_wallpaper(light));
     else if (wallpaper == "own") set_wallpaper(widen(settings_.get("wallpaper", light ? "light" : "dark")));
 }
 
-void Controller::toggle_theme() { show_theme(!apps_are_light()); }
+void Controller::toggle_theme() { show_theme(!light_theme()); }
 
 bool Controller::night_follows() const { return settings_.get_int("night", "follow", 0) != 0; }
 

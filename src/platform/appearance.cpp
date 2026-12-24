@@ -3,11 +3,13 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <atomic>
 #include <chrono>
-#include <thread>
 #include <vector>
 
 #include "core/night_light.h"
+#include "core/worker.h"
+#include "platform/system.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -64,17 +66,30 @@ bool set_night_light(bool on) {
                                       static_cast<DWORD>(changed->size())) == ERROR_SUCCESS;
 }
 
+namespace {
+std::atomic<int> g_wanted{-1};  // the theme on its way to Windows, -1 when none
+}
+
 void set_light_theme(bool light) {
-    // Off the UI thread: the broadcast waits for every window, ours included.
-    static std::jthread worker;
-    worker = std::jthread([value = static_cast<DWORD>(light)] {
+    // Off the UI thread: the broadcast waits for every window, ours included. One worker, so
+    // that a second press never waits for the first; only the latest choice is written.
+    static Worker worker;
+    g_wanted = light;
+    worker.post("theme", [light] {
+        const DWORD value = light;
         write_theme(L"SystemUsesLightTheme", value);
         announce();
         write_theme(L"AppsUseLightTheme", value);
+        int mine = light;
+        g_wanted.compare_exchange_strong(mine, -1);
         announce();
     });
 }
 
+bool light_theme() {
+    const int wanted = g_wanted;
+    return wanted < 0 ? apps_are_light() : wanted != 0;
+}
 void set_wallpaper(const std::wstring& path) {
     if (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     const Com com;

@@ -325,8 +325,14 @@ LRESULT CALLBACK WelcomeWindow::proc(HWND window, UINT message, WPARAM wparam, L
 
 LRESULT WelcomeWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
-    case WM_PAINT:
-        canvas_.paint(window_, dpi_, kWidth, text_.rtl, [this] { draw(); });
+    case WM_SETTINGCHANGE:
+        if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) {
+            light_ = apps_are_light();
+            backdrop_ = style_window(window_, light_, DWMSBT_MAINWINDOW);
+            InvalidateRect(window_, nullptr, FALSE);
+        }
+        return DefWindowProcW(window_, message, wparam, lparam);
+    case WM_PAINT:        canvas_.paint(window_, dpi_, kWidth, text_.rtl, [this] { draw(); });
         return 0;
     case WM_ERASEBKGND:
         return 1;

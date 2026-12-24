@@ -3,6 +3,8 @@
 #include <objbase.h>
 
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <memory>
 
 #include "core/monitor_labels.h"
@@ -145,9 +147,19 @@ void MonitorService::toggle_power(const std::vector<std::wstring>& ids) {
 void MonitorService::set_profile_power(const std::vector<std::wstring>& on, const std::vector<std::wstring>& off) {
     // Each call gets its own place in the queue: a later one must not swallow a wake-up.
     worker_.post("profile-power" + std::to_string(++profile_power_), [this, on, off] {
-        if (!on.empty()) write_power(on, true);
+        if (!on.empty()) {
+            write_power(on, true);
+            Sleep(1500);  // a waking monitor ignores the levels sent to it at once
+        }
         if (!off.empty()) write_power(off, false);
     });
+}
+
+void MonitorService::flush() {
+    const auto done = std::make_shared<std::promise<void>>();
+    auto finished = done->get_future();
+    worker_.post("flush", [done] { done->set_value(); });
+    finished.wait_for(std::chrono::seconds(4));
 }
 
 void MonitorService::watch_panel(bool watch, UINT message) {

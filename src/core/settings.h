@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace monilux {
 
@@ -18,6 +19,8 @@ public:
     int get_int(std::string_view section, std::string_view key, int fallback) const;
     // Line breaks in the value are replaced with spaces.
     void set(std::string_view section, std::string_view key, std::string_view value);
+    std::vector<std::string> keys(std::string_view section) const;
+    void erase_section(std::string_view section);
 
 private:
     using Section = std::map<std::string, std::string, std::less<>>;

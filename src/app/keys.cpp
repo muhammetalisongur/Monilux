@@ -9,7 +9,7 @@ namespace {
 
 constexpr USAGE kConsumerPage = 0x0C;
 constexpr USAGE kBrightnessUp = 0x6F, kBrightnessDown = 0x70;
-constexpr int kProfileKeys = 8;
+constexpr int kProfileKeys = 32;
 constexpr int kFocus = 3;
 constexpr int kFirstProfile = 4;
 constexpr int kActions = kFirstProfile + kProfileKeys;  // brighter, darker, power, focus, profiles

@@ -4,11 +4,13 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "app/language.h"
 #include "app/tray_wheel.h"
 #include "core/flyout_layout.h"
 #include "core/profiles.h"
+#include "platform/appearance.h"
 #include "platform/programs.h"
 #include "platform/system.h"
 #include "../../res/resource.h"
@@ -68,8 +70,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this](int index) {
               const auto ids = saved_profiles();
               if (index >= static_cast<int>(ids.size())) return;
-              if (ids[index] == active_profile_ && held_) restore_held();  // pressed again: back
-              else apply_profile(ids[index]);
+              choose_profile(ids[index]);
           },
           [this](const std::wstring& id) { expand_row(id); },
       }),
@@ -110,20 +111,27 @@ void Controller::show_welcome() {
                    {tr("welcome_step1"), tr("welcome_step2"), tr("welcome_step3"), tr("welcome_step4")}, rtl_language()});
 }
 
+void Controller::shut_down() {
+    locked_ = false;
+    cancel_pending();
+    end_idle();
+    if (focus_) set_focus_mode(false);  // the dimmed screens get their levels back
+    restore_held();
+    // Nobody is left to wake them later.
+    if (!profile_off_.empty()) monitors_.set_profile_power(profile_off_, {});
+    profile_off_.clear();
+}
+
 Controller::~Controller() {
+    shut_down();
     stop_events();
     watch_foreground(false, window_, kForegroundMessage);
     watch_exit(nullptr, window_, kForegroundMessage);
-    // The dimmed screens get their levels back.
-    focus_on({});
-    // Nobody is left to wake them later.
-    if (!profile_off_.empty()) monitors_.set_profile_power(profile_off_, {});
     TrayWheel::stop();
     flyout_.close();
     tray_.remove();
     if (icon_) DestroyIcon(icon_);
 }
-
 void Controller::show_icon(const TrayLook& look) {
     const HICON icon = make_tray_icon(instance_, look);
     if (!icon) return;
@@ -136,9 +144,8 @@ void Controller::show_icon(const TrayLook& look) {
 void Controller::update_icon() {
     TrayLook look = look_;
     look.style = parse_tray_style(settings_.get("tray", "style"));
-    look.light_taskbar = taskbar_is_light();
-    const auto sun = current_sun();
-    look.night = sun && sun->dark();
+    look.light_taskbar = light_theme() == apps_are_light() ? taskbar_is_light() : light_theme();
+    look.night = !light_theme();  // a moon in dark mode, a sun in light mode
     look.scale = 100;
     look.angle = 0;
 
@@ -259,6 +266,8 @@ LevelRange Controller::range_of(const MonitorState& monitor) const {
 }
 
 void Controller::write(const MonitorState& monitor) {
+    // Some monitors wake up on any command: leave a switched off one alone.
+    if (std::find(profile_off_.begin(), profile_off_.end(), monitor.id) != profile_off_.end()) return;
     if (monitor.internal) {
         state_.panel = monitor.percent;
         panel_written_at_ = GetTickCount64();
@@ -282,6 +291,7 @@ void Controller::apply_monitor_settings() {
 void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details) {
     details_ = std::move(*details);
     details_ready_ = true;
+    if (const int id = std::exchange(pending_profile_, 0)) apply_now(id, pending_hold_);
     settings_window_.refresh();
     flyout_.update(rows(), linked_);
 }
@@ -294,10 +304,16 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
             (volume ? details.volume : details.contrast) = percent;
             monitors_.set_feature(row.id, volume ? vcp::kVolume : vcp::kContrast, percent);
         }
+        if (std::exchange(active_profile_, 0)) flyout_.update(rows(), linked_);
         settings_window_.refresh();
         return;
     }
-    active_profile_ = 0;
+    const bool was_active = active_profile_ != 0;
+    std::vector<std::wstring> touched;
+    for (const auto& monitor : state_.monitors) {
+        if (linked_ || monitor.id == row.id) touched.push_back(monitor.id);
+    }
+    changed_by_hand(touched);
     cancel_ramp();
     gate_.changed();
     if (linked_) {
@@ -310,6 +326,7 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
             update_icon();
         }
     }
+    if (was_active) flyout_.update(rows(), linked_);  // the profile's chip goes out
     settings_window_.refresh();
 }
 
@@ -409,7 +426,10 @@ void Controller::show_menu(POINT at) {
         if (!profile_saved(id)) continue;
         if (!separated) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         separated = true;
-        AppendMenuW(menu, MF_STRING, kCommandProfile + id, profile_name(id).c_str());
+        std::wstring name = profile_name(id);
+        // A single & would underline the next letter.
+        for (std::size_t amp = 0; (amp = name.find(L'&', amp)) != std::wstring::npos; amp += 2) name.insert(amp, 1, L'&');
+        AppendMenuW(menu, MF_STRING | (id == active_profile_ ? MF_CHECKED : 0u), kCommandProfile + id, name.c_str());
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCommandExit, tr("exit").c_str());
@@ -451,6 +471,13 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     }
     switch (message) {
+    case WM_ENDSESSION:
+        // Windows may end the process right after this: finish the writes now.
+        if (wparam) {
+            shut_down();
+            monitors_.flush();
+        }
+        return false;
     case kTrayMessage:
         on_tray(wparam, lparam);
         return true;
@@ -475,7 +502,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandSettings) open_settings();
         if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
         if (LOWORD(wparam) == kCommandFocus) set_focus_mode(!focus_);
-        if (LOWORD(wparam) > kCommandProfile) apply_profile(LOWORD(wparam) - kCommandProfile);
+        if (LOWORD(wparam) > kCommandProfile) choose_profile(LOWORD(wparam) - kCommandProfile);
         return true;
     case WM_TIMER:
         if (wparam != kIconTimer) return false;  // the others: controller_events.cpp

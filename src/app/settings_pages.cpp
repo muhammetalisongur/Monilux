@@ -9,6 +9,7 @@
 
 #include "app/key_names.h"
 #include "app/language.h"
+#include "core/profiles.h"
 #include "core/clock_schedule.h"
 #include "platform/system.h"
 
@@ -390,7 +391,9 @@ void Controller::keys_page(std::vector<Item>& items) {
         item.value = binding ? binding_name(*binding) : tr("key_none");
         item.button = tr("key_change");
         item.captured = [this, key = std::string(action.key)](std::optional<KeyBinding> binding) {
-            store("keys", key, binding ? to_string(*binding) : "");
+            const std::string text = binding ? to_string(*binding) : "";
+            release_key(settings_, text);
+            store("keys", key, text);
         };
         items.push_back(item);
     }
