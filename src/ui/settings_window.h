@@ -46,7 +46,7 @@ struct Item {
 };
 
 struct SettingsText {
-    std::wstring title, press_a_key, numbers_only, reserved, needs_modifier, cancel, remove;
+    std::wstring title, press_a_key, numbers_only, reserved, needs_modifier, cancel, remove, hex_only;
 };
 
 struct SettingsModel {

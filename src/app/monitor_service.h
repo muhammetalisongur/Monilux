@@ -30,7 +30,10 @@ struct MonitorDetails {
     std::optional<bool> muted;
     std::optional<int> input;
     std::vector<std::uint8_t> inputs;
+    std::string power;  // power_support()
 };
+
+enum class FullOffTrial { woke, stuck, stayed_on };
 
 struct Snapshot {
     std::vector<MonitorState> monitors;  // left to right
@@ -50,6 +53,12 @@ public:
     void read_details(UINT message);
     void set_feature(const std::wstring& id, std::uint8_t code, int percent);  // contrast, volume
     void set_raw(const std::wstring& id, std::uint8_t code, std::uint32_t value);  // mute, input
+    // Any code, as the user wrote it. Posts `message`, unless it is 0: WPARAM accepted, LPARAM the value read back or -1.
+    void send_code(const std::wstring& id, std::uint8_t code, std::uint32_t value, UINT message);
+    // The value that switches each one off; sleep for one that is not here.
+    void set_off_values(const std::map<std::wstring, std::uint32_t>& values);
+    // Fully off and on again after some seconds; posts `message` with a FullOffTrial in WPARAM.
+    void try_full_off(const std::wstring& id, UINT message);
     void displays_changed();
     void release_panel();
     void set_power(const std::vector<std::wstring>& ids, bool on, DWORD delay_ms);
@@ -74,9 +83,10 @@ private:
     std::map<std::wstring, std::uint32_t> maximum_;
     std::map<std::wstring, std::uint32_t> feature_maximum_;  // key: id + code
     std::map<std::wstring, Capabilities> capabilities_;
+    std::map<std::wstring, std::uint32_t> off_values_;
     bool open_ = false;
     bool com_ = false;
-    unsigned profile_power_ = 0;  // UI thread only
+    unsigned profile_power_ = 0, codes_sent_ = 0;  // UI thread only
     // Last member: its thread stops before the state above goes away.
     Worker worker_;
 };

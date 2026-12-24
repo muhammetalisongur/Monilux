@@ -182,9 +182,16 @@ something that keeps the display on (a video, a call) is running.
 ### Assigning keys
 An assigned key is shown as a chip whose cross takes it away; Delete on the row does the same.
 A key has one job: given to another row it moves there, and the row says what it did before.
-Besides the fixed actions the user can add shortcuts: brighter, darker, a level, or off / on, for
-one monitor or all. The levels appear for 1.8 seconds after such a key, without taking the focus
+Besides the fixed actions the user can add shortcuts of up to eight steps: brightness, contrast,
+volume, input, off / on, night light, theme, a profile, or any VCP code. A press does all steps, or
+the next one each time. VCP codes stay locked until the user accepts a warning. The levels appear for 1.8 seconds after such a key, without taking the focus
 and never over a full-screen program; this can be turned off.
+
+### Switching a monitor off
+The monitor's capabilities decide what is offered. Without VCP `0xD6` there is no off option at all;
+"full off" (value 5) appears only if the monitor lists it, otherwise sleep (4) or the nearest value
+it has is used. Some monitors do not wake from full off, so it can be tried first: Monilux switches
+it off, back on after some seconds, and returns to sleep if it did not answer.
 
 ### Settings pages
 What is used daily comes first and the rest sits in closed sections with a one-line summary. A

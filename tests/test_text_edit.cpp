@@ -59,3 +59,12 @@ TEST_CASE("a time field takes digits and one separator") {
     CHECK(field.text() == L"19.05");
     CHECK_FALSE(field.insert(L"1"));  // five characters at most
 }
+
+TEST_CASE("a digits field takes digits only, a hex field one byte") {
+    TextEdit digits(FieldKind::digits);
+    CHECK_FALSE(digits.insert(L"-1a2.5"));
+    CHECK(digits.text() == L"125");
+    TextEdit hex(FieldKind::hex);
+    CHECK_FALSE(hex.insert(L"xdg6-1"));
+    CHECK(hex.text() == L"D6");
+}

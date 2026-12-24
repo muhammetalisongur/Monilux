@@ -170,8 +170,10 @@ void SettingsWindow::access_text(const std::wstring& id, const std::wstring& val
     }
     if (!index || items_[*index].kind != Item::Kind::field || !items_[*index].submitted) return;
     const auto submitted = items_[*index].submitted;
+    TextEdit typed(items_[*index].field_kind);
+    typed.set(value);  // drops what could not be typed either
     edits_.erase(id);
-    submitted(value);  // it checks what it takes, as with typing
+    submitted(typed.text());
     if (window_) refresh();
 }
 

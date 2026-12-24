@@ -84,7 +84,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this](int page) { return page_items(page); },
           [this] {
               return SettingsText{L"Monilux - " + tr("settings"), tr("key_press"), tr("numbers_only"), tr("key_reserved"),
-                                  tr("key_single"), tr("key_cancel"), tr("remove")};
+                                  tr("key_single"), tr("key_cancel"), tr("remove"), tr("hex_only")};
           },
           [] { return rtl_language(); },
           [this](bool capturing) {
@@ -290,7 +290,9 @@ void Controller::apply_monitor_settings() {
         const std::wstring name = widen(settings_.get(section, "name"));
         monitor.label = name.empty() ? monitor.default_label : name;
         monitor.hidden = settings_.get_int(section, "hidden", 0) != 0;
+        off_values_[monitor.id] = power_off_value(settings_.get(section, "powers"), settings_.get(section, "off") == "full");
     }
+    monitors_.set_off_values(off_values_);
     // The user's order; without one, left to right as they stand.
     std::stable_sort(state_.monitors.begin(), state_.monitors.end(), [this](const MonitorState& a, const MonitorState& b) {
         return settings_.get_int(monitor_section(a.id), "order", 99) < settings_.get_int(monitor_section(b.id), "order", 99);
@@ -300,6 +302,17 @@ void Controller::apply_monitor_settings() {
 void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details) {
     details_ = std::move(*details);
     details_ready_ = true;
+    bool learned = false;  // kept: the lock key has no time to ask
+    for (const MonitorDetails& found : details_) {
+        const std::string section = monitor_section(found.id);
+        if (settings_.get(section, "powers") == found.power) continue;
+        settings_.set(section, "powers", found.power);
+        learned = true;
+    }
+    if (learned) {
+        save_settings(settings_);
+        apply_monitor_settings();
+    }
     if (const int id = std::exchange(pending_profile_, 0)) apply_now(id, pending_hold_);
     settings_window_.refresh();
     flyout_.update(rows(), linked_);
@@ -489,6 +502,12 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case kDetailsMessage:
         on_details(std::unique_ptr<std::vector<MonitorDetails>>(reinterpret_cast<std::vector<MonitorDetails>*>(lparam)));
+        return true;
+    case kCodeMessage:
+        on_code_sent(wparam != 0, static_cast<int>(lparam));
+        return true;
+    case kTrialMessage:
+        on_full_off_trial(static_cast<FullOffTrial>(wparam));
         return true;
     case kForegroundMessage:
         on_foreground(reinterpret_cast<HWND>(wparam));

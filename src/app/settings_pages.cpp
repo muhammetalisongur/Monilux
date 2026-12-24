@@ -190,7 +190,7 @@ void Controller::monitors_page(std::vector<Item>& items) {
     if (!monitor.internal) detail_rows(items, monitor);
     join(items, levels_from);
 
-    if (!monitor.internal) {
+    if (can_power(monitor)) {
         Item power = row(Item::Kind::toggle, L"power", "power_lock");
         power.detail = tr("power_lock_detail");
         power.on = settings_.get_int(section_name, "power", 0) != 0;
@@ -271,8 +271,50 @@ void Controller::monitors_page(std::vector<Item>& items) {
         limit(L"min", "lowest", "min", range.low);
         limit(L"max", "highest", "max", range.high);
         items.push_back(row(Item::Kind::note, L"range.note", "range_detail"));
+        full_off_rows(items, monitor);
     }
     join(items, from);
+}
+
+// Sleep is the safe way; fully off, some monitors no longer listen, so it can be tried first.
+void Controller::full_off_rows(std::vector<Item>& items, const MonitorState& monitor) {
+    const std::string section_name = monitor_section(monitor.id);
+    if (!can_full_off(settings_.get(section_name, "powers"))) return;
+    Item mode = make(Item::Kind::choice, (L"off.mode." + monitor.id).c_str(), tr("off_mode"));
+    mode.options = {tr("off_sleep"), tr("off_full")};
+    mode.selected = settings_.get(section_name, "off") == "full" ? 1 : 0;
+    mode.changed = [this, section_name](int index) {
+        store(section_name, "off", index ? "full" : "");
+        apply_monitor_settings();
+    };
+    items.push_back(mode);
+    items.push_back(make(Item::Kind::note, (L"off.note." + monitor.id).c_str(), tr("off_full_detail")));
+    Item trial = make(Item::Kind::action, (L"off.try." + monitor.id).c_str(), tr("off_try"));
+    trial.detail = tr(trial_monitor_ == monitor.id ? trial_status_.c_str() : "off_try_detail");
+    trial.button = tr("try");
+    trial.quiet = true;
+    trial.enabled = !trying_;
+    trial.clicked = [this, id = monitor.id] {
+        if (std::exchange(trying_, true)) return;
+        trial_monitor_ = id;
+        trial_status_ = "off_trying";
+        monitors_.try_full_off(id, kTrialMessage);
+    };
+    items.push_back(trial);
+}
+
+bool Controller::can_power(const MonitorState& monitor) const {
+    return !monitor.internal && can_switch_off(settings_.get(monitor_section(monitor.id), "powers"));
+}
+
+void Controller::on_full_off_trial(FullOffTrial result) {
+    trying_ = false;
+    trial_status_ = result == FullOffTrial::woke ? "off_woke" : result == FullOffTrial::stuck ? "off_stuck" : "off_ignored";
+    if (result == FullOffTrial::stuck) {  // it would stay dark after every unlock
+        store(monitor_section(trial_monitor_), "off", "");
+        apply_monitor_settings();
+    }
+    settings_window_.refresh();
 }
 
 // Contrast, volume and input: only what the monitor says it has.

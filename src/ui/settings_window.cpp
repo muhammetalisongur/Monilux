@@ -901,7 +901,9 @@ void SettingsWindow::type(const std::wstring& text) {
     const auto edit = edits_.find(focused_field_);
     const auto index = find(focused_field_);
     if (edit == edits_.end() || !index) return;
-    if (!edit->second.insert(text) && items_[*index].field_kind != FieldKind::text) show_hint(focused_field_, text_.numbers_only);
+    if (!edit->second.insert(text) && items_[*index].field_kind != FieldKind::text) {
+        show_hint(focused_field_, items_[*index].field_kind == FieldKind::hex ? text_.hex_only : text_.numbers_only);
+    }
     caret_on_ = true;
     close_list();  // the results no longer match the text
     InvalidateRect(window_, nullptr, FALSE);
@@ -956,6 +958,7 @@ void SettingsWindow::captured_key(unsigned key, unsigned modifiers) {
 
 void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
     const Item item = items_[index];  // callbacks rebuild the rows
+    if (!item.enabled) return;
     switch (item.kind) {
     case Item::Kind::toggle:
         if (item.toggled) item.toggled(!item.on);

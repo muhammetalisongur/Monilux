@@ -62,6 +62,7 @@ void MonitorService::read_details(UINT message) {
             if (supports.supports(vcp::kMute)) {
                 if (const auto value = ddc_.get(display.id, vcp::kMute)) details.muted = (value->current & 0xFF) == 1;
             }
+            details.power = power_support(supports);
             if (supports.inputs.size() > 1) {
                 if (const auto value = ddc_.get(display.id, vcp::kInput)) {
                     details.input = static_cast<int>(value->current & 0xFF);
@@ -96,6 +97,46 @@ void MonitorService::set_raw(const std::wstring& id, std::uint8_t code, std::uin
     });
 }
 
+void MonitorService::send_code(const std::wstring& id, std::uint8_t code, std::uint32_t value, UINT message) {
+    // Its own place in the queue: a key may send the same code twice with different values.
+    worker_.post("code" + std::to_string(++codes_sent_), [this, id, code, value, message] {
+        open_ddc();
+        const bool accepted = ddc_.set(id, code, value);
+        if (!message) return;
+        Sleep(300);
+        const auto now = accepted ? ddc_.get(id, code) : std::nullopt;
+        PostMessageW(window_, message, accepted, now ? static_cast<LPARAM>(now->current) : -1);
+    });
+}
+
+void MonitorService::set_off_values(const std::map<std::wstring, std::uint32_t>& values) {
+    worker_.post("off-values", [this, values] { off_values_ = values; });
+}
+
+void MonitorService::try_full_off(const std::wstring& id, UINT message) {
+    worker_.post("full-off-trial", [this, id, message] {
+        open_ddc();
+        auto result = FullOffTrial::stayed_on;
+        if (ddc_.set(id, vcp::kPower, vcp::kPowerFull)) {
+            Sleep(3000);
+            const auto off = ddc_.get(id, vcp::kPower);
+            if (!off || off->current != vcp::kPowerOn) result = FullOffTrial::stuck;
+            Sleep(3000);
+            // It can leave Windows' list and come back, so its handle is looked up every time.
+            for (int attempt = 0; attempt < 6; ++attempt) {
+                ddc_.open(active_displays());
+                ddc_.set(id, vcp::kPower, vcp::kPowerOn);
+                Sleep(1500);
+                const auto now = ddc_.get(id, vcp::kPower);
+                if (!now || now->current != vcp::kPowerOn) continue;
+                if (result == FullOffTrial::stuck) result = FullOffTrial::woke;
+                break;
+            }
+        }
+        PostMessageW(window_, message, static_cast<WPARAM>(result), 0);
+    });
+}
+
 void MonitorService::displays_changed() {
     worker_.post("displays", [this] {
         ddc_.close();
@@ -114,12 +155,13 @@ void MonitorService::open_ddc() {
 }
 
 void MonitorService::write_power(const std::vector<std::wstring>& ids, bool on) {
-    constexpr std::uint32_t kOn = 1, kOff = 4;
     open_ddc();
     for (const auto& id : ids) {
-        if (!ddc_.set(id, vcp::kPower, on ? kOn : kOff)) {
+        const auto off = off_values_.find(id);
+        const std::uint32_t value = on ? vcp::kPowerOn : off != off_values_.end() ? off->second : vcp::kPowerSleep;
+        if (!ddc_.set(id, vcp::kPower, value)) {
             ddc_.open(active_displays());
-            ddc_.set(id, vcp::kPower, on ? kOn : kOff);
+            ddc_.set(id, vcp::kPower, value);
         }
     }
 }
@@ -138,7 +180,7 @@ void MonitorService::toggle_power(const std::vector<std::wstring>& ids) {
         bool any_on = false;
         for (const auto& id : ids) {
             const auto state = ddc_.get(id, vcp::kPower);
-            if (state && state->current == 1) any_on = true;
+            if (state && state->current == vcp::kPowerOn) any_on = true;
         }
         write_power(ids, !any_on);
     });

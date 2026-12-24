@@ -50,6 +50,8 @@ std::optional<Capabilities> parse_capabilities(std::string_view text) {
                 result.codes.insert(value);
             } else if (depth == 1 && code == vcp::kInput) {
                 result.inputs.push_back(value);
+            } else if (depth == 1 && code == vcp::kPower) {
+                result.powers.push_back(value);
             }
             i += 2;
         } else {
@@ -58,6 +60,44 @@ std::optional<Capabilities> parse_capabilities(std::string_view text) {
     }
     return std::nullopt;  // the group never closed
 }
+
+std::string power_support(const Capabilities& capabilities) {
+    if (!capabilities.supports(vcp::kPower)) return "none";
+    std::string text;
+    for (const std::uint8_t value : capabilities.powers) text += (text.empty() ? "" : ",") + std::to_string(value);
+    return text.empty() ? "any" : text;
+}
+
+namespace {
+
+bool lists(std::string_view support, std::uint32_t wanted) {
+    const std::string value = std::to_string(wanted);
+    for (std::size_t start = 0; start <= support.size();) {
+        const std::size_t end = std::min(support.find(',', start), support.size());
+        if (support.substr(start, end - start) == value) return true;
+        start = end + 1;
+    }
+    return false;
+}
+
+}  // namespace
+
+bool can_switch_off(std::string_view support) {
+    if (support.empty() || support == "any") return true;
+    return lists(support, 2) || lists(support, 3) || lists(support, vcp::kPowerSleep) || lists(support, vcp::kPowerFull);
+}
+
+bool can_full_off(std::string_view support) { return support == "any" || lists(support, vcp::kPowerFull); }
+
+std::uint32_t power_off_value(std::string_view support, bool full) {
+    if (full && can_full_off(support)) return vcp::kPowerFull;
+    for (const std::uint32_t value : {vcp::kPowerSleep, 3u, 2u, vcp::kPowerFull}) {
+        if (lists(support, value)) return value;
+    }
+    return vcp::kPowerSleep;
+}
+
+bool restores_factory(int code) { return code == 0x04 || code == 0x05 || code == 0x06 || code == 0x08 || code == 0x0A; }
 
 int to_percent(std::uint32_t value, std::uint32_t maximum) {
     if (maximum == 0) return 0;

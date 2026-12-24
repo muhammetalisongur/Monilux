@@ -101,7 +101,7 @@ void Controller::step_levels(int notches) {
 std::vector<std::wstring> Controller::power_targets() const {
     std::vector<std::wstring> ids;
     for (const auto& monitor : state_.monitors) {
-        if (!monitor.internal && settings_.get_int(monitor_section(monitor.id), "power", 0)) ids.push_back(monitor.id);
+        if (can_power(monitor) && settings_.get_int(monitor_section(monitor.id), "power", 0)) ids.push_back(monitor.id);
     }
     return ids;
 }

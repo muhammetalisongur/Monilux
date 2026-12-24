@@ -2,11 +2,14 @@
 #include "app/controller.h"
 
 #include <algorithm>
+#include <cwchar>
 
 #include "app/key_names.h"
 #include "app/language.h"
+#include "core/monitor_prefs.h"
 #include "core/profiles.h"
-#include "platform/programs.h"
+#include "core/vcp.h"
+#include "platform/appearance.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -23,6 +26,16 @@ Item make(Item::Kind kind, const std::wstring& id, std::wstring label = {}) {
     return item;
 }
 
+// In the order of ShortcutStep::Action.
+constexpr const char* kActionLabels[] = {"key_up", "key_down", "act_set", "key_power", "act_contrast", "act_volume",
+                                         "act_input", "night_light", "theme", "act_profile", "act_vcp"};
+
+std::wstring hex_byte(int value) {
+    wchar_t text[8];
+    swprintf_s(text, L"%02X", value & 0xFF);
+    return text;
+}
+
 }  // namespace
 
 void Controller::apply_key_settings() {
@@ -34,8 +47,7 @@ void Controller::apply_key_settings() {
                              job("keys", "focus", false)};
     for (const int id : profile_ids(settings_)) jobs.push_back(job(profile_section(id), "key", false));
     for (const Shortcut& shortcut : shortcuts(settings_)) {
-        jobs.push_back({parse_binding(shortcut.key),
-                        shortcut.action == Shortcut::Action::up || shortcut.action == Shortcut::Action::down});
+        jobs.push_back({parse_binding(shortcut.key), shortcut.repeats()});
     }
     keys_->apply(settings_.get_int("keys", "brightness", 1) != 0, jobs);
 }
@@ -81,36 +93,86 @@ void Controller::toggle_power(const std::vector<std::wstring>& ids) {
 
 void Controller::run_shortcut(const Shortcut& shortcut) {
     if (locked_) return;
-    const std::wstring wanted = widen(shortcut.monitor);
-    if (shortcut.action == Shortcut::Action::off) {
+    bool levels = false;
+    if (shortcut.cycle) {
+        levels = run_step(shortcut.steps[next_step_[shortcut.id]++ % shortcut.steps.size()]);
+    } else {
+        for (const ShortcutStep& step : shortcut.steps) levels = run_step(step) || levels;
+    }
+    flyout_.update(rows(), linked_);
+    settings_window_.refresh();
+    if (levels) peek_flyout();
+}
+
+bool Controller::run_step(const ShortcutStep& step) {
+    using Action = ShortcutStep::Action;
+    const std::wstring wanted = widen(step.monitor);
+    if (needs_monitor(step.action) && wanted.empty()) return false;
+    switch (step.action) {
+    case Action::off:
         // One that is off can be missing from the list: a chosen one is asked by its id.
-        if (!wanted.empty()) return toggle_power({wanted});
+        if (!wanted.empty()) {
+            toggle_power({wanted});
+            return false;
+        }
         for (const MonitorState& monitor : state_.monitors) {
-            if (!monitor.internal && std::find(all_switched_.begin(), all_switched_.end(), monitor.id) == all_switched_.end()) {
+            if (can_power(monitor) && std::find(all_switched_.begin(), all_switched_.end(), monitor.id) == all_switched_.end()) {
                 all_switched_.push_back(monitor.id);
             }
         }
-        return toggle_power(all_switched_);
+        toggle_power(all_switched_);
+        return false;
+    case Action::night: {
+        const auto now = night_light();
+        if (step.amount != 0) set_night_light(step.amount == 1);
+        else if (now) set_night_light(!*now);
+        return false;
     }
+    case Action::theme:
+        if (step.amount == 0) toggle_theme();
+        else show_theme(step.amount == 1);
+        return false;
+    case Action::profile:
+        choose_profile(step.amount);
+        return false;
+    case Action::vcp:
+        if (step.code != 0 && settings_.get_int("vcp", "accepted", 0)) {
+            monitors_.send_code(wanted, static_cast<std::uint8_t>(step.code), static_cast<std::uint32_t>(step.amount), 0);
+        }
+        return false;
+    case Action::contrast:
+    case Action::volume:
+    case Action::input: {
+        ProfileMonitor values;
+        (step.action == Action::contrast ? values.contrast : step.action == Action::volume ? values.volume : values.input) = step.amount;
+        for (MonitorState& monitor : state_.monitors) {
+            if (monitor.internal || (!wanted.empty() && monitor.id != wanted)) continue;
+            // Some monitors wake up on any command: leave a switched off one alone.
+            if (std::find(profile_off_.begin(), profile_off_.end(), monitor.id) == profile_off_.end()) set_values(monitor, values);
+        }
+        active_profile_ = 0;
+        return false;
+    }
+    default: break;
+    }
+
     std::vector<std::wstring> touched;
     for (const MonitorState& monitor : state_.monitors) {
         if (wanted.empty() || monitor.id == wanted) touched.push_back(monitor.id);
     }
-    if (touched.empty()) return;
+    if (touched.empty()) return false;
     changed_by_hand(touched);
     cancel_ramp();
     gate_.changed();
     for (MonitorState& monitor : state_.monitors) {
         if (std::find(touched.begin(), touched.end(), monitor.id) == touched.end()) continue;
-        const int change = shortcut.action == Shortcut::Action::up ? shortcut.amount : -shortcut.amount;
-        monitor.percent = shortcut.action == Shortcut::Action::set ? shortcut.amount : std::clamp(monitor.percent + change, 0, 100);
+        const int change = step.action == Action::up ? step.amount : -step.amount;
+        monitor.percent = step.action == Action::set ? step.amount : std::clamp(monitor.percent + change, 0, 100);
         write(monitor);
     }
     if (wanted.empty()) move_panel(linked_level());
     update_icon();
-    flyout_.update(rows(), linked_);
-    settings_window_.refresh();
-    peek_flyout();
+    return true;
 }
 
 POINT Controller::flyout_anchor() const {
@@ -127,16 +189,38 @@ void Controller::peek_flyout() {
     flyout_.peek(rows(), linked_, flyout_anchor());
 }
 
-std::wstring Controller::shortcut_name(const Shortcut& shortcut) const {
-    constexpr const char* labels[] = {"key_up", "key_down", "act_set", "key_power"};
-    std::wstring name = tr(labels[static_cast<int>(shortcut.action)]);
-    if (shortcut.action == Shortcut::Action::set) name += L": " + std::to_wstring(shortcut.amount) + L"%";
-    std::wstring monitor = tr("all_monitors");
+std::wstring Controller::monitor_name(const std::string& id) const {
+    if (id.empty()) return tr("all_monitors");
     for (const MonitorState& known : state_.monitors) {
-        if (known.id == widen(shortcut.monitor)) monitor = known.label;
+        if (known.id == widen(id)) return known.label;
     }
-    if (!shortcut.monitor.empty() && monitor == tr("all_monitors")) monitor = tr("monitor");  // not connected now
-    return name + L"  \u00B7  " + monitor;
+    const std::wstring own = widen(settings_.get(monitor_section(widen(id)), "name"));
+    return own.empty() ? tr("monitor") : own;  // not connected now
+}
+
+std::wstring Controller::step_name(const ShortcutStep& step) const {
+    using Action = ShortcutStep::Action;
+    const std::wstring percent = L": " + std::to_wstring(step.amount) + L"%";
+    std::wstring name = tr(kActionLabels[static_cast<int>(step.action)]);
+    switch (step.action) {
+    case Action::set:
+    case Action::contrast:
+    case Action::volume: name += percent; break;
+    case Action::input: if (step.amount) name += L": " + input_name(static_cast<std::uint8_t>(step.amount)); break;
+    case Action::night: name += L": " + tr(step.amount == 0 ? "switch_over" : step.amount == 1 ? "turn_on" : "turn_off"); break;
+    case Action::theme: name += L": " + tr(step.amount == 0 ? "switch_over" : step.amount == 1 ? "theme_light" : "theme_dark"); break;
+    case Action::profile: if (step.amount) name += L": " + profile_name(step.amount); break;
+    case Action::vcp: name += L": " + hex_byte(step.code) + L" = " + std::to_wstring(step.amount); break;
+    default: break;
+    }
+    if (for_a_monitor(step.action)) name += L"  \u00B7  " + monitor_name(step.monitor);
+    return name;
+}
+
+std::wstring Controller::shortcut_name(const Shortcut& shortcut) const {
+    std::wstring name = step_name(shortcut.steps.front());
+    if (shortcut.steps.size() > 1) name += L"  +" + std::to_wstring(shortcut.steps.size() - 1);
+    return name;
 }
 
 std::wstring Controller::owner_name(const KeyOwner& owner) const {
@@ -219,6 +303,18 @@ void Controller::keys_page(std::vector<Item>& items) {
     items.push_back(invert);
 }
 
+void Controller::edit_shortcut(int id, const std::function<void(Shortcut&)>& edit) {
+    for (Shortcut& found : shortcuts(settings_)) {
+        if (found.id != id) continue;
+        edit(found);
+        save_shortcut(settings_, found);
+    }
+    next_step_.erase(id);
+    code_status_.clear();
+    save_settings(settings_);
+    apply_key_settings();
+}
+
 // The user's own: closed, one line says everything; open, it is put together from plain choices.
 void Controller::shortcut_rows(std::vector<Item>& items) {
     for (const Shortcut& shortcut : shortcuts(settings_)) {
@@ -227,54 +323,28 @@ void Controller::shortcut_rows(std::vector<Item>& items) {
         if (!section(items, L"shortcut" + suffix, shortcut_name(shortcut), binding ? binding_name(*binding) : tr("key_none"))) continue;
         const std::size_t from = items.size();
         items.push_back(key_row(L"shortcut.key" + suffix, tr("shortcut"), shortcut_section(shortcut.id), "key"));
+        for (std::size_t i = 0; i < shortcut.steps.size(); ++i) step_rows(items, shortcut, i);
 
-        const auto change = [this, id = shortcut.id](auto&& edit) {
-            for (Shortcut& found : shortcuts(settings_)) {
-                if (found.id != id) continue;
-                edit(found);
-                save_shortcut(settings_, found);
-            }
-            save_settings(settings_);
-            apply_key_settings();
-        };
-        Item action = make(Item::Kind::choice, L"shortcut.action" + suffix, tr("action"));
-        action.options = {tr("key_up"), tr("key_down"), tr("act_set"), tr("key_power")};
-        action.selected = static_cast<int>(shortcut.action);
-        action.changed = [change](int index) {
-            change([&](Shortcut& found) {
-                const auto wanted = static_cast<Shortcut::Action>(std::clamp(index, 0, 3));
-                const auto steps = [](Shortcut::Action value) { return value == Shortcut::Action::up || value == Shortcut::Action::down; };
-                // A level makes no sense as a step, nor the other way round.
-                if (steps(wanted) != steps(found.action)) found.amount = steps(wanted) ? 10 : 50;
-                found.action = wanted;
-            });
-        };
-        items.push_back(action);
-
-        std::vector<std::string> ids{""};
-        Item where = make(Item::Kind::choice, L"shortcut.monitor" + suffix, tr("which_monitor"));
-        where.options.push_back(tr("all_monitors"));
-        for (const MonitorState& monitor : state_.monitors) {
-            if (shortcut.action == Shortcut::Action::off && monitor.internal) continue;  // it cannot be switched off alone
-            ids.push_back(narrow(monitor.id));
-            where.options.push_back(monitor.label);
-            if (ids.back() == shortcut.monitor) where.selected = static_cast<int>(ids.size()) - 1;
+        if (shortcut.steps.size() > 1) {
+            Item cycle = make(Item::Kind::toggle, L"shortcut.cycle" + suffix, tr("step_next"));
+            cycle.detail = tr("step_next_detail");
+            cycle.on = shortcut.cycle;
+            cycle.toggled = [this, id = shortcut.id](bool on) { edit_shortcut(id, [&](Shortcut& found) { found.cycle = on; }); };
+            items.push_back(cycle);
         }
-        where.changed = [change, ids](int index) {
-            if (index >= 0 && index < static_cast<int>(ids.size())) change([&](Shortcut& found) { found.monitor = ids[index]; });
-        };
-        items.push_back(where);
-
-        if (shortcut.action != Shortcut::Action::off) {
-            const bool level = shortcut.action == Shortcut::Action::set;
-            Item amount = make(Item::Kind::slider, L"shortcut.amount" + suffix, tr(level ? "brightness" : "step_size"));
-            amount.level = shortcut.amount;
-            amount.changed = [this, id = shortcut.id](int value) {  // read when the key is used: nothing to register again
-                store(shortcut_section(id), "amount", std::to_string(value));
+        if (shortcut.steps.size() < kMaxSteps) {
+            Item more = make(Item::Kind::action, L"shortcut.more" + suffix, tr("step_add"));
+            more.button = tr("add");
+            more.quiet = true;
+            more.clicked = [this, id = shortcut.id, count = shortcut.steps.size()] {
+                edit_shortcut(id, [](Shortcut& found) { found.steps.emplace_back(); });
+                const std::wstring step = L"shortcut.step." + std::to_wstring(id) + L".";
+                for (std::size_t i = 1; i <= count; ++i) open_.erase(step + std::to_wstring(i));
+                open_.insert(step + std::to_wstring(count + 1));  // only the new one is open
             };
-            items.push_back(amount);
+            items.push_back(more);
         }
-        Item remove = make(Item::Kind::action, L"shortcut.remove" + suffix);
+        Item remove = make(Item::Kind::action, L"shortcut.remove" + suffix, tr("shortcut_remove"));
         remove.button = tr("remove");
         remove.quiet = true;
         remove.clicked = [this, id = shortcut.id] {
@@ -295,6 +365,187 @@ void Controller::shortcut_rows(std::vector<Item>& items) {
         apply_key_settings();
     };
     items.push_back(add);
+}
+
+// One step: what it does, to which monitor, and the value that goes with it.
+void Controller::step_rows(std::vector<Item>& items, const Shortcut& shortcut, std::size_t index) {
+    using Action = ShortcutStep::Action;
+    const ShortcutStep step = shortcut.steps[index];
+    const std::wstring suffix = L"." + std::to_wstring(shortcut.id) + L"." + std::to_wstring(index + 1);
+    const auto change = [this, id = shortcut.id, index](auto&& edit) {
+        edit_shortcut(id, [&](Shortcut& found) {
+            if (index < found.steps.size()) edit(found.steps[index]);
+        });
+    };
+    // Read when the key is used: there is nothing to register again while a slider moves.
+    const auto keep = [this, id = shortcut.id, index](const char* name, int value) {
+        store(shortcut_section(id), step_key(name, index), std::to_string(value));
+    };
+
+    // Several steps: one line each, opened to change it.
+    const bool several = shortcut.steps.size() > 1;
+    if (several && !section(items, L"shortcut.step" + suffix, std::to_wstring(index + 1) + L".  " + step_name(step), {})) return;
+
+    std::vector<std::string> external;
+    for (const MonitorState& monitor : state_.monitors) {
+        if (!monitor.internal) external.push_back(narrow(monitor.id));
+    }
+    Item action = make(Item::Kind::choice, L"shortcut.action" + suffix, tr("action"));
+    for (const char* label : kActionLabels) action.options.push_back(tr(label));
+    action.selected = static_cast<int>(step.action);
+    action.changed = [change, external, saved = saved_profiles()](int picked) {
+        const auto wanted = static_cast<Action>(std::clamp(picked, 0, static_cast<int>(std::size(kActionLabels)) - 1));
+        change([&](ShortcutStep& found) {
+            if (wanted == found.action) return;
+            const bool steps = found.action == Action::up || found.action == Action::down;
+            if (!steps || default_amount(wanted) != default_amount(found.action)) found.amount = default_amount(wanted);
+            found.action = wanted;
+            if (!for_a_monitor(wanted)) found.monitor.clear();
+            const bool known = std::find(external.begin(), external.end(), found.monitor) != external.end();
+            if (external_only(wanted) && !known) found.monitor = needs_monitor(wanted) && !external.empty() ? external.front() : "";
+            if (wanted == Action::profile && !saved.empty()) found.amount = saved.front();
+        });
+    };
+    items.push_back(action);
+
+    if (for_a_monitor(step.action)) {
+        std::vector<std::string> ids;
+        Item where = make(Item::Kind::choice, L"shortcut.monitor" + suffix, tr("which_monitor"));
+        if (!needs_monitor(step.action)) ids.push_back("");
+        for (const MonitorState& monitor : state_.monitors) {
+            if (step.action == Action::off && !can_power(monitor)) continue;
+            if (!monitor.internal || !external_only(step.action)) ids.push_back(narrow(monitor.id));
+        }
+        // One that is not connected now stays chosen.
+        if (std::find(ids.begin(), ids.end(), step.monitor) == ids.end()) ids.push_back(step.monitor);
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            where.options.push_back(ids[i].empty() && needs_monitor(step.action) ? tr("choose") : monitor_name(ids[i]));
+            if (ids[i] == step.monitor) where.selected = static_cast<int>(i);
+        }
+        where.changed = [change, ids](int picked) {
+            if (picked < 0 || picked >= static_cast<int>(ids.size())) return;
+            change([&](ShortcutStep& found) {
+                if (found.action == Action::input && found.monitor != ids[picked]) found.amount = 0;  // it has its own inputs
+                found.monitor = ids[picked];
+            });
+        };
+        items.push_back(where);
+    }
+
+    // A choice between values: `values` holds what each option stands for.
+    const auto choice = [&](const char* label, std::vector<std::wstring> options, std::vector<int> values) {
+        Item item = make(Item::Kind::choice, L"shortcut.value" + suffix, tr(label));
+        const auto now = std::find(values.begin(), values.end(), step.amount);
+        if (now == values.end()) {
+            options.insert(options.begin(), tr("choose"));
+            values.insert(values.begin(), step.amount);
+        } else {
+            item.selected = static_cast<int>(now - values.begin());
+        }
+        item.options = std::move(options);
+        item.changed = [change, values](int picked) {
+            if (picked >= 0 && picked < static_cast<int>(values.size())) change([&](ShortcutStep& found) { found.amount = values[picked]; });
+        };
+        items.push_back(item);
+    };
+    const auto slider = [&](const char* label) {
+        Item item = make(Item::Kind::slider, L"shortcut.amount" + suffix, tr(label));
+        item.level = step.amount;
+        item.changed = [keep](int value) { keep("amount", value); };
+        items.push_back(item);
+    };
+    switch (step.action) {
+    case Action::up:
+    case Action::down: slider("step_size"); break;
+    case Action::set: slider("brightness"); break;
+    case Action::contrast: slider("contrast"); break;
+    case Action::volume: slider("volume"); break;
+    case Action::off: break;
+    case Action::night: choice("night_light", {tr("switch_over"), tr("turn_on"), tr("turn_off")}, {0, 1, 2}); break;
+    case Action::theme: choice("theme", {tr("switch_over"), tr("theme_light"), tr("theme_dark")}, {0, 1, 2}); break;
+    case Action::profile: {
+        const auto saved = saved_profiles();
+        if (saved.empty()) {
+            items.push_back(make(Item::Kind::note, L"shortcut.none" + suffix, tr("profile_none")));
+            break;
+        }
+        std::vector<std::wstring> names;
+        for (const int id : saved) names.push_back(profile_name(id));
+        choice("profile", names, saved);
+        break;
+    }
+    case Action::input: {
+        load_details();
+        std::vector<std::wstring> names;
+        std::vector<int> values;
+        for (const MonitorDetails& details : details_) {
+            if (narrow(details.id) != step.monitor) continue;
+            for (const std::uint8_t input : details.inputs) {
+                names.push_back(input_name(input));
+                values.push_back(input);
+            }
+        }
+        if (names.empty()) items.push_back(make(Item::Kind::note, L"shortcut.none" + suffix, tr(details_ready_ ? "input_none" : "refreshing")));
+        else choice("input", names, values);
+        break;
+    }
+    case Action::vcp: {
+        items.push_back(make(Item::Kind::note, L"vcp.warning" + suffix, tr("vcp_warning")));
+        const Item accept = toggle((L"vcp.accept" + suffix).c_str(), "vcp_accept", "vcp", "accepted", false);
+        items.push_back(accept);
+        if (!accept.on) break;  // until then the key sends nothing either
+        const auto field = [&](const wchar_t* id, const char* label, FieldKind kind, std::wstring value, int base, const char* name) {
+            Item item = make(Item::Kind::field, id + suffix, tr(label));
+            item.field_kind = kind;
+            item.value = value;
+            item.submitted = [this, keep, base, name, shown = value](const std::wstring& text) {
+                if (text == shown || text.empty()) return;
+                keep(name, static_cast<int>(std::min(std::wcstoul(text.c_str(), nullptr, base), base == 16 ? 0xFFul : 0xFFFFul)));
+                code_status_.clear();
+                settings_window_.refresh();
+            };
+            return item;
+        };
+        Item code = field(L"vcp.code", "vcp_code", FieldKind::hex, hex_byte(step.code), 16, "code");
+        code.detail = tr("vcp_code_detail");
+        items.push_back(code);
+        items.push_back(field(L"vcp.value", "vcp_value", FieldKind::digits, std::to_wstring(step.amount), 10, "amount"));
+        if (restores_factory(step.code)) items.push_back(make(Item::Kind::note, L"vcp.factory" + suffix, tr("vcp_factory")));
+        Item send = make(Item::Kind::action, L"vcp.try" + suffix, tr("vcp_try"));
+        send.detail = code_row_ == suffix ? code_status_ : L"";
+        send.button = tr("try");
+        send.quiet = true;
+        send.enabled = step.code != 0 && !step.monitor.empty();
+        send.clicked = [this, suffix, id = shortcut.id, index] {
+            for (const Shortcut& found : shortcuts(settings_)) {
+                if (found.id != id || index >= found.steps.size() || found.steps[index].action != Action::vcp || !found.steps[index].code) continue;
+                code_row_ = suffix;
+                code_status_ = tr("refreshing");
+                monitors_.send_code(widen(found.steps[index].monitor), static_cast<std::uint8_t>(found.steps[index].code),
+                                    static_cast<std::uint32_t>(found.steps[index].amount), kCodeMessage);
+            }
+        };
+        items.push_back(send);
+        break;
+    }
+    }
+    if (!several) return;
+    Item remove = make(Item::Kind::action, L"shortcut.step.remove" + suffix, tr("step_remove"));
+    remove.button = tr("remove");
+    remove.quiet = true;
+    remove.clicked = [this, id = shortcut.id, index] {
+        edit_shortcut(id, [&](Shortcut& found) {
+            if (found.steps.size() > 1 && index < found.steps.size()) found.steps.erase(found.steps.begin() + static_cast<std::ptrdiff_t>(index));
+        });
+        for (int i = 1; i <= kMaxSteps; ++i) open_.erase(L"shortcut.step." + std::to_wstring(id) + L"." + std::to_wstring(i));
+    };
+    items.push_back(remove);
+}
+
+void Controller::on_code_sent(bool accepted, int value) {
+    code_status_ = tr(accepted ? "vcp_sent" : "vcp_refused");
+    if (accepted && value >= 0) code_status_ += L"  \u00B7  " + tr("vcp_now") + L" " + std::to_wstring(value);
+    settings_window_.refresh();
 }
 
 }  // namespace monilux

@@ -440,7 +440,7 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
     Item mode = make(Item::Kind::segments, L"profile.mode" + suffix);
     mode.joined = true;
     mode.options = {tr("leave"), tr("profile_set")};
-    if (!monitor.internal) mode.options.push_back(tr("turn_off"));
+    if (can_power(monitor) || wanted.off) mode.options.push_back(tr("turn_off"));
     mode.selected = chosen;
     mode.changed = [this, change, current = current_values(monitor)](int picked) {
         change([&](ProfileMonitor& values) {

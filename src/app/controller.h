@@ -30,6 +30,8 @@ inline constexpr UINT kDetailsMessage = WM_APP + 14;
 inline constexpr UINT kUpdateMessage = WM_APP + 16;
 inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8, kBreakTimer = 9;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
+inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
+inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
 // Which half of the day it is, and the seconds until that may change.
@@ -90,6 +92,16 @@ private:
     std::wstring owner_name(const KeyOwner& owner) const;
     void on_key(int job);
     void run_shortcut(const Shortcut& shortcut);
+    bool run_step(const ShortcutStep& step);  // true when levels changed
+    void step_rows(std::vector<Item>& items, const Shortcut& shortcut, std::size_t index);
+    std::wstring step_name(const ShortcutStep& step) const;
+    std::wstring monitor_name(const std::string& id) const;
+    bool can_power(const MonitorState& monitor) const;  // as far as the monitor said
+    void edit_shortcut(int id, const std::function<void(Shortcut&)>& edit);
+    void on_code_sent(bool accepted, int value);
+    // settings_pages.cpp
+    void full_off_rows(std::vector<Item>& items, const MonitorState& monitor);
+    void on_full_off_trial(FullOffTrial result);
     void toggle_screens();
     void toggle_power(const std::vector<std::wstring>& ids);
     void screens_off();
@@ -210,6 +222,12 @@ private:
     bool locked_ = false;
     // A monitor that is off can drop out of the list: remember what was switched.
     std::vector<std::wstring> switched_, all_switched_;
+    std::map<std::wstring, std::uint32_t> off_values_;  // what switches each monitor off
+    std::wstring trial_monitor_;           // full off is, or was, tried on this one
+    std::string trial_status_;             // a string key
+    bool trying_ = false;
+    std::map<int, std::size_t> next_step_;  // shortcuts that do one step at a time
+    std::wstring code_status_, code_row_;   // what became of a tried code, and beside which row
     bool paused_ = false;  // the schedule, until resumed or Monilux starts again
     bool watching_panel_ = false;
     ULONGLONG panel_written_at_ = 0;  // our own panel writes come back as events
