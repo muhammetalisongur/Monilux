@@ -10,6 +10,7 @@
 #include "app/tray.h"
 #include "app/tray_icons.h"
 #include "core/monitor_prefs.h"
+#include "core/profiles.h"
 #include "core/refresh_gate.h"
 #include "core/schedule_list.h"
 #include "core/settings.h"
@@ -25,7 +26,8 @@ namespace monilux {
 inline constexpr UINT kSearchMessage = WM_APP + 13;
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
 inline constexpr UINT kUpdateMessage = WM_APP + 16;
-inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7;
+inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8;
+inline constexpr UINT kForegroundMessage = WM_APP + 17;
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
 // Which half of the day it is, and the seconds until that may change.
@@ -97,8 +99,17 @@ private:
     std::wstring profile_name(int id) const;
     bool profile_saved(int id) const;
     void capture_profile(int id);
+    // `hold`: what is there now comes back later (after a time, or when the program leaves).
     void apply_profile(int id);
-    void profiles_page(std::vector<Item>& items);
+    void apply_profile(int id, bool hold);
+    void restore_held();
+    void forget_held();
+    void watch_programs();
+    void on_foreground(HWND window);
+    ProfileMonitor current_values(const MonitorState& monitor) const;
+    void set_values(MonitorState& monitor, const ProfileMonitor& values);
+    void profile_monitor_rows(std::vector<Item>& items, int id, const MonitorState& monitor);
+    void profile_auto_rows(std::vector<Item>& items, int id);    void profiles_page(std::vector<Item>& items);
     // controller_theme.cpp
     std::optional<DayNight> day_night() const;
     std::int64_t apply_appearance();
@@ -187,6 +198,15 @@ private:
     std::string update_status_;  // a string key, empty when there is nothing to say
     std::string newer_;          // version of a newer release
     std::vector<std::pair<std::wstring, int>> before_idle_;
+    // What was there before a profile that is only for a while.
+    struct Held {
+        std::vector<std::pair<std::wstring, ProfileMonitor>> monitors;
+        std::optional<bool> night, light;
+    };
+    std::optional<Held> held_;
+    std::vector<std::wstring> profile_off_;  // monitors a profile switched off
+    int active_profile_ = 0;                 // 0 after any change by hand or by the schedule
+    int app_profile_ = 0;                    // brought up by the program in front
     MonitorService monitors_;
     Flyout flyout_;
     SettingsWindow settings_window_;

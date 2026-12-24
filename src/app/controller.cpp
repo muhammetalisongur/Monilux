@@ -9,6 +9,7 @@
 #include "app/tray_wheel.h"
 #include "core/flyout_layout.h"
 #include "core/profiles.h"
+#include "platform/programs.h"
 #include "platform/system.h"
 #include "../../res/resource.h"
 
@@ -93,6 +94,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
     refresh();
     start_events();
     arm_idle();
+    watch_programs();
     if (!settings_.get_int("general", "welcomed", 0)) show_welcome();
 }
 
@@ -103,6 +105,10 @@ void Controller::show_welcome() {
 
 Controller::~Controller() {
     stop_events();
+    watch_foreground(false, window_, kForegroundMessage);
+    watch_exit(nullptr, window_, kForegroundMessage);
+    // Nobody is left to wake them later.
+    if (!profile_off_.empty()) monitors_.set_profile_power(profile_off_, {});
     TrayWheel::stop();
     flyout_.close();
     tray_.remove();
@@ -251,6 +257,7 @@ void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details
 }
 
 void Controller::level_from_user(int row, int percent) {
+    active_profile_ = 0;
     cancel_ramp();
     gate_.changed();
     if (linked_) {
@@ -412,6 +419,9 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case kDetailsMessage:
         on_details(std::unique_ptr<std::vector<MonitorDetails>>(reinterpret_cast<std::vector<MonitorDetails>*>(lparam)));
+        return true;
+    case kForegroundMessage:
+        on_foreground(reinterpret_cast<HWND>(wparam));
         return true;
     case kOpenSettingsMessage:
         open_settings();

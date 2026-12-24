@@ -54,6 +54,8 @@ public:
     void release_panel();
     void set_power(const std::vector<std::wstring>& ids, bool on, DWORD delay_ms);
     void toggle_power(const std::vector<std::wstring>& ids);
+    // A profile's choice; it does not replace a pending lock or unlock.
+    void set_profile_power(const std::vector<std::wstring>& on, const std::vector<std::wstring>& off);
     // Panel changes and read_panel() post `message` with the level in WPARAM.
     void watch_panel(bool watch, UINT message);
     void read_panel(UINT message);
@@ -73,6 +75,7 @@ private:
     std::map<std::wstring, Capabilities> capabilities_;
     bool open_ = false;
     bool com_ = false;
+    unsigned profile_power_ = 0;  // UI thread only
     // Last member: its thread stops before the state above goes away.
     Worker worker_;
 };

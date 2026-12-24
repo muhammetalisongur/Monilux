@@ -1,0 +1,23 @@
+#pragma once
+
+#include <windows.h>
+
+#include <string>
+#include <vector>
+
+namespace monilux {
+
+// File name of the program a window belongs to, empty when it cannot be asked.
+std::wstring program_of(HWND window);
+// The programs that have a window on the desktop now, sorted, each once; our own left out.
+std::vector<std::wstring> open_programs();
+
+// Posts `message` to `window`, with the new foreground window in WPARAM, while `watch` is on.
+// Windows reports the change itself: nothing is asked in between.
+void watch_foreground(bool watch, HWND window, UINT message);
+
+// Posts message with a zero WPARAM once, when the program of of ends: Windows does not
+// always report a new foreground window then. A null of stops waiting.
+void watch_exit(HWND of, HWND window, UINT message);
+
+}  // namespace monilux

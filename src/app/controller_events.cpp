@@ -71,7 +71,7 @@ void Controller::stop_events() {
     WTSUnRegisterSessionNotification(window_);
     keys_.reset();
     end_idle();
-    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer}) KillTimer(window_, timer);
+    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer}) KillTimer(window_, timer);
 }
 
 void Controller::apply_key_settings() {
@@ -101,6 +101,7 @@ void Controller::on_brightness_key(int direction) {
 
 void Controller::step_levels(int notches) {
     if (locked_) return;
+    active_profile_ = 0;
     cancel_ramp();
     gate_.changed();
     const int step = std::clamp(settings_.get_int("keys", "step", 5), 1, 25);
@@ -156,7 +157,8 @@ void Controller::run_schedule() {
     daily_update_check();
     // Nothing changes under a game or a film. Looked at again a minute later, only then.
     const bool paused = settings_.get_int("general", "pause_fullscreen", 1) != 0 && full_screen_in_front();
-    const std::int64_t wait = paused || dimmed_ ? 60 : std::min(apply_brightness(), apply_appearance());
+    // A profile that is only for a while is not overwritten by the schedule meanwhile.
+    const std::int64_t wait = paused || dimmed_ || held_ ? 60 : std::min(apply_brightness(), apply_appearance());
     SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
                         nullptr, 1000);
 }
@@ -231,6 +233,8 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         } else if (wparam == kScreenOffTimer) {
             KillTimer(window_, kScreenOffTimer);
             DefWindowProcW(window_, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+        } else if (wparam == kProfileTimer) {
+            restore_held();
         } else if (wparam == kRampTimer) {
             step_ramp();
         } else if (wparam == kSunTimer) {

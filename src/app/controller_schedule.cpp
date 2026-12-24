@@ -77,6 +77,7 @@ std::int64_t Controller::apply_brightness() {
 }
 
 void Controller::apply_entry(const ScheduleEntry& entry) {
+    active_profile_ = 0;
     const bool own = settings_.get_int("schedule", "per_monitor", 0) != 0;
     cancel_ramp();
     gate_.changed();

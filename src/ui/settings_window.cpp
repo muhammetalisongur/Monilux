@@ -562,7 +562,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         for (std::size_t o = 0; o < item.options.size(); ++o) {
             const D2D1_RECT_F cell = rect(control.left + o * width + 3, control.top + 3, control.left + (o + 1) * width - 3, control.bottom - 3);
             const bool chosen = static_cast<int>(o) == item.selected;
-            canvas_.text(item.options[o], cell, chosen ? Canvas::Font::strong : Canvas::Font::text,
+            canvas_.text(item.options[o], cell, item.glyphs ? Canvas::Font::icon : chosen ? Canvas::Font::strong : Canvas::Font::text,
                          chosen ? D2D1::ColorF(0x1B1B1F) : colors.text, Canvas::Align::center);
         }
         return;

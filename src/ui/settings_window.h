@@ -32,6 +32,7 @@ struct Item {
     bool enabled = true;
     bool quiet = false;    // action: a secondary button
     bool joined = false;   // part of the card above
+    bool glyphs = false;   // segments: the options are icon-font symbols
     FieldKind field_kind = FieldKind::text;
 
     std::function<void(bool)> toggled;
