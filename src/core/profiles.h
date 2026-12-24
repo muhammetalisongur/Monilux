@@ -34,6 +34,7 @@ std::vector<bool> keep_one_on(std::vector<bool> off);
 // The picture of a profile: its own choice, or one that fits its place in the list.
 inline constexpr int kProfileIcons = 10;
 int profile_icon(const Settings& settings, int id);  // 0 .. kProfileIcons - 1
+wchar_t profile_glyph(int icon);                     // its symbol in the Windows icon font
 
 // Programs, by file name without regard to case, that bring a profile up while in front.
 std::vector<std::string> profile_apps(const Settings& settings, int id);

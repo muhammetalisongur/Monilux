@@ -110,6 +110,12 @@ int profile_icon(const Settings& settings, int id) {
     return (std::max(id, 1) - 1) % kProfileIcons;
 }
 
+wchar_t profile_glyph(int icon) {
+    // Briefcase, film, game pad, sun, moon, book, microphone, music, code, coffee.
+    constexpr wchar_t kGlyphs[kProfileIcons] = {0xE821, 0xE8B2, 0xE7FC, 0xE706, 0xE708, 0xE736, 0xE720, 0xEC4F, 0xE943, 0xEC32};
+    return kGlyphs[std::clamp(icon, 0, kProfileIcons - 1)];
+}
+
 std::vector<std::string> profile_apps(const Settings& settings, int id) {
     const std::string text = settings.get(profile_section(id), "apps");
     std::vector<std::string> apps;

@@ -48,7 +48,9 @@ public:
 private:
     std::vector<FlyoutRow> rows() const;
     int linked_level() const;
-    void level_from_user(int row, int percent);
+    void level_from_user(const FlyoutRow& row, int percent);
+    void expand_row(const std::wstring& id);
+    void load_details();  // contrast, volume and inputs, once
     void set_all(int percent);
     void move_panel(int percent);
     std::vector<int> saved_profiles() const;
@@ -181,6 +183,7 @@ private:
     std::string search_status_;  // a string key, empty when there is nothing to say
     bool search_busy_ = false;
     std::vector<MonitorDetails> details_;
+    std::vector<std::wstring> expanded_;  // monitors with their further sliders in the flyout
     bool details_requested_ = false;
     bool details_ready_ = false;  // the answer is in, even if it is empty
     std::wstring selected_monitor_;  // on the Monitors page

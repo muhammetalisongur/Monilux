@@ -41,13 +41,15 @@ Controller::Controller(HINSTANCE instance, HWND window)
       flyout_({
           [this] {
               FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("one_slider"), tr("each_monitor"), tr("read_again"),
-                              tr("settings"), tr("toggle_theme"), rtl_language(), {}};
-              for (const int id : saved_profiles()) text.profiles.push_back(profile_name(id));
+                              tr("settings"), tr("toggle_theme"), tr("contrast"), tr("volume"), rtl_language(), {}};
+              for (const int id : saved_profiles()) {
+                  text.profiles.push_back({profile_glyph(profile_icon(settings_, id)), profile_name(id), id == active_profile_});
+              }
               return text;
           },
           [this] { open_settings(); },
           [this] { toggle_theme(); },
-          [this](int row, int percent) { level_from_user(row, percent); },
+          [this](const FlyoutRow& row, int percent) { level_from_user(row, percent); },
           [this] {
               linked_ = !linked_;
               settings_.set("flyout", "linked", linked_ ? "1" : "0");
@@ -64,8 +66,11 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [this](int index) {
               const auto ids = saved_profiles();
-              if (index < static_cast<int>(ids.size())) apply_profile(ids[index]);
+              if (index >= static_cast<int>(ids.size())) return;
+              if (ids[index] == active_profile_ && held_) restore_held();  // pressed again: back
+              else apply_profile(ids[index]);
           },
+          [this](const std::wstring& id) { expand_row(id); },
       }),
       settings_window_({
           [this] { return page_names(); },
@@ -214,9 +219,29 @@ std::vector<FlyoutRow> Controller::rows() const {
     if (linked_ && !state_.monitors.empty()) return {{tr("all_monitors"), linked_level()}};
     std::vector<FlyoutRow> result;
     for (const auto& monitor : state_.monitors) {
-        if (!monitor.hidden) result.push_back({monitor.label, monitor.percent});
+        if (monitor.hidden) continue;
+        const MonitorDetails* details = nullptr;
+        for (const auto& found : details_) {
+            if (found.id == monitor.id && (found.contrast || found.volume)) details = &found;
+        }
+        const bool open = details && std::find(expanded_.begin(), expanded_.end(), monitor.id) != expanded_.end();
+        result.push_back({monitor.label, monitor.percent, monitor.id, FlyoutRow::Kind::brightness, details != nullptr, open});
+        if (!open) continue;
+        if (details->contrast) result.push_back({tr("contrast"), *details->contrast, monitor.id, FlyoutRow::Kind::contrast});
+        if (details->volume) result.push_back({tr("volume"), *details->volume, monitor.id, FlyoutRow::Kind::volume});
     }
     return result;
+}
+
+void Controller::expand_row(const std::wstring& id) {
+    if (!std::erase(expanded_, id)) expanded_.push_back(id);
+    flyout_.update(rows(), linked_);
+}
+
+void Controller::load_details() {
+    if (details_requested_) return;
+    details_requested_ = true;
+    monitors_.read_details(kDetailsMessage);
 }
 
 void Controller::refresh() {
@@ -254,19 +279,28 @@ void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details
     details_ = std::move(*details);
     details_ready_ = true;
     settings_window_.refresh();
+    flyout_.update(rows(), linked_);
 }
 
-void Controller::level_from_user(int row, int percent) {
+void Controller::level_from_user(const FlyoutRow& row, int percent) {
+    if (row.kind != FlyoutRow::Kind::brightness) {
+        const bool volume = row.kind == FlyoutRow::Kind::volume;
+        for (MonitorDetails& details : details_) {
+            if (details.id != row.id) continue;
+            (volume ? details.volume : details.contrast) = percent;
+            monitors_.set_feature(row.id, volume ? vcp::kVolume : vcp::kContrast, percent);
+        }
+        settings_window_.refresh();
+        return;
+    }
     active_profile_ = 0;
     cancel_ramp();
     gate_.changed();
     if (linked_) {
         set_all(percent);
-    } else if (row < static_cast<int>(state_.monitors.size())) {
-        // rows leave the hidden monitors out
-        int visible = 0;
+    } else {
         for (auto& monitor : state_.monitors) {
-            if (monitor.hidden || visible++ != row) continue;
+            if (monitor.id != row.id) continue;
             monitor.percent = percent;
             write(monitor);
             update_icon();
@@ -296,6 +330,7 @@ void Controller::open_flyout() {
         GetCursorPos(&anchor);
     }
     flyout_.show(rows(), linked_, anchor);  // the last known values at once
+    load_details();
     refresh();                              // then the real ones
 }
 

@@ -2,7 +2,6 @@
 #include "app/controller.h"
 
 #include <algorithm>
-#include <iterator>
 
 #include "app/key_names.h"
 #include "app/language.h"
@@ -13,10 +12,6 @@
 
 namespace monilux {
 namespace {
-
-// Briefcase, film, game pad, sun, moon, book, microphone, music, code, coffee.
-constexpr wchar_t kProfileGlyphs[] = {0xE821, 0xE8B2, 0xE7FC, 0xE706, 0xE708, 0xE736, 0xE720, 0xEC4F, 0xE943, 0xEC32};
-static_assert(std::size(kProfileGlyphs) == kProfileIcons);
 
 Item make(Item::Kind kind, const std::wstring& id, std::wstring label = {}) {
     Item item;
@@ -243,7 +238,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
     Item icon = make(Item::Kind::segments, L"profile.icon" + suffix);
     icon.glyphs = true;
     icon.joined = true;
-    for (const wchar_t symbol : kProfileGlyphs) icon.options.push_back(std::wstring(1, symbol));
+    for (int i = 0; i < kProfileIcons; ++i) icon.options.push_back(std::wstring(1, profile_glyph(i)));
     icon.selected = profile_icon(settings_, id);
     icon.changed = [this, section](int chosen) { store(section, "icon", std::to_string(chosen)); };
     items.push_back(icon);

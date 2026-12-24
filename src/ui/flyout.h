@@ -14,25 +14,36 @@
 namespace monilux {
 
 struct FlyoutRow {
+    enum class Kind { brightness, contrast, volume };
     std::wstring label;
     int percent = 0;
+    std::wstring id;  // the monitor; empty for the one slider of all
+    Kind kind = Kind::brightness;
+    bool expandable = false, expanded = false;  // has further sliders under it
+};
+
+struct FlyoutChip {
+    wchar_t glyph = 0;
+    std::wstring name;
+    bool active = false;
 };
 
 struct FlyoutText {
-    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme;
+    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme, contrast, volume;
     bool rtl = false;
-    std::vector<std::wstring> profiles;  // saved ones, as buttons at the bottom
+    std::vector<FlyoutChip> profiles;  // saved ones
 };
 
 struct FlyoutCallbacks {
     std::function<FlyoutText()> text;
     std::function<void()> settings;
     std::function<void()> theme;  // switch between light and dark
-    std::function<void(int row, int percent)> level;  // moved by the user
+    std::function<void(const FlyoutRow& row, int percent)> level;  // moved by the user
     std::function<void()> link;
     std::function<void()> refresh;
     std::function<void()> closed;
     std::function<void(int index)> profile;
+    std::function<void(const std::wstring& id)> expand;  // show or hide further sliders
 };
 
 // The window and every graphics resource exist only while it is open. Motion follows the
@@ -65,21 +76,23 @@ private:
     void draw();
     void draw_row(int index, std::uint64_t now);
     void draw_footer(std::uint64_t now);
+    void draw_hint(int button, const std::wstring& hint);
     void set_percent(int row, int percent, std::uint32_t duration);
     void move_slider(int row, int percent, std::uint32_t duration);
     void hover(int control);
     void press(int button);
     int chips() const { return std::min(static_cast<int>(strings_.profiles.size()), flyout::kMostProfiles); }
     int buttons() const { return 4 + chips(); }  // footer buttons, then profiles
-    int full_height() const { return flyout_height(rows()) + (chips() ? flyout::kProfilesHeight : 0); }
+    int full_height() const { return flyout_height(shapes_); }
     Rect button_bounds(int button) const;
     int rows() const { return static_cast<int>(rows_.size()); }
-    int control_at(POINT dips) const;  // sliders first, then the buttons; -1 none
+    // Sliders first, then the buttons, then the expanders of the rows; -1 none.
+    int control_at(POINT dips) const;
     std::uint32_t ms(std::uint32_t duration) const { return animations_ ? duration : 0; }
     POINT to_dips(LPARAM lparam) const;
 
     struct Row {
-        std::wstring label;
+        FlyoutRow data;
         int percent = 0;
         Tween shown;  // what the slider displays
         Tween hover;
@@ -87,6 +100,7 @@ private:
 
     FlyoutCallbacks callbacks_;
     std::vector<Row> rows_;
+    RowShapes shapes_;
     Tween button_hover_[4 + flyout::kMostProfiles];
     FlyoutText strings_;
     Canvas canvas_;
