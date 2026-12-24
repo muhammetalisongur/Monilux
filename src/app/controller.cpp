@@ -19,6 +19,7 @@ namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kSnapshotMessage = WM_APP + 2;
 constexpr UINT kWheelMessage = WM_APP + 3;
+constexpr UINT kOpenSettingsMessage = WM_APP + 4;
 constexpr UINT kCommandOpen = 1;
 constexpr UINT kCommandExit = 2;
 constexpr UINT kCommandSettings = 3;
@@ -78,6 +79,11 @@ Controller::Controller(HINSTANCE instance, HWND window)
               if (capturing) keys_->apply(false, {}, {}, {});
               else apply_key_settings();
           },
+      }),
+      welcome_({
+          // Posted: the window is still closing when it asks.
+          [this] { PostMessageW(window_, kOpenSettingsMessage, 0, 0); },
+          [this] { store("general", "welcomed", "1"); },
       }) {
     load_language(settings_.get("general", "language"));
     update_icon();
@@ -87,6 +93,12 @@ Controller::Controller(HINSTANCE instance, HWND window)
     // Read once at start, so the first open already shows the real values.
     refresh();
     start_events();
+    if (!settings_.get_int("general", "welcomed", 0)) show_welcome();
+}
+
+void Controller::show_welcome() {
+    welcome_.open({tr("welcome_title"), tr("welcome_text"), tr("welcome_hint"), tr("welcome_done"), tr("welcome_settings"),
+                   rtl_language()});
 }
 
 Controller::~Controller() {
@@ -374,6 +386,9 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case kDetailsMessage:
         on_details(std::unique_ptr<std::vector<MonitorDetails>>(reinterpret_cast<std::vector<MonitorDetails>*>(lparam)));
+        return true;
+    case kOpenSettingsMessage:
+        open_settings();
         return true;
     case kWheelMessage:
         on_wheel(static_cast<short>(wparam));

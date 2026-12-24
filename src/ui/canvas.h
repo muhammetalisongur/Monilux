@@ -42,6 +42,7 @@ public:
     void line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& color, float width);
     void gradient(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float width);
     void circle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& color);
+    void polygon(const D2D1_POINT_2F* points, int count, const D2D1_COLOR_F& fill, const D2D1_COLOR_F& edge);
     void text(const std::wstring& value, const D2D1_RECT_F& rect, Font font, const D2D1_COLOR_F& color,
               Align align = Align::leading, bool wrap = false);
     // Centred text turned by `degrees` around `centre`.

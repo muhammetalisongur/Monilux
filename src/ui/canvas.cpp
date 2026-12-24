@@ -180,6 +180,18 @@ void Canvas::circle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colo
     target_->FillEllipse(D2D1::Ellipse(centre, radius, radius), brush(color));
 }
 
+void Canvas::polygon(const D2D1_POINT_2F* points, int count, const D2D1_COLOR_F& fill_color, const D2D1_COLOR_F& edge) {
+    ComPtr<ID2D1PathGeometry> path;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (count < 3 || FAILED(factory_->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) return;
+    sink->BeginFigure(points[0], D2D1_FIGURE_BEGIN_FILLED);
+    sink->AddLines(points + 1, static_cast<UINT32>(count - 1));
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    if (FAILED(sink->Close())) return;
+    target_->FillGeometry(path.Get(), brush(fill_color));
+    target_->DrawGeometry(path.Get(), brush(edge), 1.0f);
+}
+
 IDWriteTextFormat* Canvas::format(Font font) const { return formats_[static_cast<int>(font)].Get(); }
 
 ComPtr<IDWriteTextLayout> Canvas::layout(const std::wstring& value, float width, Font font, bool wrap) const {

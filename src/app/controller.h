@@ -17,6 +17,7 @@
 #include "platform/location.h"
 #include "ui/settings_window.h"
 #include "ui/flyout.h"
+#include "ui/welcome_window.h"
 
 namespace monilux {
 
@@ -51,6 +52,7 @@ private:
     void apply_monitor_settings();            // own names and visibility
     void on_details(std::unique_ptr<std::vector<MonitorDetails>> details);
     void open_flyout();
+    void show_welcome();
     void refresh();
     void on_snapshot(std::unique_ptr<Snapshot> snapshot);
     void on_wheel(int delta);
@@ -161,6 +163,7 @@ private:
     MonitorService monitors_;
     Flyout flyout_;
     SettingsWindow settings_window_;
+    WelcomeWindow welcome_;
 };
 
 }  // namespace monilux

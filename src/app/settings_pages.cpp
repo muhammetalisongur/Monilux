@@ -506,6 +506,11 @@ void Controller::about_page(std::vector<Item>& items) {
     items.push_back(make(Item::Kind::note, L"about", tr("about_text")));
     items.push_back(make(Item::Kind::note, L"license", tr("license")));
     items.push_back(make(Item::Kind::note, L"privacy", tr("privacy")));
+    Item welcome = make(Item::Kind::action, L"about.welcome", tr("welcome_again"));
+    welcome.button = tr("show");
+    welcome.quiet = true;
+    welcome.clicked = [this] { show_welcome(); };
+    items.push_back(welcome);
 }
 
 void Controller::choose_place(const Place& chosen) {

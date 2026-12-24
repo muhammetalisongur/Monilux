@@ -25,6 +25,7 @@ add_library(monilux_core STATIC
     src/core/tray_style.cpp
     src/core/tween.cpp
     src/core/vcp.cpp
+    src/core/welcome_scene.cpp
     src/core/worker.cpp)
 target_include_directories(monilux_core PUBLIC src)
 
@@ -76,6 +77,7 @@ add_executable(Monilux WIN32
     src/platform/panel.cpp
     src/platform/system.cpp
     src/ui/flyout.cpp
+    src/ui/welcome_window.cpp
     res/monilux.rc
     res/monilux.manifest)
 set_source_files_properties(${GENERATED_DIR}/tray-icons.rc PROPERTIES HEADER_FILE_ONLY ON)
@@ -104,6 +106,7 @@ add_executable(monilux_tests
     tests/test_tray_style.cpp
     tests/test_tween.cpp
     tests/test_vcp.cpp
+    tests/test_welcome_scene.cpp
     tests/test_worker.cpp)
 target_link_libraries(monilux_tests PRIVATE monilux_core)
 target_compile_definitions(monilux_tests PRIVATE MONILUX_LANG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lang")
