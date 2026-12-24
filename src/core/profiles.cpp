@@ -43,7 +43,7 @@ void remove_profile(Settings& settings, int id) {
     auto ids = profile_ids(settings);
     std::erase(ids, id);
     store_ids(settings, ids);
-    for (const char* key : {"name", "saved", "night", "theme"}) settings.set(profile_section(id), key, "");
+    for (const char* key : {"name", "saved", "night", "theme", "key"}) settings.set(profile_section(id), key, "");
 }
 
 }  // namespace monilux

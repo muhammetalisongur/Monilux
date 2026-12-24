@@ -38,6 +38,8 @@ public:
     void clear(const D2D1_COLOR_F& color);
     void fade(float opacity) { opacity_ = opacity; }  // of everything drawn next
     void fill(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color);
+    // A rounded rectangle shading from 	op to ottom.
+    void shade(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& top, const D2D1_COLOR_F& bottom);
     void outline(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color, float width = 1.5f);
     void line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& color, float width);
     void gradient(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float width);

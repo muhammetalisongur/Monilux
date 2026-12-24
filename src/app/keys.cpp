@@ -9,7 +9,8 @@ namespace {
 
 constexpr USAGE kConsumerPage = 0x0C;
 constexpr USAGE kBrightnessUp = 0x6F, kBrightnessDown = 0x70;
-constexpr int kActions = 3;  // brighter, darker, power
+constexpr int kProfileKeys = 8;
+constexpr int kActions = 3 + kProfileKeys;  // brighter, darker, power, then profiles
 constexpr int kHotKeyBase = 1;
 
 // State of the fallback hook; there is one Keys object per process.
@@ -33,7 +34,7 @@ LRESULT CALLBACK on_key(int code, WPARAM wparam, LPARAM lparam) {
             if (!g_hooked[action] || g_hooked[action]->key != key.vkCode) continue;
             if (pressed && g_hooked[action]->modifiers == current_modifiers()) {
                 // The power key must not repeat while held.
-                if (action != 2 || !g_down[key.vkCode & 0xFF]) PostMessageW(g_target, g_message, action, 0);
+                if (action < 2 || !g_down[key.vkCode & 0xFF]) PostMessageW(g_target, g_message, action, 0);
                 g_down[key.vkCode & 0xFF] = true;
                 return 1;
             }
@@ -49,7 +50,7 @@ LRESULT CALLBACK on_key(int code, WPARAM wparam, LPARAM lparam) {
 }  // namespace
 
 void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::optional<KeyBinding> down,
-                 std::optional<KeyBinding> toggle) {
+                 std::optional<KeyBinding> toggle, const std::vector<std::optional<KeyBinding>>& profiles) {
     if (brightness_keys != raw_) {
         const RAWINPUTDEVICE device{kConsumerPage, 0x01, static_cast<DWORD>(brightness_keys ? RIDEV_INPUTSINK : RIDEV_REMOVE),
                                     brightness_keys ? window_ : nullptr};
@@ -61,14 +62,15 @@ void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::option
     }
     g_target = window_;
     g_message = RegisterWindowMessageW(L"Monilux.HookedKey");
-    const std::optional<KeyBinding> bindings[kActions] = {up, down, toggle};
+    std::optional<KeyBinding> bindings[kActions] = {up, down, toggle};
+    for (std::size_t i = 0; i < profiles.size() && i < kProfileKeys; ++i) bindings[3 + i] = profiles[i];
     bool need_hook = false;
     for (int action = 0; action < kActions; ++action) {
         UnregisterHotKey(window_, kHotKeyBase + action);
         g_hooked[action].reset();
         const auto& binding = bindings[action];
         if (!binding || is_reserved(*binding)) continue;
-        const UINT repeat = action == 2 ? MOD_NOREPEAT : 0;
+        const UINT repeat = action >= 2 ? MOD_NOREPEAT : 0;
         if (!RegisterHotKey(window_, kHotKeyBase + action, binding->modifiers | repeat, binding->key)) {
             g_hooked[action] = binding;
             need_hook = true;
@@ -78,7 +80,9 @@ void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::option
 }
 
 void Keys::run(int action) {
-    if (action == 2) {
+    if (action >= 3) {
+        if (callbacks_.profile) callbacks_.profile(action - 3);
+    } else if (action == 2) {
         if (callbacks_.toggle_power) callbacks_.toggle_power();
     } else if (callbacks_.assigned) {
         callbacks_.assigned(action == 0 ? 1 : -1);

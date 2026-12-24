@@ -9,6 +9,7 @@
 #include <cstdlib>
 
 #include "app/language.h"
+#include "core/profiles.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -48,8 +49,17 @@ void Controller::start_events() {
             if (!locked_) on_wheel(direction * kKeyNotches * WHEEL_DELTA);
         },
         [this] {
+            // Windows' own screen off, when chosen: after the key is released, or it wakes at once.
+            if (settings_.get("keys", "off") == "windows") {
+                if (!locked_) SetTimer(window_, kScreenOffTimer, 700, nullptr);
+                return;
+            }
             if (const auto targets = power_targets(); !targets.empty()) switched_ = targets;
             if (!switched_.empty() && !locked_) monitors_.toggle_power(switched_);
+        },
+        [this](int index) {
+            const auto ids = profile_ids(settings_);
+            if (index < static_cast<int>(ids.size())) apply_profile(ids[index]);
         },
     });
     apply_key_settings();
@@ -60,12 +70,15 @@ void Controller::start_events() {
 void Controller::stop_events() {
     WTSUnRegisterSessionNotification(window_);
     keys_.reset();
-    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer}) KillTimer(window_, timer);
+    end_idle();
+    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer}) KillTimer(window_, timer);
 }
 
 void Controller::apply_key_settings() {
+    std::vector<std::optional<KeyBinding>> profiles;
+    for (const int id : profile_ids(settings_)) profiles.push_back(parse_binding(settings_.get(profile_section(id), "key")));
     keys_->apply(settings_.get_int("keys", "brightness", 1) != 0, parse_binding(settings_.get("keys", "up")),
-                 parse_binding(settings_.get("keys", "down")), parse_binding(settings_.get("keys", "toggle")));
+                 parse_binding(settings_.get("keys", "down")), parse_binding(settings_.get("keys", "toggle")), profiles);
 }
 
 // With a panel in use Windows moves it itself and its events bring the others along.
@@ -90,8 +103,9 @@ void Controller::step_levels(int notches) {
     if (locked_) return;
     cancel_ramp();
     gate_.changed();
+    const int step = std::clamp(settings_.get_int("keys", "step", 5), 1, 25);
     for (auto& monitor : state_.monitors) {
-        monitor.percent = std::clamp(monitor.percent + notches * 5, 0, 100);
+        monitor.percent = std::clamp(monitor.percent + notches * step, 0, 100);
         write(monitor);
     }
     move_panel(linked_level());
@@ -110,6 +124,7 @@ std::vector<std::wstring> Controller::power_targets() const {
 
 // Win+L cannot be changed; the lock is only noticed.
 void Controller::on_lock(bool locked) {
+    end_idle();
     locked_ = locked;
     cancel_ramp();
     on_brightness_key(0);
@@ -138,9 +153,10 @@ std::optional<SunState> Controller::current_sun() const {
 void Controller::run_schedule() {
     KillTimer(window_, kSunTimer);
     update_icon();  // day and night forms
+    daily_update_check();
     // Nothing changes under a game or a film. Looked at again a minute later, only then.
     const bool paused = settings_.get_int("general", "pause_fullscreen", 1) != 0 && full_screen_in_front();
-    const std::int64_t wait = paused ? 60 : std::min(apply_brightness(), apply_appearance());
+    const std::int64_t wait = paused || dimmed_ ? 60 : std::min(apply_brightness(), apply_appearance());
     SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
                         nullptr, 1000);
 }
@@ -196,6 +212,7 @@ void Controller::on_location(std::unique_ptr<Position> found) {
 }
 
 bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
+    if (dimmed_ && message == WM_INPUT) end_idle();  // the key or movement still counts below
     if (keys_ && keys_->handle(message, wparam, lparam)) return true;
     switch (message) {
     case WM_WTSSESSION_CHANGE:
@@ -209,7 +226,12 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         if (wparam == PBT_APMRESUMEAUTOMATIC) run_schedule();
         return false;
     case WM_TIMER:
-        if (wparam == kRampTimer) {
+        if (wparam == kIdleTimer) {
+            on_idle_timer();
+        } else if (wparam == kScreenOffTimer) {
+            KillTimer(window_, kScreenOffTimer);
+            DefWindowProcW(window_, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+        } else if (wparam == kRampTimer) {
             step_ramp();
         } else if (wparam == kSunTimer) {
             run_schedule();
@@ -229,6 +251,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         [[fallthrough]];
     case kPanelEvent:
         on_panel_level(static_cast<int>(wparam));
+        return true;
+    case kUpdateMessage:
+        on_update(std::unique_ptr<std::string>(reinterpret_cast<std::string*>(lparam)));
         return true;
     case kSearchMessage:
         on_search(std::unique_ptr<SearchResult>(reinterpret_cast<SearchResult*>(lparam)));

@@ -180,6 +180,24 @@ void Controller::monitors_page(std::vector<Item>& items) {
     };
     items.push_back(name);
 
+    if (state_.monitors.size() > 1) {
+        Item place = row(Item::Kind::choice, L"order", "order");
+        for (std::size_t i = 0; i < state_.monitors.size(); ++i) place.options.push_back(std::to_wstring(i + 1));
+        place.selected = static_cast<int>(index);
+        place.changed = [this, index](int chosen) {
+            if (index >= state_.monitors.size() || chosen >= static_cast<int>(state_.monitors.size())) return;
+            const MonitorState moved = state_.monitors[index];
+            state_.monitors.erase(state_.monitors.begin() + index);
+            state_.monitors.insert(state_.monitors.begin() + chosen, moved);
+            for (std::size_t i = 0; i < state_.monitors.size(); ++i) {
+                settings_.set(monitor_section(state_.monitors[i].id), "order", std::to_string(i));
+            }
+            save_settings(settings_);
+            flyout_.update(rows(), linked_);
+        };
+        items.push_back(place);
+    }
+
     Item shown = row(Item::Kind::toggle, L"shown", "show_in_panel");
     shown.on = !monitor.hidden;
     shown.toggled = [this, section](bool on) {
@@ -201,6 +219,9 @@ void Controller::monitors_page(std::vector<Item>& items) {
         });
     };
     items.push_back(level);
+    Item connection = row(Item::Kind::note, L"connection", monitor.internal ? "connection_windows" : "connection_ddc");
+    connection.label += L" \u00B7 " + monitor.default_label;
+    items.push_back(connection);
     if (monitor.internal) return;
 
     MonitorDetails* details = nullptr;
@@ -371,20 +392,31 @@ void Controller::keys_page(std::vector<Item>& items) {
         };
         items.push_back(item);
     }
-}
+    Item off = make(Item::Kind::choice, L"keys.off", tr("off_action"));
+    off.joined = true;
+    off.options = {tr("off_monitors"), tr("off_windows")};
+    off.selected = settings_.get("keys", "off") == "windows" ? 1 : 0;
+    off.changed = [this](int index) { store("keys", "off", index ? "windows" : "monitors"); };
+    items.push_back(off);
 
-void Controller::about_page(std::vector<Item>& items) {
-    items.push_back(make(Item::Kind::heading, L"h.about", L"Monilux " MONILUX_VERSION_W));
-    items.push_back(make(Item::Kind::note, L"about", tr("about_text")));
-    items.push_back(make(Item::Kind::note, L"license", tr("license")));
-    items.push_back(make(Item::Kind::note, L"privacy", tr("privacy")));
-    Item welcome = make(Item::Kind::action, L"about.welcome", tr("welcome_again"));
-    welcome.button = tr("show");
-    welcome.quiet = true;
-    welcome.clicked = [this] { show_welcome(); };
-    items.push_back(welcome);
+    Item step = make(Item::Kind::field, L"keys.step", tr("step"));
+    step.field_kind = FieldKind::number;
+    step.value = std::to_wstring(settings_.get_int("keys", "step", 5));
+    step.submitted = [this, shown = step.value](const std::wstring& text) {
+        if (text == shown) return;
+        store("keys", "step", std::to_string(std::clamp(std::wcstol(text.c_str(), nullptr, 10), 1L, 25L)));
+        settings_window_.refresh();
+    };
+    items.push_back(make(Item::Kind::heading, L"h.wheel", tr("wheel")));
+    Item wheel = toggle(L"wheel.enabled", "wheel_on", "wheel", "enabled", true);
+    items.push_back(wheel);
+    if (wheel.on) {
+        Item invert = toggle(L"wheel.invert", "wheel_invert", "wheel", "invert", false);
+        invert.joined = true;
+        items.push_back(invert);
+    }
+    items.push_back(step);
 }
-
 void Controller::choose_place(const Place& chosen) {
     const Place place = chosen;  // clearing the list below destroys the original
     settings_.set("sun", "latitude", std::to_string(place.latitude));

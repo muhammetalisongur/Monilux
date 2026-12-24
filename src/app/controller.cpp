@@ -27,7 +27,6 @@ constexpr UINT kCommandSkipNight = 4;
 constexpr UINT kCommandProfile = 100;  // plus the profile id
 constexpr UINT_PTR kIconTimer = 1;
 constexpr UINT kIconFrameMs = 35;
-constexpr int kWheelStep = 5;
 constexpr ULONGLONG kFreshMs = 3000;
 
 }  // namespace
@@ -76,7 +75,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [] { return rtl_language(); },
           [this](bool capturing) {
-              if (capturing) keys_->apply(false, {}, {}, {});
+              if (capturing) keys_->apply(false, {}, {}, {}, {});
               else apply_key_settings();
           },
       }),
@@ -93,12 +92,13 @@ Controller::Controller(HINSTANCE instance, HWND window)
     // Read once at start, so the first open already shows the real values.
     refresh();
     start_events();
+    arm_idle();
     if (!settings_.get_int("general", "welcomed", 0)) show_welcome();
 }
 
 void Controller::show_welcome() {
-    welcome_.open({tr("welcome_title"), tr("welcome_text"), tr("welcome_hint"), tr("welcome_done"), tr("welcome_settings"),
-                   rtl_language()});
+    welcome_.open({tr("welcome_title"), tr("welcome_text"), tr("welcome_done"), tr("welcome_settings"),
+                   {tr("welcome_step1"), tr("welcome_step2"), tr("welcome_step3")}, rtl_language()});
 }
 
 Controller::~Controller() {
@@ -238,6 +238,10 @@ void Controller::apply_monitor_settings() {
         monitor.label = name.empty() ? monitor.default_label : name;
         monitor.hidden = settings_.get_int(section, "hidden", 0) != 0;
     }
+    // The user's order; without one, left to right as they stand.
+    std::stable_sort(state_.monitors.begin(), state_.monitors.end(), [this](const MonitorState& a, const MonitorState& b) {
+        return settings_.get_int(monitor_section(a.id), "order", 99) < settings_.get_int(monitor_section(b.id), "order", 99);
+    });
 }
 
 void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details) {
@@ -303,6 +307,7 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     }
     for (auto& monitor : state_.monitors) monitor.percent = from_hardware(monitor.percent, range_of(monitor));
     apply_monitor_settings();
+    // While dimmed the values read back are the dimmed ones: that is what they are.
     synced_at_ = GetTickCount64();
     update_icon();
     flyout_.update(rows(), linked_);
@@ -368,7 +373,7 @@ void Controller::on_tray(WPARAM wparam, LPARAM lparam) {
     case WM_MOUSEMOVE: {
         RECT icon{};
         POINT pointer{};
-        if (tray_.bounds(icon) && GetCursorPos(&pointer) && PtInRect(&icon, pointer)) {
+        if (settings_.get_int("wheel", "enabled", 1) && tray_.bounds(icon) && GetCursorPos(&pointer) && PtInRect(&icon, pointer)) {
             TrayWheel::watch(window_, kWheelMessage, icon);
         }
         break;
@@ -399,7 +404,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         open_settings();
         return true;
     case kWheelMessage:
-        on_wheel(static_cast<short>(wparam));
+        on_wheel(static_cast<short>(wparam) * (settings_.get_int("wheel", "invert", 0) ? -1 : 1));
         return true;
     case WM_COMMAND:
         if (LOWORD(wparam) == kCommandOpen) open_flyout();

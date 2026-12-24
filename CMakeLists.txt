@@ -26,6 +26,7 @@ add_library(monilux_core STATIC
     src/core/tray_style.cpp
     src/core/tween.cpp
     src/core/vcp.cpp
+    src/core/version.cpp
     src/core/welcome_scene.cpp
     src/core/worker.cpp)
 target_include_directories(monilux_core PUBLIC src)
@@ -58,6 +59,8 @@ add_executable(Monilux WIN32
     src/app/controller_theme.cpp
     src/app/controller_profiles.cpp
     src/app/controller_schedule.cpp
+    src/app/controller_about.cpp
+    src/app/controller_idle.cpp
     src/platform/appearance.cpp
     src/app/key_names.cpp
     src/app/language.cpp
@@ -84,7 +87,7 @@ add_executable(Monilux WIN32
     res/monilux.manifest)
 set_source_files_properties(${GENERATED_DIR}/tray-icons.rc PROPERTIES HEADER_FILE_ONLY ON)
 target_include_directories(Monilux PRIVATE ${GENERATED_DIR})
-target_link_libraries(Monilux PRIVATE monilux_core comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 shcore shell32 shlwapi wbemuuid windowsapp winhttp wtsapi32)
+target_link_libraries(Monilux PRIVATE monilux_core comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 powrprof shcore shell32 shlwapi wbemuuid windowsapp winhttp wtsapi32)
 target_link_options(Monilux PRIVATE "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
 
 enable_testing()
@@ -109,6 +112,7 @@ add_executable(monilux_tests
     tests/test_tray_style.cpp
     tests/test_tween.cpp
     tests/test_vcp.cpp
+    tests/test_version.cpp
     tests/test_welcome_scene.cpp
     tests/test_worker.cpp)
 target_link_libraries(monilux_tests PRIVATE monilux_core)

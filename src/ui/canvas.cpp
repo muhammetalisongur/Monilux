@@ -155,6 +155,20 @@ void Canvas::fill(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& col
     target_->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush(color));
 }
 
+void Canvas::shade(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& top, const D2D1_COLOR_F& bottom) {
+    auto first = top, last = bottom;
+    first.a *= opacity_;
+    last.a *= opacity_;
+    const D2D1_GRADIENT_STOP stops[] = {{0.0f, first}, {1.0f, last}};
+    ComPtr<ID2D1GradientStopCollection> collection;
+    ComPtr<ID2D1LinearGradientBrush> fill_brush;
+    if (SUCCEEDED(target_->CreateGradientStopCollection(stops, 2, &collection)) &&
+        SUCCEEDED(target_->CreateLinearGradientBrush(
+            D2D1::LinearGradientBrushProperties({rect.left, rect.top}, {rect.left, rect.bottom}), collection.Get(), &fill_brush))) {
+        target_->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), fill_brush.Get());
+    }
+}
+
 void Canvas::outline(const D2D1_RECT_F& rect, float radius, const D2D1_COLOR_F& color, float width) {
     target_->DrawRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), brush(color), width);
 }

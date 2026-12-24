@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "app/key_names.h"
 #include "app/language.h"
 #include "core/profiles.h"
 #include "platform/appearance.h"
@@ -142,6 +143,15 @@ void Controller::profiles_page(std::vector<Item>& items) {
         apply.clicked = [this, id] { apply_profile(id); };
         items.push_back(apply);
     }
+
+    Item key = make(Item::Kind::key, L"profile.key" + suffix, tr("shortcut"));
+    const auto binding = parse_binding(settings_.get(section, "key"));
+    key.value = binding ? binding_name(*binding) : tr("key_none");
+    key.button = tr("key_change");
+    key.captured = [this, section](std::optional<KeyBinding> chosen) {
+        store(section, "key", chosen ? to_string(*chosen) : "");
+    };
+    items.push_back(key);
 
     const auto segments = [&](const wchar_t* row, const char* label, const char* key, const char* first, const char* second,
                               const char* first_label, const char* second_label) {

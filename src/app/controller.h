@@ -24,7 +24,8 @@ namespace monilux {
 
 inline constexpr UINT kSearchMessage = WM_APP + 13;
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
-inline constexpr UINT_PTR kRampTimer = 5;
+inline constexpr UINT kUpdateMessage = WM_APP + 16;
+inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7;
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
 // Which half of the day it is, and the seconds until that may change.
@@ -74,7 +75,18 @@ private:
     void monitors_page(std::vector<Item>& items);
     void sun_page(std::vector<Item>& items);
     void keys_page(std::vector<Item>& items);
+    // controller_about.cpp
     void about_page(std::vector<Item>& items);
+    void check_updates();
+    void daily_update_check();
+    void on_update(std::unique_ptr<std::string> found);
+    void reset_settings();
+
+    // controller_idle.cpp
+    void arm_idle();
+    void on_idle_timer();
+    void end_idle();
+    void idle_rows(std::vector<Item>& items);
     Item toggle(const wchar_t* id, const char* label, const char* section, const char* key, bool fallback,
                 std::function<void()> after = {});
     void store(const std::string& section, const std::string& key, const std::string& value);
@@ -169,6 +181,11 @@ private:
     bool bad_time_ = false;
     int selected_profile_ = 0;   // on the Profiles page
     std::jthread locating_;
+    std::jthread checking_thread_;
+    bool checking_ = false, reset_asked_ = false, dimmed_ = false;
+    std::string update_status_;  // a string key, empty when there is nothing to say
+    std::string newer_;          // version of a newer release
+    std::vector<std::pair<std::wstring, int>> before_idle_;
     MonitorService monitors_;
     Flyout flyout_;
     SettingsWindow settings_window_;

@@ -10,7 +10,8 @@
 namespace monilux {
 
 struct WelcomeText {
-    std::wstring title, text, hint, done, settings;
+    std::wstring title, text, done, settings;
+    std::wstring steps[3];  // what the picture is showing
     bool rtl = false;
 };
 
@@ -37,6 +38,7 @@ private:
     void draw();
     void draw_scene(D2D1_POINT_2F origin);
     void draw_app_icon(D2D1_POINT_2F centre, float size);
+    void draw_shadow(const D2D1_RECT_F& rect, float radius, float strength);
     int button_at(LPARAM lparam) const;  // 0 none, 1 settings, 2 done
 
     WelcomeCallbacks callbacks_;

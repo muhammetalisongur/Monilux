@@ -142,7 +142,7 @@ void Controller::sun_page(std::vector<Item>& items) {
     location_rows(items);
     bool sun = false;
     for (const ScheduleEntry& entry : schedule_entries(settings_)) sun = sun || entry.event.has_value();
-    if (!enabled.on) return;
+    if (!enabled.on) return idle_rows(items);
 
     if (sun && position()) {
         items.push_back(make(Item::Kind::heading, L"h.offsets", tr("offsets")));
@@ -174,6 +174,7 @@ void Controller::sun_page(std::vector<Item>& items) {
     Item pause = toggle(L"pause", "pause_fullscreen", "general", "pause_fullscreen", true, [this] { run_schedule(); });
     pause.detail = tr("pause_fullscreen_detail");
     items.push_back(pause);
+    idle_rows(items);
 }
 
 // One card per entry, in the order they happen today.

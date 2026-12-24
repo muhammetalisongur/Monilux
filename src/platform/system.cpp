@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <powrprof.h>
 
 #include <filesystem>
 #include <fstream>
@@ -53,6 +54,21 @@ bool save_settings(const Settings& settings) {
         if (!out.flush()) return false;
     }
     return MoveFileExW(temporary.c_str(), (folder / L"settings.ini").c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
+}
+
+void backup_settings() {
+    const auto folder = settings_folder();
+    CopyFileW((folder / L"settings.ini").c_str(), (folder / L"settings.bak.ini").c_str(), FALSE);
+}
+
+unsigned long long idle_milliseconds() {
+    LASTINPUTINFO last{sizeof(last)};
+    return GetLastInputInfo(&last) ? GetTickCount() - last.dwTime : 0;  // both wrap alike
+}
+
+bool display_in_use() {
+    ULONG state = 0;
+    return CallNtPowerInformation(SystemExecutionState, nullptr, 0, &state, sizeof(state)) == 0 && (state & ES_DISPLAY_REQUIRED) != 0;
 }
 
 bool taskbar_is_light() { return personalize_flag(L"SystemUsesLightTheme"); }

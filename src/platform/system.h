@@ -7,6 +7,12 @@ namespace monilux {
 // %APPDATA%\Monilux\settings.ini. An unreadable file is kept as settings.bad.ini.
 Settings load_settings();
 bool save_settings(const Settings& settings);
+void backup_settings();  // to settings.bak.ini
+
+// Time since the last key or mouse movement, and whether something (a video, a call) keeps
+// the display on.
+unsigned long long idle_milliseconds();
+bool display_in_use();
 
 bool taskbar_is_light();
 bool apps_are_light();
