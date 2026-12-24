@@ -240,6 +240,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
 
     Item icon = make(Item::Kind::segments, L"profile.icon" + suffix);
     icon.glyphs = true;
+    icon.label = tr("profile_icon");  // not drawn; a screen reader says it
     icon.joined = true;
     for (int i = 0; i < kProfileIcons; ++i) icon.options.push_back(std::wstring(1, profile_glyph(i)));
     icon.selected = profile_icon(settings_, id);

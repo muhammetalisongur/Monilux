@@ -9,6 +9,7 @@
 
 #include "core/flyout_layout.h"
 #include "core/tween.h"
+#include "ui/accessibility.h"
 #include "ui/canvas.h"
 
 namespace monilux {
@@ -77,6 +78,9 @@ private:
     void draw_row(int index, std::uint64_t now);
     void draw_footer(std::uint64_t now);
     void draw_hint(int button, const std::wstring& hint);
+    std::vector<AccessNode> access_nodes() const;
+    void access_invoke(const std::wstring& id);
+    std::wstring button_name(int button) const;
     void set_percent(int row, int percent, std::uint32_t duration);
     void move_slider(int row, int percent, std::uint32_t duration);
     void hover(int control);
@@ -99,6 +103,7 @@ private:
     };
 
     FlyoutCallbacks callbacks_;
+    Accessibility access_;
     std::vector<Row> rows_;
     RowShapes shapes_;
     Tween button_hover_[4 + flyout::kMostProfiles];

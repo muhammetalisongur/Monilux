@@ -1163,7 +1163,16 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         stop_capture();
         DestroyWindow(window_);
         return 0;
+    case WM_GETOBJECT:
+        if (const auto answered = access_.answer(window_, wparam, lparam, text_.title,
+                {[this] { return access_nodes(); }, [this](const std::wstring& id) { access_invoke(id); },
+                 [this](const std::wstring& id, int value) { access_set(id, value); },
+                 [this](const std::wstring& id, const std::wstring& value) { access_text(id, value); }})) {
+            return *answered;
+        }
+        break;
     case WM_DESTROY:
+        access_.detach();
         window_ = nullptr;
         canvas_.release();
         edits_.clear();

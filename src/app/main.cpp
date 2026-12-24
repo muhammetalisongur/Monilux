@@ -29,6 +29,9 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\Monilux.Instance");
     if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) return 0;
 
+    // Screen readers call into the windows through COM, on this thread.
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
     WNDCLASSEXW window_class{sizeof(window_class)};
     window_class.lpfnWndProc = window_proc;
     window_class.hInstance = instance;

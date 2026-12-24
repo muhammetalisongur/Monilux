@@ -209,6 +209,7 @@ void Flyout::close() {
 }
 
 void Flyout::destroy() {
+    access_.detach();
     if (window_) {
         const HWND window = window_;
         window_ = nullptr;
@@ -358,11 +359,59 @@ void Flyout::draw_footer(std::uint64_t now) {
     // A refresh and its result come before the description of the pointed button.
     if (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs)) draw_hint(2, strings_.refreshing);
     else if (done_until_ && now < done_until_) draw_hint(2, strings_.up_to_date);
-    else if (button == 0) draw_hint(0, strings_.settings);
-    else if (button == 1) draw_hint(1, linked_ ? strings_.each_monitor : strings_.one_slider);
-    else if (button == 2) draw_hint(2, strings_.read_again);
-    else if (button == 3) draw_hint(3, strings_.theme);
-    else if (button >= 4) draw_hint(button, strings_.profiles[button - 4].name);
+    else if (button >= 0) draw_hint(button, button_name(button));
+}
+
+std::wstring Flyout::button_name(int button) const {
+    if (button == 0) return strings_.settings;
+    if (button == 1) return linked_ ? strings_.each_monitor : strings_.one_slider;
+    if (button == 2) return strings_.read_again;
+    if (button == 3) return strings_.theme;
+    return strings_.profiles[button - 4].name;
+}
+
+std::vector<AccessNode> Flyout::access_nodes() const {
+    std::vector<AccessNode> nodes;
+    if (!window_) return nodes;
+    const auto pixels = [&](const Rect& r) {
+        const int left = strings_.rtl ? flyout::kWidth - r.right : r.left, right = strings_.rtl ? flyout::kWidth - r.left : r.right;
+        return RECT{MulDiv(left, dpi_, 96), MulDiv(r.top, dpi_, 96), MulDiv(right, dpi_, 96), MulDiv(r.bottom, dpi_, 96)};
+    };
+    for (int i = 0; i < rows(); ++i) {
+        const FlyoutRow& row = rows_[i].data;
+        // A further slider says which monitor it belongs to.
+        std::wstring name = row.label;
+        for (int above = i; above >= 0; --above) {
+            if (above != i && rows_[above].data.kind == FlyoutRow::Kind::brightness) {
+                name = rows_[above].data.label + L": " + name;
+                break;
+            }
+            if (rows_[above].data.kind == FlyoutRow::Kind::brightness) break;
+        }
+        AccessNode slider{L"row:" + std::to_wstring(i), name, UIA_SliderControlTypeId, pixels(slider_rect(shapes_, i))};
+        slider.range = rows_[i].percent;
+        slider.focused = focus_ == i;
+        nodes.push_back(std::move(slider));
+        if (!row.expandable) continue;
+        AccessNode more{L"more:" + std::to_wstring(i), row.label + L": " + strings_.contrast + L", " + strings_.volume,
+                        UIA_CheckBoxControlTypeId, pixels(expander_rect(shapes_, i))};
+        more.toggled = row.expanded;
+        nodes.push_back(std::move(more));
+    }
+    for (int i = 0; i < buttons(); ++i) {
+        AccessNode button{L"button:" + std::to_wstring(i), button_name(i), UIA_ButtonControlTypeId, pixels(button_bounds(i))};
+        button.invokable = true;
+        button.focused = focus_ == rows() + i;
+        if (i >= 4) button.toggled = strings_.profiles[i - 4].active;
+        nodes.push_back(std::move(button));
+    }
+    return nodes;
+}
+
+void Flyout::access_invoke(const std::wstring& id) {
+    const int number = static_cast<int>(std::wcstol(id.c_str() + id.find(L':') + 1, nullptr, 10));
+    if (id.starts_with(L"button:") && number >= 0 && number < buttons()) press(number);
+    if (id.starts_with(L"more:") && number >= 0 && number < rows()) press(buttons() + number);
 }
 
 void Flyout::draw_hint(int button, const std::wstring& hint) {
@@ -451,6 +500,16 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    case WM_GETOBJECT:
+        if (const auto answered = access_.answer(window_, wparam, lparam, L"Monilux",
+                {[this] { return access_nodes(); }, [this](const std::wstring& id) { access_invoke(id); },
+                 [this](const std::wstring& id, int value) {
+                     move_slider(static_cast<int>(std::wcstol(id.c_str() + id.find(L':') + 1, nullptr, 10)), value, ms(kHoverMs));
+                 },
+                 {}})) {
+            return *answered;
+        }
+        return DefWindowProcW(window_, message, wparam, lparam);
     case WM_NCCALCSIZE:
         return 0;
     case WM_TIMER: {

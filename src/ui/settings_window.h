@@ -11,6 +11,7 @@
 #include "core/key_binding.h"
 #include "core/text_edit.h"
 #include "core/tween.h"
+#include "ui/accessibility.h"
 #include "ui/canvas.h"
 
 namespace monilux {
@@ -76,6 +77,11 @@ private:
     LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
     void layout();
     void draw();
+    // What a screen reader sees, and what it can do.
+    std::vector<AccessNode> access_nodes() const;
+    void access_invoke(const std::wstring& id);
+    void access_set(const std::wstring& id, int value);
+    void access_text(const std::wstring& id, const std::wstring& value);
     void draw_item(std::size_t index, std::uint64_t now, float rise);
     float entrance(std::size_t row, std::uint64_t now) const;  // 0 .. 1
     void animate();
@@ -123,6 +129,7 @@ private:
     void show_hint(const std::wstring& id, const std::wstring& text);
 
     SettingsModel model_;
+    Accessibility access_;
     Canvas canvas_;
     HWND window_ = nullptr;
     UINT dpi_ = 96;
