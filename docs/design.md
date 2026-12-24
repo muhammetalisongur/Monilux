@@ -50,15 +50,15 @@ their inputs there; `platform/` only reads inputs and applies results.
 
 | Need | Source |
 |---|---|
-| Monitor added, removed, rearranged | `WM_DISPLAYCHANGE`, `RegisterDeviceNotification` |
+| Monitor added, removed, rearranged | `WM_DISPLAYCHANGE` |
 | Lock and unlock | `WTSRegisterSessionNotification` |
 | Brightness keys | Raw input, HID consumer usages 0x6F / 0x70 |
 | Assigned keys | `RegisterHotKey`; a low-level hook only for a key that cannot be registered |
 | Laptop panel level changed | `WmiMonitorBrightnessEvent` (asynchronous sink) |
-| Next sun event | one timer set to the next transition |
+| Next scheduled change or sun event | one timer set to it |
 | Clock, time zone, resume from sleep | `WM_TIMECHANGE`, `WM_POWERBROADCAST` (the timer is re-armed) |
 | Theme changed | `WM_SETTINGCHANGE` |
-| Full-screen app | `SHQueryUserNotificationState` when a change is due; foreground `WinEvent` hook only while a change is waiting |
+| Full-screen app | `SHQueryUserNotificationState` when a change is due; looked at again a minute later while paused |
 | Idle dimming | one-shot timer re-armed from `GetLastInputInfo`; raw input only while dimmed |
 | Wheel over the tray icon | mouse hook installed while the pointer is over the icon, removed when it leaves |
 
@@ -114,21 +114,18 @@ Win+L cannot be changed or blocked and is rejected with a message.
 On lock the selected monitors are switched off; on unlock they are switched on again.
 While locked no other automatic change writes to a monitor.
 
-### Sun
-The location is chosen in one of three ways: read once from Windows when the user presses
-the button, picked from the results of a city or neighbourhood search (sent only on the
-Search button or Enter), or typed as
-latitude and longitude. It can be removed. Periods: sunrise, solar noon, sunset start, dusk, night, each with a level per
-monitor. A preset is applied only when the period changes, so manual changes stay until
-then. Days without a sunrise or sunset (polar regions) keep the period that matches the
-sun's height.
+### Location
+Chosen in one of three ways: from Windows, which first shows its own consent window (on
+refusal a notification says so), picked from the results of a city or neighbourhood search
+(sent only on the Search button or Enter; the results open as a list), or typed as latitude
+and longitude. It can be removed.
 
 ### Schedule
-Off, by the sun, or by the user's own times of day (added and removed in the settings
-window). Levels are common to all monitors or set per monitor. By the sun, the morning and
-the evening can each be moved by up to three hours. A level is applied once when its period
-or time starts.
-
+One switch, and a list of changes the user adds and removes. Each happens at a moment of
+the sun (dawn, sunrise, solar noon, golden hour, sunset start, sunset, dusk, night) or at a
+clock time, and holds one level or one per monitor. The morning and the evening can each be
+moved by up to three hours. A level is applied once when its entry starts, at once or over
+three seconds, so manual changes stay until the next one. Sun entries wait for a location.
 ### Per monitor
 Own name, shown or hidden in the flyout, the part of the hardware range that 0-100 % stands
 for, contrast, and where the monitor reports them input source, speaker volume and mute.
@@ -151,16 +148,28 @@ user chose one of the other options.
 
 ### Profiles
 Named sets (Work, Film, Game to start with) of per-monitor brightness and contrast, and
-optionally night light and theme. Saved from the current values, applied from settings or the
-tray menu. Automatic changes pause while a full-screen application is in front; only then is
-it looked at again, once a minute. This can be turned off.
+optionally night light and theme. Saved from the current values, applied from settings, the
+tray menu, the flyout or a key of their own. Automatic changes pause while a full-screen
+application is in front. This can be turned off.
 
-### Input source, volume, idle dimming, updates
-Input source, speaker volume and mute appear only on monitors that report them. Idle
-dimming lowers brightness after the chosen time and restores it on input. The update check
-asks the GitHub releases API at most once a day, can be turned off, and only offers a link:
-it never downloads or runs anything.
+### Idle dimming
+Off by default. After the chosen minutes without input the screens go down to the chosen
+level and come back on the first key or movement. Not while a full-screen application or
+something that keeps the display on (a video, a call) is running.
 
+### Keys and wheel
+The step of the wheel and of assigned keys is 1 to 25 percent. The wheel over the tray icon
+can be turned off or reversed. The off key either switches the chosen monitors off over
+DDC/CI or asks Windows to turn all screens off.
+
+### Welcome
+On the first start a window shows, as a small looping picture, how to take the icon out of
+the hidden ones and use it. Its timer lives only as long as the window.
+
+### Updates and reset
+Looking for a newer release asks the GitHub releases API, on request or, if turned on, once
+a day. It only offers a link: nothing is downloaded or run. Resetting asks twice and keeps
+the old settings file as `settings.bak.ini`.
 ## 5. User interface
 
 - Flyout and settings are drawn with Direct2D and DirectWrite using a **software** render
@@ -179,8 +188,8 @@ it never downloads or runs anything.
 - The settings window can be resized and maximised. Below 700 DIPs the menu shows icons only;
   in a wide window the rows keep a readable width and are centred.
 - Right-to-left languages mirror the layout.
-- Accessibility: every custom control is reachable by keyboard and exposed to screen
-  readers through UI Automation.
+- Accessibility: every custom control is reachable by keyboard. Exposing them to screen
+  readers through UI Automation is still to be done.
 
 ### Motion
 
@@ -195,8 +204,7 @@ A frame timer exists only while something moves. Every later window follows the 
 - `%APPDATA%\Monilux\settings.ini`, UTF-8, written to a temporary file and renamed. An
   unreadable file is kept as `settings.bad.ini` and defaults are used.
 - Start with Windows: `HKCU\...\Run`.
-- Log: `%LOCALAPPDATA%\Monilux\monilux.log`, errors and actions only, capped at 200 KB.
-  No coordinates are written to it.
+- No log file is written.
 
 ## 7. Languages
 
@@ -216,14 +224,12 @@ uninstaller.
 
 Monilux collects nothing. It uses the network only when asked: the city search sends what
 is typed in that field to a Photon server (photon.komoot.io by default, changeable in the
-settings file as `search_server` under `[location]`), and the optional update check asks
-for the latest release. Location is read from Windows only when the user presses the button,
-and stays in the settings file.
-
+settings file as `search_server` under `[location]`), and the update check, off unless
+turned on or pressed, asks GitHub for the latest release. Location is read from Windows
+only after its consent window allows it, and stays in the settings file.
 ## 10. Testing
 
-- Unit tests (doctest) for everything in `core/`.
-- Controller tests run against fake monitor, panel, registry and clock interfaces.
-- Automated tests never write to a real monitor, the registry, the wallpaper or the
-  network: the test executable links fakes, not `platform/`.
+- Unit tests (doctest) for everything in `core/`. The test executable does not link
+  `platform/`, so automated tests cannot write to a monitor, the registry, the wallpaper or
+  the network.
 - Changes to monitor control are also checked on real hardware by reading values back.
