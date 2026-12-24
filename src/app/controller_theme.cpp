@@ -115,18 +115,14 @@ void Controller::theme_page(std::vector<Item>& items) {
     items.push_back(source);
     if (clock) {
         const auto time = [&](const wchar_t* id, const char* label, const char* key, const char* fallback) {
-            Item field = make(Item::Kind::field, id, tr(label));
-            field.field_kind = FieldKind::time;
-            field.value = widen(settings_.get("daynight", key, fallback));
-            field.submitted = [this, again, key = std::string(key), shown = field.value](const std::wstring& text) {
-                if (text == shown) return;
-                if (const auto minute = parse_time(narrow(text))) {
-                    store("daynight", key, format_time(*minute));
-                    again();
-                }
-                settings_window_.refresh();
+            Item picker = make(Item::Kind::time, id, tr(label));
+            picker.selected = parse_time(settings_.get("daynight", key, fallback)).value_or(*parse_time(fallback));
+            picker.value = widen(format_time(picker.selected));
+            picker.changed = [this, again, key = std::string(key)](int minute) {
+                store("daynight", key, format_time(minute));
+                again();
             };
-            items.push_back(field);
+            items.push_back(picker);
         };
         time(L"daynight.day", "day_from", "day", "07:00");
         time(L"daynight.night", "night_from", "night", "19:00");

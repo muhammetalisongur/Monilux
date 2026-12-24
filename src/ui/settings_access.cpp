@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/clock_schedule.h"
+
 namespace monilux {
 namespace {
 
@@ -74,10 +76,16 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             node.type = UIA_SliderControlTypeId;
             node.range = item.level;
             break;
+        case Item::Kind::time:
+            node.type = UIA_ComboBoxControlTypeId;
+            node.invokable = true;
+            node.value = item.value;
+            break;
         case Item::Kind::action:
         case Item::Kind::key:
             node.type = UIA_ButtonControlTypeId;
             node.invokable = true;
+            if (item.fold) node.toggled = item.fold == 2;
             if (!item.button.empty()) node.name = name + L": " + item.button;
             if (!item.value.empty()) node.name += L" (" + item.value + L")";
             break;
@@ -139,6 +147,14 @@ void SettingsWindow::access_set(const std::wstring& id, int value) {
 
 void SettingsWindow::access_text(const std::wstring& id, const std::wstring& value) {
     const auto index = find(id);
+    if (index && items_[*index].kind == Item::Kind::time && items_[*index].changed) {
+        const auto changed = items_[*index].changed;
+        std::string digits;
+        for (const wchar_t c : value) digits += c < 128 ? static_cast<char>(c) : '?';
+        if (const auto minute = parse_time(digits)) changed(*minute);
+        refresh();
+        return;
+    }
     if (!index || items_[*index].kind != Item::Kind::field || !items_[*index].submitted) return;
     const auto submitted = items_[*index].submitted;
     edits_.erase(id);

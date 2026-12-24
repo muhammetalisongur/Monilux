@@ -211,7 +211,21 @@ void Controller::entry_rows(std::vector<Item>& items) {
     for (const ScheduleEntry& entry : entries) {
         const std::wstring suffix = L"." + std::to_wstring(entry.id);
         const int minute = minute_of(entry);
-        Item when = make(Item::Kind::choice, L"entry" + suffix, minute < 24 * 60 ? widen(format_time(minute)) : L"--:--");
+        std::wstring summary = entry.event ? tr(kEventLabels[static_cast<int>(*entry.event)]) : tr("at_clock");
+        std::wstring levels;
+        if (own) {
+            for (const MonitorState& monitor : state_.monitors) {
+                levels += (levels.empty() ? L"" : L" / ") + std::to_wstring(entry_level(settings_, entry, narrow(monitor.id))) + L"%";
+            }
+        } else {
+            levels = std::to_wstring(entry.level) + L"%";
+        }
+        summary += L"  ·  " + levels;
+        if (entry.event && !place) summary = tr("needs_location");
+        if (!section(items, L"entry" + suffix, minute < 24 * 60 ? widen(format_time(minute)) : L"--:--", summary)) continue;
+
+        Item when = make(Item::Kind::choice, L"entry.when" + suffix, tr("when"));
+        when.joined = true;
         when.options = choices;
         when.selected = entry.event ? static_cast<int>(*entry.event) : kSunEvents;
         when.changed = [this, entry = entry](int index) mutable {
@@ -227,33 +241,17 @@ void Controller::entry_rows(std::vector<Item>& items) {
             save_entry(settings_, entry);
             reapply_schedule();
         };
-        when.button = L"\u2715";
-        when.clicked = [this, id = entry.id] {
-            remove_entry(settings_, id);
-            reapply_schedule();
-        };
         items.push_back(when);
 
-        if (entry.event && !place) {
-            Item note = make(Item::Kind::note, L"entry.place" + suffix, tr("needs_location"));
-            note.joined = true;
-            items.push_back(note);
-        }
         if (!entry.event) {
-            Item time = make(Item::Kind::field, L"entry.time" + suffix, tr("time"));
+            Item time = make(Item::Kind::time, L"entry.time" + suffix, tr("time"));
             time.joined = true;
-            time.field_kind = FieldKind::time;
+            time.selected = entry.minute;
             time.value = widen(format_time(entry.minute));
-            time.submitted = [this, entry = entry, shown = time.value](const std::wstring& text) mutable {
-                if (text == shown) return;
-                const auto typed = parse_time(narrow(text));
-                bad_time_ = !typed;
-                if (typed) {
-                    entry.minute = *typed;
-                    save_entry(settings_, entry);
-                    reapply_schedule();
-                }
-                settings_window_.refresh();
+            time.changed = [this, entry = entry](int chosen) mutable {
+                entry.minute = chosen;
+                save_entry(settings_, entry);
+                reapply_schedule();
             };
             items.push_back(time);
         }
@@ -268,29 +266,36 @@ void Controller::entry_rows(std::vector<Item>& items) {
                 save_settings(settings_);
             };
             items.push_back(level);
-            continue;
+        } else {
+            for (const MonitorState& monitor : state_.monitors) {
+                Item level = make(Item::Kind::slider, L"entry.level" + suffix + L"." + monitor.id, monitor.label);
+                level.joined = true;
+                level.level = entry_level(settings_, entry, narrow(monitor.id));
+                level.changed = [this, id = entry.id, monitor = narrow(monitor.id)](int value) {
+                    set_entry_level(settings_, id, monitor, value);
+                    save_settings(settings_);
+                };
+                items.push_back(level);
+            }
         }
-        for (const MonitorState& monitor : state_.monitors) {
-            Item level = make(Item::Kind::slider, L"entry.level" + suffix + L"." + monitor.id, monitor.label);
-            level.joined = true;
-            level.level = entry_level(settings_, entry, narrow(monitor.id));
-            level.changed = [this, id = entry.id, monitor = narrow(monitor.id)](int value) {
-                set_entry_level(settings_, id, monitor, value);
-                save_settings(settings_);
-            };
-            items.push_back(level);
-        }
+        Item remove = make(Item::Kind::action, L"entry.remove" + suffix);
+        remove.joined = true;
+        remove.button = tr("remove");
+        remove.quiet = true;
+        remove.clicked = [this, id = entry.id] {
+            remove_entry(settings_, id);
+            reapply_schedule();
+        };
+        items.push_back(remove);
     }
-    if (bad_time_) items.push_back(make(Item::Kind::note, L"time.bad", tr("bad_time")));
-
     Item add = make(Item::Kind::action, L"time.add", tr("add_time"));
     add.button = tr("add");
     add.quiet = true;
     add.clicked = [this] {
         SYSTEMTIME local;
         GetLocalTime(&local);
-        add_entry(settings_, (local.wHour + 1) % 24 * 60, linked_level());
-        bad_time_ = false;
+        // Opened at once: what was added is what is edited next.
+        open_.insert(L"entry." + std::to_wstring(add_entry(settings_, (local.wHour + 1) % 24 * 60, linked_level())));
         reapply_schedule();
     };
     items.push_back(add);

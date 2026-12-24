@@ -377,6 +377,18 @@ void Controller::location_rows(std::vector<Item>& items) {
     if (!search_status_.empty()) items.push_back(make(Item::Kind::note, L"search.status", tr(search_status_.c_str())));
 }
 
+bool Controller::section(std::vector<Item>& items, const std::wstring& id, std::wstring label, std::wstring summary) {
+    const bool open = open_.contains(id);
+    Item header = make(Item::Kind::action, id.c_str(), std::move(label));
+    header.detail = std::move(summary);
+    header.fold = open ? 2 : 1;
+    header.clicked = [this, id] {
+        if (!open_.erase(id)) open_.insert(id);
+    };
+    items.push_back(header);
+    return open;
+}
+
 void Controller::keys_page(std::vector<Item>& items) {
     Item brightness = toggle(L"keys.brightness", "brightness_keys", "keys", "brightness", true, [this] { apply_key_settings(); });
     brightness.detail = tr("brightness_keys_detail");

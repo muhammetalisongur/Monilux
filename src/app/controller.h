@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <memory>
+#include <set>
 #include <thread>
 
 #include "app/keys.h"
@@ -121,6 +122,8 @@ private:
     void arm_break();
     void on_break_timer();
     void comfort_rows(std::vector<Item>& items);
+    // A section header: closed it shows summary, a click opens what belongs under it.
+    bool section(std::vector<Item>& items, const std::wstring& id, std::wstring label, std::wstring summary);
     void on_foreground(HWND window);
     ProfileMonitor current_values(const MonitorState& monitor) const;
     void set_values(MonitorState& monitor, const ProfileMonitor& values);
@@ -207,8 +210,8 @@ private:
     };
     std::vector<Ramp> ramp_;     // a gradual change under way
     int ramp_step_ = 0, ramp_common_ = 0;
-    bool bad_time_ = false;
     int selected_profile_ = 0;   // on the Profiles page
+    std::set<std::wstring> open_;  // sections that are unfolded
     std::jthread locating_;
     std::jthread checking_thread_;
     bool checking_ = false, reset_asked_ = false, dimmed_ = false;

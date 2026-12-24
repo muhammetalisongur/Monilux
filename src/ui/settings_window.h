@@ -18,7 +18,8 @@ namespace monilux {
 
 // One row of a page. The window only draws rows and reports what the user did.
 struct Item {
-    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note };
+    // time: selected is the minute of the day, alue it as text, changed gets the new one.
+    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time };
     Kind kind = Kind::note;
     std::wstring id;       // stable across rebuilds: animation and editing state hang on it
     std::wstring label;
@@ -33,6 +34,7 @@ struct Item {
     bool enabled = true;
     bool quiet = false;    // action: a secondary button
     bool joined = false;   // part of the card above
+    int fold = 0;          // action: 1 a closed section, 2 an open one; 0 an ordinary row
     bool glyphs = false;   // segments: the options are icon-font symbols
     FieldKind field_kind = FieldKind::text;
 
@@ -106,8 +108,14 @@ private:
     void scroll_list(std::size_t index, float target);
     void choose(std::size_t index, int option);
     void draw_list();
-    void scroll_to(float target);
-    // Scrollbars of the page and of an open list: drag, click beside the thumb, or arrows.
+    // The time picker is a list with two columns, hours and minutes, each with its own arrows.
+    bool picker_open() const;
+    D2D1_RECT_F column_rect(std::size_t index, int column) const;
+    int picker_row(std::size_t index, D2D1_POINT_2F at, int& column) const;  // -1 none, -2 up, -3 down
+    void scroll_column(int column, float target);
+    void pick_time(std::size_t index, int column, int value);
+    void draw_picker(std::size_t index);
+    void scroll_to(float target);    // Scrollbars of the page and of an open list: drag, click beside the thumb, or arrows.
     enum class Bar { none, page, list };
     struct BarShape {
         D2D1_RECT_F up{}, track{}, down{};
@@ -157,7 +165,10 @@ private:
     int hovered_page_ = -1;
     std::wstring offered_;  // the results already offered, so that a closed list stays closed
     int list_hover_ = -1;  // highlighted entry of the open list
-    float list_scroll_ = 0;
+    float list_scroll_ = 0;      // of the list, or of the picker's hours
+    float minute_scroll_ = 0;
+    int picker_column_ = 0, picker_hover_ = -1;  // hover: column * 100 + value
+    std::map<std::wstring, Tween> appear_;       // rows that have just come onto the page
     Bar bar_hover_ = Bar::none, bar_held_ = Bar::none;
     float bar_grab_ = 0;   // pointer to thumb top while dragging
     int bar_direction_ = 0;  // held arrow: -1 up, 1 down, 0 dragging the thumb

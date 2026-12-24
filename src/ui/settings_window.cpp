@@ -26,6 +26,8 @@ constexpr float kSideFull = 230, kSideIcons = 64, kCompactBelow = 700, kWidestCo
 constexpr float kPad = 24, kGap = 6, kRow = 60, kOption = 36;
 constexpr float kTitle = 72;  // height of the page title
 constexpr int kListRows = 9;  // more options scroll
+constexpr int kPickerRows = 5;
+constexpr float kColumn = 72, kColumnArrow = 26;
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
 constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE771', L'\uE734', L'\uE765', L'\uE946'};  // gear, monitor, sun, brush, star, keyboard, info
 
@@ -125,8 +127,15 @@ void SettingsWindow::refresh() {
     rtl_ = model_.rtl();
     SetWindowTextW(window_, text_.title.c_str());
     pages_ = model_.pages();
+    std::vector<Item> before = std::move(items_);
     items_ = model_.items(page_);
     for (const Item& item : items_) {
+        const bool known = std::any_of(before.begin(), before.end(), [&](const Item& old) { return old.id == item.id; });
+        if (!before.empty() && !known) {
+            Tween& tween = appear_[item.id];
+            tween.set(0);
+            tween.aim(1, GetTickCount64(), ms(kSlide));
+        }
         if (item.kind == Item::Kind::field && item.id != focused_field_) {
             TextEdit edit(item.field_kind);
             edit.set(item.value);
@@ -208,6 +217,7 @@ void SettingsWindow::layout() {
         const float right = right_ - 16;
         switch (item.kind) {
         case Item::Kind::toggle: p.control = rect(right - 44, middle - 11, right, middle + 11); break;
+        case Item::Kind::time: p.control = rect(right - 120, middle - 17, right, middle + 17); break;
         case Item::Kind::choice: {
             const float taken = item.button.empty() ? 0.0f : 42.0f;
             if (taken > 0) p.button = rect(right - 34, middle - 17, right, middle + 17);
@@ -223,6 +233,10 @@ void SettingsWindow::layout() {
         }
         case Item::Kind::action:
         case Item::Kind::key: {
+            if (item.fold) {  // the arrow at the end of a section
+                p.button = rect(right - 34, middle - 17, right, middle + 17);
+                break;
+            }
             const float w = std::max(90.0f, canvas_.text_width(item.button, Canvas::Font::text) + 28);
             p.button = rect(right - w, middle - 17, right, middle + 17);
             break;
@@ -255,7 +269,7 @@ void SettingsWindow::scroll_to(float target) {
 bool SettingsWindow::moving(std::uint64_t now) const {
     if (now - entered_ < kRowDelay * kStaggered + kRowMs && animations_) return true;
     if (!scroll_.done(now) || !selection_.done(now) || !list_.done(now)) return true;
-    for (const auto* tweens : {&picks_, &levels_}) {
+    for (const auto* tweens : {&picks_, &levels_, &appear_}) {
         for (const auto& [id, tween] : *tweens) {
             if (!tween.done(now)) return true;
         }
@@ -298,9 +312,10 @@ void SettingsWindow::draw() {
     // Rows scroll away under the title.
     canvas_.clip(rect(side_, kTitle - 12, width_, height_));
     for (std::size_t i = 0; i < items_.size(); ++i) {
-        const float in = entrance(i, now);
+        float in = entrance(i, now);
+        if (const auto found = appear_.find(items_[i].id); found != appear_.end()) in *= found->second.at(now);
         canvas_.fade(in);
-        draw_item(i, now, (1 - in) * kRise);
+        draw_item(i, now, (1 - in) * (appear_.contains(items_[i].id) ? 8.0f : kRise));
     }
     canvas_.fade(1);
     canvas_.unclip();
@@ -324,7 +339,11 @@ D2D1_RECT_F SettingsWindow::list_rect(std::size_t index) const {
     }
     control.top -= page_scroll();
     control.bottom -= page_scroll();
-    const float height = std::min<int>(static_cast<int>(item.options.size()), kListRows) * kOption + 8;
+    float height = std::min<int>(static_cast<int>(item.options.size()), kListRows) * kOption + 8;
+    if (item.kind == Item::Kind::time) {
+        control.left = control.right - 2 * kColumn - 16;
+        height = kPickerRows * kOption + 2 * kColumnArrow + 8;
+    }
     // Below the control, or above it when there is no room.
     float top = control.bottom + 4;
     if (top + height > height_ - 8) top = std::max(8.0f, control.top - 4 - height);
@@ -344,6 +363,72 @@ void SettingsWindow::scroll_list(std::size_t index, float target) {
     InvalidateRect(window_, nullptr, FALSE);
 }
 
+bool SettingsWindow::picker_open() const {
+    const auto index = find(expanded_);
+    return index && items_[*index].kind == Item::Kind::time;
+}
+
+D2D1_RECT_F SettingsWindow::column_rect(std::size_t index, int column) const {
+    const D2D1_RECT_F panel = list_rect(index);
+    const float left = panel.left + 6 + column * (kColumn + 4);
+    return rect(left, panel.top + 4, left + kColumn, panel.bottom - 4);
+}
+
+int SettingsWindow::picker_row(std::size_t index, D2D1_POINT_2F at, int& column) const {
+    for (column = 0; column < 2; ++column) {
+        const D2D1_RECT_F r = column_rect(index, column);
+        if (!inside(r, at)) continue;
+        if (at.y < r.top + kColumnArrow) return -2;
+        if (at.y >= r.bottom - kColumnArrow) return -3;
+        const float scroll = column ? minute_scroll_ : list_scroll_;
+        const int row = static_cast<int>((at.y - r.top - kColumnArrow + scroll) / kOption);
+        return row >= 0 && row < (column ? 60 : 24) ? row : -1;
+    }
+    return -1;
+}
+
+void SettingsWindow::scroll_column(int column, float target) {
+    (column ? minute_scroll_ : list_scroll_) = std::clamp(target, 0.0f, ((column ? 60 : 24) - kPickerRows) * kOption);
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
+// Hour and minute apply as they are chosen; choosing the minute closes the panel.
+void SettingsWindow::pick_time(std::size_t index, int column, int value) {
+    const Item item = items_[index];  // the callback rebuilds the rows
+    const int minute = column ? item.selected / 60 * 60 + value : value * 60 + item.selected % 60;
+    if (minute != item.selected && item.changed) item.changed(minute);
+    refresh();
+}
+
+void SettingsWindow::draw_picker(std::size_t index) {
+    const Palette colors = palette(light_, backdrop_);
+    const int chosen[2] = {items_[index].selected / 60, items_[index].selected % 60};
+    for (int column = 0; column < 2; ++column) {
+        const D2D1_RECT_F r = column_rect(index, column);
+        const float centre = (r.left + r.right) / 2, scroll = column ? minute_scroll_ : list_scroll_;
+        const auto arrow = [&](float middle, float point) {
+            canvas_.line({centre - 5, middle - 2.5f * point}, {centre, middle + 2.5f * point}, colors.secondary, 1.6f);
+            canvas_.line({centre, middle + 2.5f * point}, {centre + 5, middle - 2.5f * point}, colors.secondary, 1.6f);
+        };
+        arrow(r.top + kColumnArrow / 2, -1);
+        arrow(r.bottom - kColumnArrow / 2, 1);
+        canvas_.clip(rect(r.left, r.top + kColumnArrow, r.right, r.bottom - kColumnArrow));
+        for (int value = 0; value < (column ? 60 : 24); ++value) {
+            const float top = r.top + kColumnArrow + value * kOption - scroll;
+            if (top + kOption < r.top || top > r.bottom) continue;
+            const D2D1_RECT_F cell = rect(r.left + 4, top + 2, r.right - 4, top + kOption - 2);
+            const bool on = value == chosen[column];
+            if (on) canvas_.fill(cell, 6, colors.high);
+            else if (picker_hover_ == column * 100 + value) canvas_.fill(cell, 6, colors.hover);
+            wchar_t text[3] = {static_cast<wchar_t>(L'0' + value / 10), static_cast<wchar_t>(L'0' + value % 10), 0};
+            canvas_.text(text, cell, on ? Canvas::Font::strong : Canvas::Font::text, on ? D2D1::ColorF(0x1B1B1F) : colors.text,
+                         Canvas::Align::center);
+        }
+        canvas_.unclip();
+        if (picker_column_ == column) canvas_.outline(rect(r.left + 2, r.top + 2, r.right - 2, r.bottom - 2), 8, colors.track, 1);
+    }
+}
+
 void SettingsWindow::open_list(std::size_t index) {
     expanded_ = items_[index].id;
     closing_.clear();
@@ -351,6 +436,13 @@ void SettingsWindow::open_list(std::size_t index) {
     list_.aim(1, GetTickCount64(), ms(kListMs));
     list_hover_ = std::max(items_[index].selected, 0);
     list_scroll_ = 0;
+    if (items_[index].kind == Item::Kind::time) {
+        picker_column_ = 0;
+        picker_hover_ = -1;
+        scroll_column(0, (items_[index].selected / 60 - kPickerRows / 2) * kOption);
+        scroll_column(1, (items_[index].selected % 60 - kPickerRows / 2) * kOption);
+        return;
+    }
     scroll_list(index, (items_[index].selected - kListRows / 2) * kOption);  // the choice in view
 }
 
@@ -491,6 +583,12 @@ void SettingsWindow::draw_list() {
     canvas_.fade(open);
     canvas_.fill(rect(list.left - 1, list.top - 1, list.right + 1, list.bottom + 1), 9, colors.track);
     canvas_.fill(list, 8, back);
+    if (item.kind == Item::Kind::time) {
+        draw_picker(*index);
+        canvas_.fade(1);
+        canvas_.unclip();
+        return;
+    }
     canvas_.clip(rect(list.left, list.top + 4, list.right, list.bottom - 4));
     for (std::size_t o = 0; o < item.options.size(); ++o) {
         float top = list.top + 4 + o * kOption - list_scroll_;
@@ -570,7 +668,8 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
 
     float label_right = card.right - 16;
     if (item.kind == Item::Kind::slider) label_right = control.left - 12;
-    else if (item.kind == Item::Kind::toggle || item.kind == Item::Kind::choice || item.kind == Item::Kind::field) label_right = control.left - 12;
+    else if (item.kind == Item::Kind::toggle || item.kind == Item::Kind::choice || item.kind == Item::Kind::field ||
+             item.kind == Item::Kind::time) label_right = control.left - 12;
     else label_right = button.left - 12;
     const std::wstring& detail = hint_id_ == item.id ? hint_ : capturing_ == item.id ? text_.press_a_key : item.detail;
     const float first_line = card.top + (detail.empty() ? 0.0f : -9.0f);
@@ -629,7 +728,22 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         break;
     }
     case Item::Kind::action:
-        draw_button(button, item.button, !item.quiet);
+        if (!item.fold) {
+            draw_button(button, item.button, !item.quiet);
+        } else {
+            auto back = colors.hover;
+            back.a *= hover;
+            canvas_.fill(button, 6, back);
+            canvas_.glyph(item.fold == 2 ? L'\uE70E' : L'\uE70D',
+                          {(button.left + button.right) / 2, (button.top + button.bottom) / 2}, 12, colors.secondary);
+        }
+        break;
+    case Item::Kind::time:
+        canvas_.fill(control, 6, colors.hover);
+        if (expanded_ == item.id) canvas_.outline(control, 6, colors.high);
+        canvas_.text(item.value, rect(control.left + 14, control.top, control.right - 34, control.bottom), Canvas::Font::strong,
+                     text_color);
+        canvas_.glyph(L'\uE823', {control.right - 19, (control.top + control.bottom) / 2}, 14, colors.secondary);
         break;
     case Item::Kind::key:
         canvas_.text(item.value, rect(card.left + 16, card.top, button.left - 14, card.top + kRow), Canvas::Font::strong,
@@ -708,6 +822,8 @@ void SettingsWindow::select_page(int page) {
     hovers_.clear();
     switches_.clear();
     edits_.clear();
+    items_.clear();  // a new page comes in as a whole, not row by row
+    appear_.clear();
     focus_ = -1;
     scroll_target_ = 0;
     scroll_.set(0);
@@ -821,6 +937,7 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
     case Item::Kind::toggle:
         if (item.toggled) item.toggled(!item.on);
         break;
+    case Item::Kind::time:
     case Item::Kind::choice:
         if (expanded_ == item.id) close_list();
         else open_list(index);
@@ -857,6 +974,24 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
     }
     // An open list takes the click: an entry chooses, anything else only closes it.
     if (const auto open = find(expanded_)) {
+        if (picker_open()) {
+            int column = 0;
+            const int row = picker_row(*open, at, column);
+            if (!inside(list_rect(*open), at)) {
+                close_list();
+                return;
+            }
+            if (column > 1) return;
+            picker_column_ = column;
+            const float scroll = column ? minute_scroll_ : list_scroll_;
+            if (row == -2 || row == -3) {
+                scroll_column(column, scroll + (row == -2 ? -kOption : kOption) * 3);
+            } else if (row >= 0) {
+                pick_time(*open, column, row);
+                if (column == 1) close_list();
+            }
+            return;
+        }
         const int entry = list_entry(*open, at);
         if (entry >= 0) choose(*open, entry);
         else if (!inside(list_rect(*open), at)) close_list();
@@ -902,7 +1037,7 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
     } else if (item.kind == Item::Kind::key) {
         if (inside(p.button, content)) activate(*index, content);
     } else if (item.kind == Item::Kind::action) {
-        if (inside(p.button, content)) activate(*index, content);
+        if (item.fold || inside(p.button, content)) activate(*index, content);  // a section opens anywhere
     } else if (item.kind == Item::Kind::segments) {
         if (inside(p.control, content)) activate(*index, content);
     } else if (item.kind == Item::Kind::choice && !item.button.empty() && inside(p.button, content)) {
@@ -918,6 +1053,22 @@ void SettingsWindow::key_down(int key) {
     const bool control = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
     if (!capturing_.empty()) {
         capture_key(key);
+        return;
+    }
+    if (picker_open()) {
+        const std::size_t index = *find(expanded_);
+        const int minute = items_[index].selected, count = picker_column_ ? 60 : 24;
+        const int value = picker_column_ ? minute % 60 : minute / 60;
+        if (key == VK_DOWN || key == VK_UP) {
+            const int next = (value + (key == VK_DOWN ? 1 : count - 1)) % count;
+            scroll_column(picker_column_, (next - kPickerRows / 2) * kOption);
+            pick_time(index, picker_column_, next);
+        } else if (key == VK_LEFT || key == VK_RIGHT) {
+            picker_column_ = 1 - picker_column_;
+            InvalidateRect(window_, nullptr, FALSE);
+        } else if (key == VK_RETURN || key == VK_SPACE || key == VK_ESCAPE || key == VK_TAB) {
+            close_list();
+        }
         return;
     }
     if (const auto open = find(expanded_)) {
@@ -1074,6 +1225,15 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         if (const auto open = find(expanded_)) {
+            if (picker_open()) {
+                int column = 0;
+                const int row = picker_row(*open, at, column);
+                if (const int now = row >= 0 ? column * 100 + row : -1; now != picker_hover_) {
+                    picker_hover_ = now;
+                    InvalidateRect(window_, nullptr, FALSE);
+                }
+                return 0;
+            }
             const int entry = list_entry(*open, at);
             if (entry != list_hover_ && entry >= 0) {
                 list_hover_ = entry;
@@ -1117,6 +1277,14 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         selecting_ = false;
         return 0;
     case WM_MOUSEWHEEL:
+        if (picker_open()) {
+            POINT at{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+            ScreenToClient(window_, &at);
+            const std::size_t index = *find(expanded_);
+            const int column = point(MAKELPARAM(at.x, at.y)).x >= column_rect(index, 1).left ? 1 : 0;
+            scroll_column(column, (column ? minute_scroll_ : list_scroll_) - GET_WHEEL_DELTA_WPARAM(wparam) * kOption * 2 / WHEEL_DELTA);
+            return 0;
+        }
         if (const auto open = find(expanded_)) {
             scroll_list(*open, list_scroll_ - GET_WHEEL_DELTA_WPARAM(wparam) * kOption * 2 / WHEEL_DELTA);
             return 0;
@@ -1178,6 +1346,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         edits_.clear();
         switches_.clear();
         hovers_.clear();
+        appear_.clear();
         items_.clear();
         placed_.clear();
         focused_field_.clear();

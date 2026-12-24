@@ -138,9 +138,10 @@ form was compared byte for byte with what Windows 11 (build 26100) itself writes
 
 ### Theme and wallpaper
 Theme: day and night, always light, always dark, or do not touch (the default). A button in
-the flyout switches between light and dark. The system mode is written
-and broadcast first, then the app mode, because writing both at once can leave the
-taskbars of other monitors in the old colour. Changes wait until the lock screen is gone.
+the flyout switches between light and dark. That button and the tray icon show a moon while
+Windows is in dark mode and a sun in light mode, whoever changed it. The system mode is written
+and broadcast first, then, two seconds later, the app mode, because writing both at once can
+leave the taskbars of other monitors in the old colour. Changes wait until the lock screen is gone.
 
 Wallpaper: Windows default light / dark, two images chosen by the user, or do not touch.
 The default is **do not touch**. A wallpaper the user picked is never replaced unless the
@@ -151,7 +152,8 @@ Named sets (Work, Film, Game to start with). For each monitor a profile leaves i
 brightness, contrast, volume and input, or switches it off; at least one screen always stays
 on. Night light and theme are optional. A profile can last until changed or for 15 to 120
 minutes, after which what was there comes back, and can be tied to programs: it applies while
-one of them is in front. In the flyout the saved ones are small round buttons in the footer.
+one of them is in front. The taskbar, Start and the task switcher do not count as leaving. Only what a
+temporary profile changed comes back after it, also when Monilux or Windows is closed. In the flyout the saved ones are small round buttons in the footer.
 Automatic changes pause while a full-screen application is in front (can be turned off).
 
 ### Focus mode and breaks
@@ -191,6 +193,8 @@ the old settings file as `settings.bak.ini`.
   controls): selection, clipboard and caret included. Number fields drop anything else
   while typing and pasting, with a short message.
 - A page shows only what belongs to the chosen option.
+- Monitors in a profile, its further settings and each scheduled time are sections that show a
+  one-line summary until opened. Times are picked from an hour and a minute column.
 - A long list of choices opens over the page and scrolls by itself.
 - Scrollbars of the page and of a list can be dragged; with the pointer on them they widen and
   show arrows that repeat while held.

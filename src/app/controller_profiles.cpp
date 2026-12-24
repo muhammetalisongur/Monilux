@@ -320,7 +320,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
     }
     if (std::find(ids.begin(), ids.end(), selected_profile_) == ids.end()) selected_profile_ = ids.front();
     const int id = selected_profile_;
-    const std::string section = profile_section(id);
+    const std::string section_name = profile_section(id);
     const std::wstring suffix = L"." + std::to_wstring(id);
 
     Item selector = make(ids.size() <= 4 ? Item::Kind::segments : Item::Kind::choice, L"profile.select", tr("profile"));
@@ -334,11 +334,11 @@ void Controller::profiles_page(std::vector<Item>& items) {
     items.push_back(selector);
 
     Item name = make(Item::Kind::field, L"profile.name" + suffix, tr("name"));
-    name.value = widen(settings_.get(section, "name"));
+    name.value = widen(settings_.get(section_name, "name"));
     name.placeholder = profile_name(id);
-    name.submitted = [this, section, shown = name.value](const std::wstring& text) {
+    name.submitted = [this, section_name, shown = name.value](const std::wstring& text) {
         if (text == shown) return;
-        store(section, "name", narrow(text));
+        store(section_name, "name", narrow(text));
         settings_window_.refresh();
     };
     items.push_back(name);
@@ -349,7 +349,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
     icon.joined = true;
     for (int i = 0; i < kProfileIcons; ++i) icon.options.push_back(std::wstring(1, profile_glyph(i)));
     icon.selected = profile_icon(settings_, id);
-    icon.changed = [this, section](int chosen) { store(section, "icon", std::to_string(chosen)); };
+    icon.changed = [this, section_name](int chosen) { store(section_name, "icon", std::to_string(chosen)); };
     items.push_back(icon);
 
     // Saved before the monitors have answered, contrast and volume would be missing.
@@ -374,13 +374,13 @@ void Controller::profiles_page(std::vector<Item>& items) {
     }
 
     Item key = make(Item::Kind::key, L"profile.key" + suffix, tr("shortcut"));
-    const auto binding = parse_binding(settings_.get(section, "key"));
+    const auto binding = parse_binding(settings_.get(section_name, "key"));
     key.value = binding ? binding_name(*binding) : tr("key_none");
     key.button = tr("key_change");
-    key.captured = [this, section](std::optional<KeyBinding> chosen) {
+    key.captured = [this, section_name](std::optional<KeyBinding> chosen) {
         const std::string binding = chosen ? to_string(*chosen) : "";
         release_key(settings_, binding);
-        store(section, "key", binding);
+        store(section_name, "key", binding);
     };
     items.push_back(key);
 
@@ -393,21 +393,32 @@ void Controller::profiles_page(std::vector<Item>& items) {
 
     const auto segments = [&](const wchar_t* row, const char* label, const char* key, const char* first, const char* second,
                               const char* first_label, const char* second_label) {
-        items.push_back(make(Item::Kind::heading, std::wstring(L"h.") + row + suffix, tr(label)));
+        Item caption = make(Item::Kind::note, std::wstring(L"n.") + row + suffix, tr(label));
+        caption.joined = true;
+        items.push_back(caption);
         Item item = make(Item::Kind::segments, row + suffix);
+        item.joined = true;
         item.options = {tr("leave"), tr(first_label), tr(second_label)};
-        const std::string value = settings_.get(section, key);
+        const std::string value = settings_.get(section_name, key);
         item.selected = value == first ? 1 : value == second ? 2 : 0;
-        item.changed = [this, section, key = std::string(key), first = std::string(first), second = std::string(second)](int index) {
-            store(section, key, index == 1 ? first : index == 2 ? second : "");
+        item.changed = [this, section_name, key = std::string(key), first = std::string(first), second = std::string(second)](int index) {
+            store(section_name, key, index == 1 ? first : index == 2 ? second : "");
         };
         items.push_back(item);
     };
-    segments(L"profile.night", "night_light", "night", "on", "off", "turn_on", "turn_off");
-    segments(L"profile.theme", "theme", "theme", "light", "dark", "theme_light", "theme_dark");
+    const std::string night = settings_.get(section_name, "night"), theme = settings_.get(section_name, "theme");
+    std::wstring colours = tr("night_light") + L": " + tr(night == "on" ? "turn_on" : night == "off" ? "turn_off" : "leave") +
+                           L"  ·  " + tr("theme") + L": " +
+                           tr(theme == "light" ? "theme_light" : theme == "dark" ? "theme_dark" : "leave");
+    if (section(items, L"fold.colours" + suffix, tr("page_theme"), colours)) {
+        segments(L"profile.night", "night_light", "night", "on", "off", "turn_on", "turn_off");
+        segments(L"profile.theme", "theme", "theme", "light", "dark", "theme_light", "theme_dark");
+    }
 
-    profile_auto_rows(items, id);
-
+    const int minutes = settings_.get_int(section_name, "minutes", 0);
+    std::wstring automatic = minutes > 0 ? std::to_wstring(minutes) + L" " + tr("minutes_short") : tr("profile_stays");
+    for (const std::string& app : profile_apps(settings_, id)) automatic += L"  ·  " + widen(app);
+    if (section(items, L"fold.auto" + suffix, tr("profile_auto"), automatic)) profile_auto_rows(items, id);
     items.push_back(make(Item::Kind::heading, L"h.profile.list", tr("page_profiles")));
     add();
     Item remove = make(Item::Kind::action, L"profile.remove" + suffix, profile_name(id));
@@ -429,16 +440,21 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
         save_settings(settings_);
     };
 
-    items.push_back(make(Item::Kind::heading, L"h.profile.monitor" + suffix, monitor.label));
+    const int chosen = wanted.off ? 2 : wanted.level || wanted.contrast || wanted.volume || wanted.input ? 1 : 0;
+    std::wstring summary = tr(chosen == 2 ? "turn_off" : chosen == 1 ? "profile_set" : "leave");
+    if (wanted.level) summary += L"  ·  " + tr("brightness") + L" " + std::to_wstring(*wanted.level) + L"%";
+    if (wanted.contrast) summary += L"  ·  " + tr("contrast") + L" " + std::to_wstring(*wanted.contrast) + L"%";
+    if (!section(items, L"fold.monitor." + monitor.id, monitor.label, summary)) return;
     Item mode = make(Item::Kind::segments, L"profile.mode" + suffix);
+    mode.joined = true;
     mode.options = {tr("leave"), tr("profile_set")};
     if (!monitor.internal) mode.options.push_back(tr("turn_off"));
-    mode.selected = wanted.off ? 2 : wanted.level || wanted.contrast || wanted.volume || wanted.input ? 1 : 0;
-    mode.changed = [this, change, current = current_values(monitor)](int chosen) {
+    mode.selected = chosen;
+    mode.changed = [this, change, current = current_values(monitor)](int picked) {
         change([&](ProfileMonitor& values) {
             values = {};
-            values.off = chosen == 2;
-            if (chosen == 1) {  // start from what the monitor shows now; the input only when asked
+            values.off = picked == 2;
+            if (picked == 1) {  // start from what the monitor shows now; the input only when asked
                 values.level = current.level;
                 values.contrast = current.contrast;
                 values.volume = current.volume;
@@ -447,7 +463,6 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
     };
     items.push_back(mode);
     if (mode.selected != 1) return;
-
     const auto slider = [&](const wchar_t* name, const char* label, std::optional<int> ProfileMonitor::*value) {
         if (!(wanted.*value)) return;
         Item item = make(Item::Kind::slider, name + suffix, tr(label));
@@ -482,10 +497,9 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
 void Controller::profile_auto_rows(std::vector<Item>& items, int id) {
     const std::string section = profile_section(id);
     const std::wstring suffix = L"." + std::to_wstring(id);
-    items.push_back(make(Item::Kind::heading, L"h.profile.auto" + suffix, tr("profile_auto")));
-
     constexpr int kMinutes[] = {0, 15, 30, 60, 120};
     Item time = make(Item::Kind::choice, L"profile.minutes" + suffix, tr("profile_for"));
+    time.joined = true;
     time.options = {tr("profile_stays")};
     for (const int minutes : {15, 30, 60, 120}) time.options.push_back(std::to_wstring(minutes) + L" " + tr("minutes_short"));
     for (int i = 0; i < 5; ++i) {
