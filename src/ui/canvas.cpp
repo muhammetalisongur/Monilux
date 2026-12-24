@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <vector>
 
 using Microsoft::WRL::ComPtr;
 
@@ -254,6 +256,51 @@ void Canvas::turned_text(const std::wstring& value, const D2D1_RECT_F& rect, Fon
     target_->SetTransform(D2D1::Matrix3x2F::Rotation(degrees, {x, centre.y}));
     target_->DrawTextLayout({x - half_width, centre.y - half_height}, text_layout.Get(), brush(color));
     target_->SetTransform(current);
+}
+
+void Canvas::glyph(wchar_t symbol, D2D1_POINT_2F centre, float size, const D2D1_COLOR_F& color) {
+    const float x = rtl_ ? width_ - centre.x : centre.x;
+    const auto text_layout = layout(std::wstring(1, symbol), size * 2, Font::icon, false);
+    if (!text_layout) return;
+    text_layout->SetFontSize(size, {0, 1});
+    text_layout->SetReadingDirection(DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+    text_layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    text_layout->SetMaxHeight(size * 2);
+    text_layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    D2D1_MATRIX_3X2_F current;
+    target_->GetTransform(&current);
+    target_->SetTransform(D2D1::Matrix3x2F::Identity());
+    target_->DrawTextLayout({x - size, centre.y - size}, text_layout.Get(), brush(color));
+    target_->SetTransform(current);
+}
+
+void Canvas::image(HICON icon, const D2D1_RECT_F& rect) {
+    ICONINFO parts{};
+    if (!icon || !GetIconInfo(icon, &parts)) return;
+    BITMAP size{};
+    const HDC dc = CreateCompatibleDC(nullptr);
+    if (dc && parts.hbmColor && GetObjectW(parts.hbmColor, sizeof(size), &size)) {
+        BITMAPINFO info{};
+        info.bmiHeader = {sizeof(info.bmiHeader), size.bmWidth, -size.bmHeight, 1, 32, BI_RGB};
+        std::vector<std::uint32_t> pixels(static_cast<std::size_t>(size.bmWidth) * size.bmHeight);
+        if (GetDIBits(dc, parts.hbmColor, 0, size.bmHeight, pixels.data(), &info, DIB_RGB_COLORS)) {
+            for (std::uint32_t& pixel : pixels) {  // Direct2D wants the colours multiplied by alpha
+                const std::uint32_t a = pixel >> 24;
+                const auto scaled = [&](int shift) { return ((pixel >> shift & 0xFF) * a / 255) << shift; };
+                pixel = a << 24 | scaled(16) | scaled(8) | scaled(0);
+            }
+            ComPtr<ID2D1Bitmap> bitmap;
+            const auto properties =
+                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+            if (SUCCEEDED(target_->CreateBitmap(D2D1::SizeU(size.bmWidth, size.bmHeight), pixels.data(), size.bmWidth * 4,
+                                                properties, &bitmap))) {
+                target_->DrawBitmap(bitmap.Get(), rect, opacity_);
+            }
+        }
+    }
+    if (dc) DeleteDC(dc);
+    DeleteObject(parts.hbmColor);
+    DeleteObject(parts.hbmMask);
 }
 
 void Canvas::clip(const D2D1_RECT_F& rect) { target_->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_ALIASED); }

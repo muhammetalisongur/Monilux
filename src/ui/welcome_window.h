@@ -11,7 +11,7 @@ namespace monilux {
 
 struct WelcomeText {
     std::wstring title, text, done, settings;
-    std::wstring steps[3];  // what the picture is showing
+    std::wstring steps[4];  // what the picture is showing
     bool rtl = false;
 };
 
@@ -37,9 +37,13 @@ private:
     LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
     void draw();
     void draw_scene(D2D1_POINT_2F origin);
-    void draw_app_icon(D2D1_POINT_2F centre, float size);
+    // The real tray icon, its knob at the given level.
+    void draw_tray_icon(D2D1_POINT_2F centre, float size, float level);
     void draw_shadow(const D2D1_RECT_F& rect, float radius, float strength);
-    int button_at(LPARAM lparam) const;  // 0 none, 1 settings, 2 done
+    // 0 none, 1 settings, 2 done, 3 back, 4 forward, 5.. a step's dot
+    int button_at(LPARAM lparam) const;
+    std::uint32_t scene_time() const;
+    void show_step(int step);  // wraps around at both ends
 
     WelcomeCallbacks callbacks_;
     WelcomeText text_;
@@ -48,7 +52,9 @@ private:
     UINT dpi_ = 96;
     bool light_ = false, backdrop_ = false, animations_ = true;
     std::uint64_t opened_ = 0;
+    int still_step_ = 3;  // the step shown when animations are off
     int hover_ = 0;
+    HICON icons_[11]{};  // one per step of the knob, loaded when first drawn
 };
 
 }  // namespace monilux

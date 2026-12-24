@@ -50,6 +50,9 @@ public:
     // Centred text turned by `degrees` around `centre`.
     void turned_text(const std::wstring& value, const D2D1_RECT_F& rect, Font font, const D2D1_COLOR_F& color,
                      D2D1_POINT_2F centre, float degrees);
+    // An icon-font glyph of any size, centred on centre.
+    void glyph(wchar_t symbol, D2D1_POINT_2F centre, float size, const D2D1_COLOR_F& color);
+    void image(HICON icon, const D2D1_RECT_F& rect);
     void clip(const D2D1_RECT_F& rect);
     void unclip();
     float text_height(const std::wstring& value, float width, Font font) const;

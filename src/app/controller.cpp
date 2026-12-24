@@ -98,7 +98,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
 
 void Controller::show_welcome() {
     welcome_.open({tr("welcome_title"), tr("welcome_text"), tr("welcome_done"), tr("welcome_settings"),
-                   {tr("welcome_step1"), tr("welcome_step2"), tr("welcome_step3")}, rtl_language()});
+                   {tr("welcome_step1"), tr("welcome_step2"), tr("welcome_step3"), tr("welcome_step4")}, rtl_language()});
 }
 
 Controller::~Controller() {
@@ -323,8 +323,21 @@ void Controller::on_wheel(int delta) {
     if (!gate_.pending() && synced_at_ && GetTickCount64() - synced_at_ < kFreshMs) {
         apply_wheel();
     } else {
-        refresh();  // applied when the values arrive
+        preview_wheel();  // the icon and its tooltip answer at once
+        refresh();        // written when the values arrive
     }
+}
+
+// Shows where the wheel is heading, without touching what is known about the monitors.
+void Controller::preview_wheel() {
+    const int notches = wheel_delta_ / WHEEL_DELTA;
+    if (!notches || locked_ || state_.monitors.empty()) return;
+    const Snapshot known = state_;
+    const int change = notches * std::clamp(settings_.get_int("keys", "step", 5), 1, 25);
+    for (auto& monitor : state_.monitors) monitor.percent = std::clamp(monitor.percent + change, 0, 100);
+    if (state_.panel) state_.panel = std::clamp(*state_.panel + change, 0, 100);
+    update_icon();
+    state_ = known;
 }
 
 void Controller::apply_wheel() {

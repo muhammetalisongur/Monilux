@@ -60,6 +60,7 @@ private:
     void on_snapshot(std::unique_ptr<Snapshot> snapshot);
     void on_wheel(int delta);
     void apply_wheel();
+    void preview_wheel();
     void on_tray(WPARAM wparam, LPARAM lparam);
     void update_icon();
     void update_tip();

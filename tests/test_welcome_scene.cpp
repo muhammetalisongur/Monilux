@@ -9,48 +9,54 @@ using namespace monilux;
 TEST_CASE("the icon is dragged from the hidden icons onto the taskbar") {
     CHECK(welcome_scene(0).popup == doctest::Approx(0));
     CHECK(welcome_scene(1800).popup == doctest::Approx(1));
-    CHECK_FALSE(welcome_scene(1800).moved);
-
     const SceneFrame drag = welcome_scene(2800);
     CHECK(drag.dragging);
-    CHECK(drag.step == 1);
     CHECK(drag.icon.x == doctest::Approx(drag.pointer.x));
     CHECK(drag.icon.y == doctest::Approx(drag.pointer.y));
-
     const SceneFrame after = welcome_scene(3800);
     CHECK(after.moved);
-    CHECK(after.icon.y == doctest::Approx(kSceneOnTaskbar.y));
-    CHECK(after.landed == doctest::Approx(1));
+    CHECK(after.room == doctest::Approx(1));
+    CHECK(after.icon.x == doctest::Approx(kSceneOnTaskbar.x));
+}
+
+TEST_CASE("the wheel changes the level step by step over the icon") {
+    CHECK(welcome_scene(4300).level == doctest::Approx(0.8));
+    CHECK(welcome_scene(4700).level == doctest::Approx(0.7));
+    CHECK(welcome_scene(6000).level == doctest::Approx(0.4));
+    CHECK(welcome_scene(5000).wheel == doctest::Approx(1));
+    CHECK(welcome_scene(5000).step == 2);
 }
 
 TEST_CASE("then it is clicked and the slider is moved") {
-    CHECK(welcome_scene(4600).ripple >= 0);
-    CHECK(welcome_scene(5200).flyout == doctest::Approx(1));
-    const SceneFrame low = welcome_scene(7200);
+    CHECK(welcome_scene(6500).ripple >= 0);
+    CHECK(welcome_scene(7000).flyout == doctest::Approx(1));
+    const SceneFrame low = welcome_scene(9000);
     CHECK(low.pressed == doctest::Approx(1));
-    CHECK(low.level < 0.3f);
+    CHECK(low.level < 0.25f);
     CHECK(low.pointer.y == doctest::Approx(kSliderY));
-    CHECK(welcome_scene(9100).flyout == doctest::Approx(0));
+    CHECK(welcome_scene(11600).flyout == doctest::Approx(0));
 }
 
-TEST_CASE("it starts over without a jump") {
-    const SceneFrame end = welcome_scene(kSceneLoopMs - 1), start = welcome_scene(0);
-    CHECK(std::abs(end.pointer.x - start.pointer.x) < 1);
-    CHECK(end.level == doctest::Approx(start.level));
-    CHECK(end.moved == start.moved);
-    CHECK(end.flyout == doctest::Approx(start.flyout));
-}
-
-TEST_CASE("nothing jumps between two frames and everything stays inside") {
+TEST_CASE("nothing jumps, also where the loop starts over, and all stays inside") {
     SceneFrame last = welcome_scene(0);
-    for (std::uint32_t at = 16; at <= kSceneLoopMs; at += 16) {
+    for (std::uint32_t at = 16; at <= kSceneLoopMs + 16; at += 16) {
         const SceneFrame frame = welcome_scene(at);
-        CHECK(std::abs(frame.pointer.x - last.pointer.x) < 12);
-        CHECK(std::abs(frame.pointer.y - last.pointer.y) < 12);
+        CHECK(std::abs(frame.pointer.x - last.pointer.x) < 14);
+        CHECK(std::abs(frame.pointer.y - last.pointer.y) < 14);
+        CHECK(std::abs(frame.level - last.level) < 0.05f);
         CHECK(frame.pointer.x >= 0);
         CHECK(frame.pointer.x <= kSceneWidth);
         CHECK(frame.pointer.y >= 0);
         CHECK(frame.pointer.y <= kSceneHeight);
         last = frame;
     }
+}
+
+TEST_CASE("each step can be started on its own, back or forward") {
+    for (int step = 0; step < kSceneSteps; ++step) {
+        CHECK(welcome_scene(scene_step_start(step)).step == step);
+        CHECK(welcome_scene(scene_step_still(step)).step == step);
+    }
+    CHECK(scene_step_start(-1) == scene_step_start(0));
+    CHECK(scene_step_start(9) == scene_step_start(kSceneSteps - 1));
 }

@@ -5,9 +5,11 @@
 namespace monilux {
 namespace {
 
-constexpr ScenePoint kStart{220, 150};
-constexpr float kFirstLevel = 0.8f, kLowLevel = 0.2f, kLastLevel = 0.7f;
-constexpr std::uint32_t kClickMs = 450;
+constexpr ScenePoint kStart{150, 170};
+constexpr float kFirstLevel = 0.8f, kWheeled = 0.4f, kLowLevel = 0.2f, kLastLevel = 0.9f;
+constexpr std::uint32_t kClickMs = 450, kNotches[] = {4500, 4900, 5300, 5700};
+constexpr std::uint32_t kStepStart[kSceneSteps] = {0, 2100, 4200, 6400};
+constexpr std::uint32_t kStepStill[kSceneSteps] = {1800, 3800, 5000, 7200};
 
 // Progress of the stretch from `from` to `to` milliseconds, slow at both ends.
 float span(std::uint32_t at, std::uint32_t from, std::uint32_t to) {
@@ -22,31 +24,41 @@ ScenePoint glide(ScenePoint a, ScenePoint b, float t, float bow) {
 }
 ScenePoint knob(float level) { return {mix(kSliderLeft, kSliderRight, level), kSliderY}; }
 
+float level_at(std::uint32_t at) {
+    if (at < 8000) {  // one step for each notch of the wheel
+        float level = kFirstLevel;
+        for (const std::uint32_t notch : kNotches) level -= (kFirstLevel - kWheeled) / 4 * span(at, notch, notch + 160);
+        return level;
+    }
+    if (at < 9100) return mix(kWheeled, kLowLevel, span(at, 8000, 8900));
+    if (at < 11300) return mix(kLowLevel, kLastLevel, span(at, 9100, 10100));
+    return mix(kLastLevel, kFirstLevel, span(at, 11300, 11800));  // ends where it began
+}
+
 }  // namespace
+
+std::uint32_t scene_step_start(int step) { return kStepStart[std::clamp(step, 0, kSceneSteps - 1)]; }
+std::uint32_t scene_step_still(int step) { return kStepStill[std::clamp(step, 0, kSceneSteps - 1)]; }
 
 SceneFrame welcome_scene(std::uint32_t at_ms) {
     const std::uint32_t at = at_ms % kSceneLoopMs;
     SceneFrame frame;
-    frame.level = at < 6000 ? kFirstLevel
-                  : at < 7200 ? mix(kFirstLevel, kLowLevel, span(at, 6000, 7100))
-                              : mix(kLowLevel, kLastLevel, span(at, 7400, 8300));
-    // The picture ends where it began.
-    if (at >= 9200) frame.level = mix(kLastLevel, kFirstLevel, span(at, 9200, 9800));
+    frame.level = level_at(at);
 
     if (at < 1000) {  // to the arrow
         frame.pointer = glide(kStart, kSceneArrow, span(at, 200, 950), 18);
     } else if (at < 2100) {  // to our icon among the hidden ones
         frame.pointer = glide(kSceneArrow, kSceneInPopup, span(at, 1350, 2000), 10);
-    } else if (at < 3500) {  // drag it down
-        frame.pointer = glide(kSceneInPopup, kSceneOnTaskbar, span(at, 2350, 3350), -22);
-    } else if (at < 5300) {  // rest, then click it
+    } else if (at < 3500) {  // drag it out
+        frame.pointer = glide(kSceneInPopup, kSceneOnTaskbar, span(at, 2350, 3350), 16);
+    } else if (at < 7300) {  // rest on it: wheel, then click
         frame.pointer = kSceneOnTaskbar;
-    } else if (at < 6000) {  // to the knob
-        frame.pointer = glide(kSceneOnTaskbar, knob(kFirstLevel), span(at, 5350, 5950), 14);
-    } else if (at < 8400) {  // drag it
+    } else if (at < 8000) {  // to the knob
+        frame.pointer = glide(kSceneOnTaskbar, knob(kWheeled), span(at, 7300, 7900), 14);
+    } else if (at < 10200) {  // drag it
         frame.pointer = knob(frame.level);
     } else {
-        frame.pointer = glide(knob(kLastLevel), kStart, span(at, 8900, 9700), 20);
+        frame.pointer = glide(knob(kLastLevel), kStart, span(at, 10300, 11100), 20);
     }
 
     const auto clicked = [&](std::uint32_t when, ScenePoint where) {
@@ -56,19 +68,23 @@ SceneFrame welcome_scene(std::uint32_t at_ms) {
         }
     };
     clicked(1000, kSceneArrow);
-    clicked(4400, kSceneOnTaskbar);
-    clicked(8600, kStart);  // outside: the window closes
+    clicked(6400, kSceneOnTaskbar);
+    clicked(11100, kStart);  // outside: the window closes
 
     frame.popup = span(at, 1050, 1350) * (1 - span(at, 3550, 3850));
-    frame.flyout = span(at, 4500, 4950) * (1 - span(at, 8650, 8950));
+    frame.room = span(at, 2900, 3300) * (1 - span(at, 11600, 11900));
+    frame.wheel = span(at, 4200, 4450) * (1 - span(at, 6100, 6350));
+    frame.flyout = span(at, 6450, 6900) * (1 - span(at, 11150, 11450));
     frame.dragging = at >= 2200 && at < 3450;
-    frame.moved = at >= 3450 && at < 9600;
+    frame.moved = at >= 3450 && at < 11600;
     frame.icon = frame.dragging ? frame.pointer : frame.moved ? kSceneOnTaskbar : kSceneInPopup;
-    const bool click = (at >= 1000 && at < 1150) || (at >= 4400 && at < 4550) || (at >= 8600 && at < 8750);
-    const bool sliding = at >= 6000 && at < 8350;
+    const bool click = (at >= 1000 && at < 1150) || (at >= 6400 && at < 6550) || (at >= 11100 && at < 11250);
+    const bool sliding = at >= 8000 && at < 10150;
     frame.pressed = click || frame.dragging || sliding ? 1.0f : 0.0f;
-    frame.landed = span(at, 3450, 3650) * (1 - span(at, 4000, 4400));
-    frame.step = at < 2100 ? 0 : at < 4300 ? 1 : at < 9300 ? 2 : 0;
+    frame.landed = span(at, 3450, 3650) * (1 - span(at, 3950, 4300));
+    if (at < 11700) {  // the last moments already lead back to the first step
+        while (frame.step + 1 < kSceneSteps && at >= kStepStart[frame.step + 1]) ++frame.step;
+    }
     return frame;
 }
 

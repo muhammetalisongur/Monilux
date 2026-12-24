@@ -5,9 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <iterator>
-#include <utility>
 
+#include "core/flyout_layout.h"
 #include "core/welcome_scene.h"
 #include "platform/system.h"
 #include "../../res/resource.h"
@@ -17,10 +18,13 @@ namespace {
 
 constexpr wchar_t kClass[] = L"Monilux.Welcome";
 constexpr UINT_PTR kFrameTimer = 1;
-constexpr float kWidth = 520, kHeight = 540;
-constexpr float kSceneTop = 108;
-constexpr D2D1_RECT_F kSettingsButton{24, 488, 256, 522}, kDoneButton{264, 488, 496, 522};
-constexpr std::uint32_t kStillFrame = 5200;  // without animations: the icon in place, its window open
+constexpr float kWidth = 520, kHeight = 580;
+constexpr float kSceneTop = 106;
+constexpr D2D1_RECT_F kSettingsButton{24, 528, 256, 562}, kDoneButton{264, 528, 496, 562};
+constexpr float kDots = kSceneTop + kSceneHeight + 16;
+constexpr D2D1_RECT_F kBackButton{kWidth / 2 - 84, kDots - 12, kWidth / 2 - 52, kDots + 12};
+constexpr D2D1_RECT_F kForwardButton{kWidth / 2 + 52, kDots - 12, kWidth / 2 + 84, kDots + 12};
+constexpr float dot_x(int step) { return kWidth / 2 - 33 + step * 22.0f; }
 
 D2D1_RECT_F rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, r, b); }
 bool inside(const D2D1_RECT_F& r, D2D1_POINT_2F p) { return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom; }
@@ -64,6 +68,7 @@ void WelcomeWindow::open(WelcomeText text) {
     backdrop_ = style_window(window_, light_, DWMSBT_MAINWINDOW);
     opened_ = GetTickCount64();
     hover_ = 0;
+    still_step_ = kSceneSteps - 1;
     if (animations_) SetTimer(window_, kFrameTimer, 16, nullptr);
     ShowWindow(window_, SW_SHOW);
     SetForegroundWindow(window_);
@@ -73,25 +78,40 @@ void WelcomeWindow::close() {
     if (window_) DestroyWindow(window_);
 }
 
+std::uint32_t WelcomeWindow::scene_time() const {
+    return animations_ ? static_cast<std::uint32_t>(GetTickCount64() - opened_) : scene_step_still(still_step_);
+}
+
+void WelcomeWindow::show_step(int step) {
+    still_step_ = (step + kSceneSteps) % kSceneSteps;
+    opened_ = GetTickCount64() - scene_step_start(still_step_);  // it plays on from there
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
 void WelcomeWindow::draw() {
     const Palette colors = palette(light_, backdrop_);
-    const auto elapsed = animations_ ? static_cast<std::uint32_t>(GetTickCount64() - opened_) : kStillFrame;
-    const int step = welcome_scene(elapsed).step;
+    const int step = welcome_scene(scene_time()).step;
     canvas_.clear(colors.background);
     canvas_.text(text_.title, rect(24, 14, kWidth - 24, 48), Canvas::Font::title, colors.text, Canvas::Align::center);
     canvas_.text(text_.text, rect(40, 52, kWidth - 40, 100), Canvas::Font::text, colors.secondary, Canvas::Align::center, true);
     draw_scene({24, kSceneTop});
 
     // Which part of the picture is playing, and what it shows.
-    constexpr float kDots = kSceneTop + kSceneHeight + 16;
-    for (int i = 0; i < 3; ++i) {
-        const float x = kWidth / 2 - 22 + i * 22.0f;
+    for (int i = 0; i < kSceneSteps; ++i) {
+        const float x = dot_x(i);
         canvas_.fill(rect(x - (i == step ? 8 : 3), kDots - 3, x + (i == step ? 8 : 3), kDots + 3), 3,
-                     i == step ? colors.high : colors.track);
+                     i == step ? colors.high : hover_ == 5 + i ? colors.secondary : colors.track);
     }
-    canvas_.text(text_.steps[step], rect(40, kDots + 14, kWidth - 40, 480), Canvas::Font::text, colors.text, Canvas::Align::center,
+    // Back and forward; the arrows point the other way where the layout is mirrored.
+    for (const int which : {3, 4}) {
+        const D2D1_RECT_F& r = which == 3 ? kBackButton : kForwardButton;
+        auto fill = colors.hover;
+        if (hover_ == which) fill.a *= 2;
+        canvas_.fill(r, 6, fill);
+        canvas_.glyph((which == 3) != text_.rtl ? L'\uE76B' : L'\uE76C', {(r.left + r.right) / 2, kDots}, 12, colors.text);
+    }
+    canvas_.text(text_.steps[step], rect(30, kDots + 14, kWidth - 30, 520), Canvas::Font::text, colors.text, Canvas::Align::center,
                  true);
-
     const auto button = [&](const D2D1_RECT_F& r, const std::wstring& label, bool primary, bool hot) {
         auto fill = primary ? (hot ? colors.sun : colors.high) : colors.hover;
         if (!primary && hot) fill.a *= 2;
@@ -102,150 +122,154 @@ void WelcomeWindow::draw() {
     button(kDoneButton, text_.done, true, hover_ == 2);
 }
 
-// Our icon: a sun over a small slider, on the two colours of the levels.
-void WelcomeWindow::draw_app_icon(D2D1_POINT_2F centre, float size) {
-    const Palette colors = palette(light_, backdrop_);
-    const float half = size / 2;
-    canvas_.shade(rect(centre.x - half, centre.y - half, centre.x + half, centre.y + half), size * 0.26f,
-                  D2D1::ColorF(0x7C3AED), D2D1::ColorF(0xF97316));
-    canvas_.circle({centre.x, centre.y - size * 0.1f}, size * 0.18f, colors.thumb);
-    for (int ray = 0; ray < 5; ++ray) {
-        const float angle = 3.14159f * (1.0f + ray / 4.0f);
-        const float x = std::cos(angle), y = std::sin(angle);
-        canvas_.line({centre.x + x * size * 0.25f, centre.y - size * 0.1f + y * size * 0.25f},
-                     {centre.x + x * size * 0.33f, centre.y - size * 0.1f + y * size * 0.33f}, colors.thumb, size * 0.06f);
+void WelcomeWindow::draw_tray_icon(D2D1_POINT_2F centre, float size, float level) {
+    const int step = std::clamp(static_cast<int>(std::lround(level * 10)), 0, 10);
+    if (!icons_[step]) {
+        const int resource = IDI_TRAY_FIRST + tray_icon_index(false, false, step * 10);
+        icons_[step] = static_cast<HICON>(
+            LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(resource), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR));
     }
-    canvas_.line({centre.x - size * 0.28f, centre.y + size * 0.26f}, {centre.x + size * 0.28f, centre.y + size * 0.26f},
-                 colors.thumb, size * 0.09f);
-    canvas_.circle({centre.x + size * 0.08f, centre.y + size * 0.26f}, size * 0.09f, colors.thumb);
+    const float half = size / 2;
+    canvas_.image(icons_[step], rect(centre.x - half, centre.y - half, centre.x + half, centre.y + half));
 }
 
 void WelcomeWindow::draw_shadow(const D2D1_RECT_F& r, float radius, float strength) {
     for (int i = 6; i >= 1; --i) {
-        canvas_.fill(rect(r.left - i, r.top - i + 4, r.right + i, r.bottom + i + 4), radius + i,
+        canvas_.fill(rect(r.left - i, r.top - i + 3, r.right + i, r.bottom + i + 3), radius + i,
                      D2D1::ColorF(0x000000, 0.035f * strength));
     }
 }
 
-// A small Windows 11 desktop. It is mirrored in right-to-left languages, as Windows itself is.
+// The corner of a Windows desktop, close up. It is mirrored in right-to-left languages, as
+// Windows itself is.
 void WelcomeWindow::draw_scene(D2D1_POINT_2F origin) {
     const Palette colors = palette(light_, backdrop_);
-    const auto elapsed = animations_ ? static_cast<std::uint32_t>(GetTickCount64() - opened_) : kStillFrame;
+    const auto elapsed = scene_time();
     const SceneFrame frame = welcome_scene(elapsed);
     const auto at = [&](float x, float y) { return D2D1::Point2F(origin.x + x, origin.y + y); };
     const auto box = [&](float l, float t, float r, float b) {
         return rect(origin.x + l, origin.y + t, origin.x + r, origin.y + b);
     };
-    const auto ink = light_ ? D2D1::ColorF(0x1B1B1F) : D2D1::ColorF(0xFFFFFF);
-    const auto panel = light_ ? D2D1::ColorF(0xF9F9FB) : D2D1::ColorF(0x2B2B31);
-    const auto faint = [&](float alpha) {
-        auto color = ink;
-        color.a = alpha;
-        return color;
+    const auto white = D2D1::ColorF(0xFFFFFF);
+    const auto faint = [](float alpha) { return D2D1::ColorF(0xFFFFFF, alpha); };
+    const auto panel = D2D1::ColorF(0x2C2C2C);
+    const auto quad = [&](std::initializer_list<D2D1_POINT_2F> corners, const D2D1_COLOR_F& color) {
+        canvas_.polygon(corners.begin(), static_cast<int>(corners.size()), color, D2D1::ColorF(0, 0.0f));
     };
 
     canvas_.clip(box(0, 0, kSceneWidth, kSceneHeight));
-    // Wallpaper: a blue sky with a soft bloom.
-    canvas_.shade(box(0, 0, kSceneWidth, kSceneHeight), 10, D2D1::ColorF(light_ ? 0x9CC7F5 : 0x10254F),
-                  D2D1::ColorF(light_ ? 0xD9ECFF : 0x1D4E9E));
-    for (int i = 0; i < 4; ++i) {
-        canvas_.circle(at(150.0f + i * 14, 150.0f - i * 8), 110.0f - i * 22, D2D1::ColorF(0x60A5FA, 0.10f + i * 0.03f));
-    }
-    // The screen's own brightness: the whole desktop follows the slider.
-    canvas_.fill(box(0, 0, kSceneWidth, kSceneHeight), 10, D2D1::ColorF(0x000000, std::max(0.0f, 0.8f - frame.level) * 0.85f));
+    // Wallpaper: the window of light.
+    canvas_.shade(box(0, 0, kSceneWidth, kSceneHeight), 8, D2D1::ColorF(0x0067D6), D2D1::ColorF(0x0A3A9C));
+    quad({at(0, 0), at(64, 0), at(150, 74), at(0, 58)}, D2D1::ColorF(0x7FD0FF, 0.16f));
+    quad({at(0, 140), at(150, 122), at(330, 190), at(0, 232)}, D2D1::ColorF(0x2E9BFF, 0.14f));
+    quad({at(20, 18), at(52, 14), at(52, 64), at(20, 62)}, D2D1::ColorF(0x39A8F5));
+    quad({at(56, 13), at(150, 0), at(150, 68), at(56, 64)}, D2D1::ColorF(0x47B7FA));
+    quad({at(20, 66), at(52, 68), at(52, 112), at(20, 106)}, D2D1::ColorF(0x2F9CEC));
+    quad({at(56, 69), at(150, 73), at(150, 126), at(56, 113)}, D2D1::ColorF(0x3AAAF3));
+    // The screen itself follows the brightness.
+    canvas_.fill(box(0, 0, kSceneWidth, kSceneHeight), 8, D2D1::ColorF(0x000000, std::clamp((0.9f - frame.level) * 0.75f, 0.0f, 0.6f)));
 
-    // Taskbar: start, search, apps; then ^, network, volume and the clock.
-    canvas_.fill(box(0, 242, kSceneWidth, kSceneHeight), 0, light_ ? D2D1::ColorF(0xEFF2F8) : D2D1::ColorF(0x1C1C22));
-    for (int i = 0; i < 4; ++i) {
-        const float x = 92 + (i % 2) * 9.0f, y = 257 + (i / 2) * 9.0f;
-        canvas_.fill(box(x, y, x + 8, y + 8), 1, D2D1::ColorF(0x2F9BF4));
-    }
-    canvas_.fill(box(120, 254, 196, 278), 12, faint(0.08f));
-    canvas_.text(L"\uE721", box(126, 254, 148, 278), Canvas::Font::icon, faint(0.6f), Canvas::Align::center);
-    const unsigned apps[] = {0xF2B134, 0x22A7F0, 0x34C38F, 0x8B5CF6};
-    for (int i = 0; i < 4; ++i) {
-        const float x = 206 + i * 26.0f;
-        canvas_.shade(box(x, 257, x + 18, 275), 4, D2D1::ColorF(apps[i]), D2D1::ColorF(apps[i], 0.75f));
-    }
-    canvas_.line(at(206, 284), at(214, 284), faint(0.45f), 2);
-    canvas_.text(L"\uE70E", box(kSceneArrow.x - 10, 254, kSceneArrow.x + 10, 278), Canvas::Font::icon, ink, Canvas::Align::center);
-    canvas_.text(L"\uE701", box(370, 254, 390, 278), Canvas::Font::icon, ink, Canvas::Align::center);
-    canvas_.text(L"\uE767", box(390, 254, 410, 278), Canvas::Font::icon, ink, Canvas::Align::center);
-    canvas_.text(L"10:24", box(414, 249, 462, 265), Canvas::Font::caption, ink, Canvas::Align::trailing);
-    canvas_.text(L"24.12", box(414, 265, 462, 281), Canvas::Font::caption, ink, Canvas::Align::trailing);
-    if (frame.dragging) {  // where it can be dropped
-        canvas_.fill(box(kSceneOnTaskbar.x - 13, 253, kSceneOnTaskbar.x + 13, 279), 6, faint(0.10f));
-        canvas_.outline(box(kSceneOnTaskbar.x - 13, 253, kSceneOnTaskbar.x + 13, 279), 6, colors.high, 1.5f);
-    }
+    // Taskbar: ^, cloud, network, volume, clock, notifications.
+    constexpr float kBar = 282, kMiddle = 306;
+    canvas_.fill(box(0, kBar, kSceneWidth, kSceneHeight), 0, D2D1::ColorF(0x1A1A1D));
+    const float chevron = kSceneArrow.x - 30 * frame.room;
+    canvas_.glyph(L'\uE70E', at(chevron, kMiddle), 13, white);
+    canvas_.glyph(L'\uE753', at(298, kMiddle), 18, white);
+    canvas_.glyph(L'\uE701', at(326, kMiddle), 16, white);
+    canvas_.glyph(L'\uE767', at(350, kMiddle), 16, white);
+    canvas_.text(L"9:41", box(360, 288, 430, 306), Canvas::Font::caption, white, Canvas::Align::trailing);
+    canvas_.text(L"24.12.2026", box(360, 306, 430, 324), Canvas::Font::caption, white, Canvas::Align::trailing);
+    canvas_.glyph(L'\uEA8F', at(450, kMiddle), 16, white);
 
     // Hidden icons.
     if (frame.popup > 0) {
-        const float lift = (1 - frame.popup) * 14;
+        const float lift = (1 - frame.popup) * 12;
         canvas_.fade(frame.popup);
-        const auto card = box(268, 166 + lift, 368, 232 + lift);
+        const auto card = box(202, 186 + lift, 334, 276 + lift);
         draw_shadow(card, 8, frame.popup);
         canvas_.fill(card, 8, panel);
-        const std::pair<float, unsigned> others[] = {{290.0f, 0x34C38Fu}, {314.0f, 0x22A7F0u}, {338.0f, 0xEF4444u}};
-        for (const auto& [x, color] : others) canvas_.fill(box(x - 8, 180 + lift, x + 8, 196 + lift), 4, D2D1::ColorF(color));
-        canvas_.circle(at(290, 208 + lift), 8, faint(0.35f));
-        canvas_.fill(box(306, 200 + lift, 322, 216 + lift), 4, D2D1::ColorF(0xF2B134));
-        canvas_.fade(1);
-    }
-
-    // The brightness window.
-    if (frame.flyout > 0) {
-        const float lift = (1 - frame.flyout) * 40;
-        canvas_.fade(frame.flyout);
-        const auto card = box(270, 92 + lift, 464, 234 + lift);
-        draw_shadow(card, 10, frame.flyout);
-        canvas_.fill(card, 10, panel);
-        draw_app_icon(at(290, 110 + lift), 16);
-        canvas_.text(L"Monilux", box(304, 100 + lift, 420, 120 + lift), Canvas::Font::strong, ink);
-        const auto slider = [&](float y, float level, const wchar_t* number) {
-            canvas_.text(number, box(284, y - 30, 380, y - 12), Canvas::Font::caption, faint(0.65f));
-            canvas_.text(std::to_wstring(static_cast<int>(level * 100 + 0.5f)) + L"%", box(390, y - 30, 450, y - 12),
-                         Canvas::Font::caption, faint(0.65f), Canvas::Align::trailing);
-            const float x = kSliderLeft + (kSliderRight - kSliderLeft) * level;
-            canvas_.line(at(kSliderLeft, y), at(kSliderRight, y), faint(0.16f), 5);
-            canvas_.gradient(at(kSliderLeft, y), at(x, y), colors.low, colors.high, 5);
-            canvas_.circle(at(x, y), 8, colors.thumb);
-            canvas_.circle(at(x, y), 3.5f, colors.high);
-        };
-        slider(kSliderY + lift, frame.level, L"1");
-        slider(206 + lift, frame.level, L"2");
-        canvas_.fade(1);
-    }
-
-    // Glow where the icon landed.
-    if (frame.landed > 0) {
-        for (int i = 3; i >= 1; --i) {
-            auto glow = colors.high;
-            glow.a = 0.16f * frame.landed;
-            canvas_.circle(at(kSceneOnTaskbar.x, kSceneOnTaskbar.y), 8.0f + i * 5 * frame.landed, glow);
+        if (frame.pressed == 0 && std::abs(frame.pointer.x - kSceneInPopup.x) < 16 && std::abs(frame.pointer.y - kSceneInPopup.y) < 16) {
+            canvas_.fill(box(292, 232 + lift, 332, 272 + lift), 6, faint(0.09f));
         }
+        canvas_.glyph(L'\uE88E', at(224, 210 + lift), 19, white);  // a USB drive
+        canvas_.fill(box(261, 199 + lift, 275, 221 + lift), 7, D2D1::ColorF(0x0A7AE0));
+        canvas_.glyph(L'\uE702', at(268, 210 + lift), 15, white);
+        canvas_.glyph(L'\uE83D', at(312, 210 + lift), 19, D2D1::ColorF(0x4CC38A));  // security
+        canvas_.glyph(L'\uE720', at(224, 252 + lift), 18, white);                   // microphone
+        canvas_.glyph(L'\uE895', at(268, 252 + lift), 18, D2D1::ColorF(0xF2B134));  // sync
+        canvas_.fade(1);
+    }
+
+    // The brightness window, as it looks, against the corner of the screen.
+    if (frame.flyout > 0) {
+        const float lift = (1 - frame.flyout) * 60;
+        canvas_.fade(frame.flyout);
+        canvas_.clip(box(0, 0, kSceneWidth, kBar));
+        const auto card = box(232, 152 + lift, kSceneWidth, kBar + lift);
+        draw_shadow(card, 8, frame.flyout);
+        canvas_.fill(card, 8, D2D1::ColorF(0x24242A));
+        for (int row = 0; row < 2; ++row) {
+            const float y = kSliderY + row * kSliderStep + lift;
+            canvas_.glyph(L'\uE706', at(kSliderLeft + 2, y - 18), 13, mix(faint(0.7f), colors.sun, frame.level));
+            canvas_.text(row ? L"Monitor 2" : L"Monitor 1", box(kSliderLeft + 16, y - 28, 400, y - 8), Canvas::Font::caption, white);
+            canvas_.text(std::to_wstring(static_cast<int>(std::lround(frame.level * 100))) + L"%",
+                         box(400, y - 28, kSliderRight + 6, y - 8), Canvas::Font::caption, faint(0.75f), Canvas::Align::trailing);
+            const float x = kSliderLeft + (kSliderRight - kSliderLeft) * frame.level;
+            const auto end = mix(colors.low, colors.high, frame.level);
+            canvas_.line(at(kSliderLeft, y), at(kSliderRight, y), faint(0.16f), 4);
+            canvas_.gradient(at(kSliderLeft, y), at(x, y), colors.low, end, 4);
+            canvas_.circle(at(x, y), 7, white);
+            canvas_.circle(at(x, y), 3, end);
+        }
+        const wchar_t buttons[] = {L'\uE72C', L'\uE71B', L'\uE713'};
+        for (int i = 0; i < 3; ++i) canvas_.glyph(buttons[i], at(396 + i * 26.0f, 264 + lift), 13, white);
+        canvas_.unclip();
+        canvas_.fade(1);
+    }
+
+    // Our icon: among the hidden ones, under the pointer, or in its new place.
+    if (frame.moved && std::abs(frame.pointer.x - kSceneOnTaskbar.x) < 12 && std::abs(frame.pointer.y - kSceneOnTaskbar.y) < 12) {
+        canvas_.fill(box(kSceneOnTaskbar.x - 15, 289, kSceneOnTaskbar.x + 15, 323), 5, faint(0.10f));
+    }
+    if (frame.landed > 0) {
+        canvas_.circle(at(kSceneOnTaskbar.x, kSceneOnTaskbar.y), 12 + 10 * frame.landed, D2D1::ColorF(0xFB923C, 0.25f * frame.landed));
     }
     const float seen = frame.moved || frame.dragging ? 1.0f : frame.popup;
     if (seen > 0) {
-        canvas_.fade(seen);
-        const auto where = at(frame.icon.x, frame.icon.y);
-        if (frame.dragging) draw_shadow(rect(where.x - 11, where.y - 11, where.x + 11, where.y + 11), 6, 2);
-        draw_app_icon(where, frame.dragging ? 23.0f : 18.0f);
+        canvas_.fade(frame.dragging ? 0.85f : seen);
+        draw_tray_icon(at(frame.icon.x, frame.icon.y), 22, frame.level);
+        canvas_.fade(1);
+    }
+
+    // What the wheel does: the tooltip and a mouse beside the pointer.
+    if (frame.wheel > 0) {
+        canvas_.fade(frame.wheel);
+        const auto tip = box(kSceneOnTaskbar.x - 62, 250, kSceneOnTaskbar.x + 62, 276);
+        draw_shadow(tip, 5, frame.wheel);
+        canvas_.fill(tip, 5, panel);
+        canvas_.text(L"Monilux - " + std::to_wstring(static_cast<int>(std::lround(frame.level * 100))) + L"%", tip,
+                     Canvas::Font::caption, white, Canvas::Align::center);
+        const auto mouse = box(338, 246, 360, 278);
+        draw_shadow(mouse, 11, frame.wheel);
+        canvas_.fill(mouse, 11, white);
+        const float roll = static_cast<float>((elapsed % 400)) / 400.0f;  // the wheel turns downwards
+        canvas_.fill(box(347.5f, 251 + 5 * roll, 350.5f, 258 + 5 * roll), 1.5f, D2D1::ColorF(0xF97316, 1 - roll * 0.6f));
+        canvas_.line(at(345, 270), at(349, 273), D2D1::ColorF(0x444450), 1.5f);
+        canvas_.line(at(349, 273), at(353, 270), D2D1::ColorF(0x444450), 1.5f);
         canvas_.fade(1);
     }
 
     // A ring spreads from every click.
     if (frame.ripple >= 0) {
-        auto ring = D2D1::ColorF(0xFFFFFF, 1 - frame.ripple);
         const auto centre = at(frame.click.x, frame.click.y);
-        const float radius = 4 + 22 * frame.ripple;
-        canvas_.outline(rect(centre.x - radius, centre.y - radius, centre.x + radius, centre.y + radius), radius, ring, 2);
-        ring.a *= 0.3f;
-        canvas_.circle(centre, radius * 0.6f, ring);
+        const float radius = 4 + 18 * frame.ripple;
+        canvas_.outline(rect(centre.x - radius, centre.y - radius, centre.x + radius, centre.y + radius), radius,
+                        D2D1::ColorF(0xFFFFFF, 1 - frame.ripple), 2);
     }
 
     // The pointer: smaller while pressed, with its shadow.
     const D2D1_POINT_2F tip = at(frame.pointer.x, frame.pointer.y);
-    const float size = frame.pressed > 0 ? 0.88f : 1.0f;
+    const float size = frame.pressed > 0 ? 0.9f : 1.0f;
     const auto arrow = [&](float dx, float dy, const D2D1_COLOR_F& fill, const D2D1_COLOR_F& edge) {
         const D2D1_POINT_2F shape[] = {{0, 0}, {0, 20}, {5, 15.5f}, {8.5f, 23}, {12, 21.5f}, {8.5f, 14}, {15, 14}};
         D2D1_POINT_2F points[std::size(shape)];
@@ -255,15 +279,20 @@ void WelcomeWindow::draw_scene(D2D1_POINT_2F origin) {
         canvas_.polygon(points, static_cast<int>(std::size(points)), fill, edge);
     };
     arrow(2, 3, D2D1::ColorF(0x000000, 0.25f), D2D1::ColorF(0x000000, 0.0f));
-    arrow(0, 0, D2D1::ColorF(0xFFFFFF), D2D1::ColorF(0x111114));
+    arrow(0, 0, white, D2D1::ColorF(0x111114));
     canvas_.unclip();
 }
-
 int WelcomeWindow::button_at(LPARAM lparam) const {
     D2D1_POINT_2F at{GET_X_LPARAM(lparam) * 96.0f / dpi_, GET_Y_LPARAM(lparam) * 96.0f / dpi_};
     if (text_.rtl) at.x = kWidth - at.x;
-    return inside(kSettingsButton, at) ? 1 : inside(kDoneButton, at) ? 2 : 0;
-}
+    if (inside(kSettingsButton, at)) return 1;
+    if (inside(kDoneButton, at)) return 2;
+    if (inside(kBackButton, at)) return 3;
+    if (inside(kForwardButton, at)) return 4;
+    for (int i = 0; i < kSceneSteps; ++i) {
+        if (inside(rect(dot_x(i) - 11, kDots - 10, dot_x(i) + 11, kDots + 10), at)) return 5 + i;
+    }
+    return 0;}
 
 LRESULT CALLBACK WelcomeWindow::proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == WM_NCCREATE) {
@@ -296,12 +325,22 @@ LRESULT WelcomeWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_LBUTTONUP: {
         const int button = button_at(lparam);
         if (button == 0) return 0;
-        DestroyWindow(window_);
-        if (button == 1 && callbacks_.settings) callbacks_.settings();
+        const int step = welcome_scene(scene_time()).step;
+        if (button >= 5) show_step(button - 5);
+        else if (button >= 3) show_step(step + (button == 3 ? -1 : 1));
+        else {
+            DestroyWindow(window_);
+            if (button == 1 && callbacks_.settings) callbacks_.settings();
+        }
         return 0;
     }
     case WM_KEYDOWN:
-        if (wparam == VK_ESCAPE || wparam == VK_RETURN) DestroyWindow(window_);
+        if (wparam == VK_ESCAPE || wparam == VK_RETURN) {
+            DestroyWindow(window_);
+        } else if (wparam == VK_LEFT || wparam == VK_RIGHT) {
+            const bool forward = (wparam == VK_RIGHT) != text_.rtl;
+            show_step(welcome_scene(scene_time()).step + (forward ? 1 : -1));
+        }
         return 0;
     case WM_DPICHANGED: {
         dpi_ = HIWORD(wparam);
@@ -314,6 +353,10 @@ LRESULT WelcomeWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         KillTimer(window_, kFrameTimer);
         window_ = nullptr;
         canvas_.release();
+        for (HICON& icon : icons_) {
+            if (icon) DestroyIcon(icon);
+            icon = nullptr;
+        }
         if (callbacks_.closed) callbacks_.closed();
         return 0;
     default:
