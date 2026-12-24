@@ -251,9 +251,10 @@ void Flyout::draw_row(int index, std::uint64_t now) {
     const Rect area = slider_rect(shapes_, index);
     const float middle = (area.top + area.bottom) / 2.0f;
     if (compact) {
-        // One line: what it is, the slider, the value.
-        canvas_.glyph(row.data.kind == FlyoutRow::Kind::volume ? L'\uE767' : L'\uE793', {flyout::kPadding + 9.0f, middle},
-                      15, colors.secondary);
+        // One line: what it is, in words, the slider, the value. Set in under its monitor.
+        canvas_.text(row.data.label, D2D1::RectF(flyout::kPadding + 8.0f, middle - 11,
+                                                 flyout::kPadding + static_cast<float>(flyout::kCompactLabel), middle + 11),
+                     Canvas::Font::caption, colors.secondary);
         canvas_.text(value, D2D1::RectF(right - 44, middle - 11, right, middle + 11), Canvas::Font::caption, colors.secondary,
                      Canvas::Align::trailing);
     } else {
@@ -354,6 +355,19 @@ void Flyout::draw_footer(std::uint64_t now) {
     if (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs)) draw_hint(2, strings_.refreshing);
     else if (done_until_ && now < done_until_) draw_hint(2, strings_.up_to_date);
     else if (button >= 0) draw_hint(button, button_name(button));
+
+    // The arrow beside a monitor says what it opens.
+    const int control = hovered_ >= rows() + buttons() ? hovered_ : focus_;
+    const int row = control - rows() - buttons();
+    if (row >= 0 && row < rows() && rows_[row].data.expandable) {
+        const Rect r = expander_rect(shapes_, row);
+        const std::wstring hint = strings_.contrast + L", " + strings_.volume;
+        const float width = canvas_.text_width(hint, Canvas::Font::caption) + 18.0f;
+        const auto bubble = D2D1::RectF(r.left - width - 4, r.top - 0.0f, r.left - 4.0f, r.top + 24.0f);
+        canvas_.fill(bubble, 6, light_ ? D2D1::ColorF(0xFFFFFF) : D2D1::ColorF(0x34343C));
+        canvas_.outline(bubble, 6, colors.track, 1);
+        canvas_.text(hint, bubble, Canvas::Font::caption, colors.text, Canvas::Align::center);
+    }
 }
 
 std::wstring Flyout::button_name(int button) const {

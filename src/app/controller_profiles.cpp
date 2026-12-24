@@ -96,7 +96,7 @@ void Controller::set_values(MonitorState& monitor, const ProfileMonitor& values)
 
 void Controller::choose_profile(int id) {
     if (id == active_profile_ && held_) restore_held();
-    else apply_profile(id);
+    else if (id != pending_profile_) apply_profile(id);  // one on its way is not asked for again
 }
 
 void Controller::apply_profile(int id) { apply_profile(id, settings_.get_int(profile_section(id), "minutes", 0) > 0); }

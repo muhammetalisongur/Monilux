@@ -10,6 +10,7 @@ inline constexpr int kWidth = 360;
 inline constexpr int kPadding = 16;
 inline constexpr int kRowHeight = 64;        // a monitor: its name above its slider
 inline constexpr int kCompactHeight = 36;    // contrast or volume: one line
+inline constexpr int kCompactLabel = 92;     // room for its name in front of the slider
 inline constexpr int kFooterHeight = 48;
 inline constexpr int kButtonSize = 36;
 inline constexpr int kChipSize = 32;         // saved profiles, at the other end of the footer

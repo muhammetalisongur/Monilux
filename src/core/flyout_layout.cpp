@@ -7,7 +7,7 @@ namespace monilux {
 using namespace flyout;
 
 namespace {
-int track_left(bool compact) { return compact ? kPadding + 30 + kThumbRadius : kPadding + kThumbRadius; }
+int track_left(bool compact) { return compact ? kPadding + kCompactLabel + kThumbRadius : kPadding + kThumbRadius; }
 int track_right(bool compact) { return compact ? kWidth - kPadding - 44 - kThumbRadius : kWidth - kPadding - kThumbRadius; }
 int body_height(const RowShapes& rows) {
     int height = kPadding / 2;

@@ -79,6 +79,8 @@ void set_light_theme(bool light) {
         const DWORD value = light;
         write_theme(L"SystemUsesLightTheme", value);
         announce();
+        // Without this pause the taskbars of the other monitors can stay in the old colour.
+        Sleep(2000);
         write_theme(L"AppsUseLightTheme", value);
         int mine = light;
         g_wanted.compare_exchange_strong(mine, -1);

@@ -99,6 +99,8 @@ Controller::Controller(HINSTANCE instance, HWND window)
     tip_.clear();
     // Read once at start, so the first open already shows the real values.
     refresh();
+    // Also once: a monitor takes seconds to say what it offers, and a click should not wait for it.
+    load_details();
     start_events();
     arm_idle();
     watch_programs();

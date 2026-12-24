@@ -280,6 +280,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         panel_written_at_ = 0;
         [[fallthrough]];
     case kPanelEvent:
+        // Our own writes come back too, at times late (behind a monitor waking up): a level we
+        // already know is not news.
+        if (message == kPanelEvent && state_.panel == static_cast<int>(wparam)) return true;
         on_panel_level(static_cast<int>(wparam));
         return true;
     case kUpdateMessage:
