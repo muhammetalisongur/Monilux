@@ -9,12 +9,18 @@ namespace monilux {
 // Modifier bits have the values of the Win32 MOD_* constants.
 inline constexpr unsigned kAlt = 1, kControl = 2, kShift = 4, kWin = 8;
 
-// Marks a key that has no virtual key code and is only known by its HID consumer usage.
-inline constexpr unsigned kHidKey = 0x10000;
+// Values of KeyBinding::key above the virtual key codes, for what has none.
+inline constexpr unsigned kHidKey = 0x10000;        // | HID consumer usage
+inline constexpr unsigned kScanKey = 0x20000;       // | scan code, 0x100 for an extended key
+inline constexpr unsigned kTiltKey = 0x40000;       // | 1 wheel tilted left, 2 right
+inline constexpr unsigned kDeviceKey = 0x80000000;  // | hash of a report from a device's own channel
+
+enum class KeyKind { keyboard, consumer, scan, mouse, device, invalid };
+KeyKind key_kind(unsigned key);
 
 struct KeyBinding {
     unsigned modifiers = 0;
-    unsigned key = 0;  // virtual key code, or kHidKey | consumer usage
+    unsigned key = 0;  // virtual key code (mouse buttons included) or one of the marked values
     bool operator==(const KeyBinding&) const = default;
 };
 

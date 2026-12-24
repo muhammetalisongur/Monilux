@@ -16,6 +16,8 @@ constexpr int kFocus = 3;
 constexpr int kFirstProfile = 4;
 constexpr int kActions = kFirstProfile + kProfileKeys;  // brighter, darker, power, focus, profiles
 constexpr int kHotKeyBase = 1;
+constexpr UINT_PTR kDeviceTimer = 0x4B01;
+constexpr UINT kDeviceWait = 200, kSettle = 600;  // ms
 
 // State of the fallback hook; there is one Keys object per process.
 HHOOK g_hook = nullptr;
@@ -26,6 +28,12 @@ bool g_down[256]{};
 HHOOK g_capture = nullptr;
 UINT g_captured = 0;
 bool g_eaten[256]{};
+HHOOK g_mouse = nullptr;
+HHOOK g_capture_mouse = nullptr;
+std::optional<KeyBinding> g_buttons[kActions];
+bool g_button_down[8]{};
+bool g_button_eaten[8]{};
+ULONGLONG g_tilted = 0;
 
 // Consumer usages that also arrive as a key code; the key code is the one that gets bound.
 constexpr USAGE kHasKeyCode[] = {0x30,  0x32,  0xB5,  0xB6,  0xB7,  0xCD,  0xE2,  0xE9,  0xEA,  0x183,
@@ -52,6 +60,107 @@ bool is_modifier(DWORD key) {
            key == VK_LWIN || key == VK_RWIN;
 }
 
+// Keys some keyboards send with no key code are told apart by their scan code.
+unsigned key_of(const KBDLLHOOKSTRUCT& key) {
+    if (key.vkCode != 0 && key.vkCode != 0xFF) return key.vkCode;
+    return kScanKey | (key.scanCode & 0xFF) | ((key.flags & LLKHF_EXTENDED) ? 0x100 : 0);
+}
+
+struct Button {
+    unsigned key;
+    bool pressed;
+};
+
+// Middle, back, forward and a tilted wheel. The two main buttons are never touched.
+std::optional<Button> button_of(WPARAM message, const MSLLHOOKSTRUCT& mouse) {
+    switch (message) {
+    case WM_MBUTTONDOWN: return Button{VK_MBUTTON, true};
+    case WM_MBUTTONUP: return Button{VK_MBUTTON, false};
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONUP:
+        return Button{static_cast<unsigned>(HIWORD(mouse.mouseData) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2), message == WM_XBUTTONDOWN};
+    case WM_MOUSEHWHEEL:
+        return Button{kTiltKey | (static_cast<short>(HIWORD(mouse.mouseData)) < 0 ? 1u : 2u), true};
+    default: return std::nullopt;
+    }
+}
+
+LRESULT CALLBACK on_capture_mouse(int code, WPARAM wparam, LPARAM lparam) {
+    if (code == HC_ACTION && wparam != WM_MOUSEMOVE) {
+        if (const auto button = button_of(wparam, *reinterpret_cast<const MSLLHOOKSTRUCT*>(lparam))) {
+            const bool tilt = (button->key & kTiltKey) != 0;
+            const unsigned slot = tilt ? 7 : button->key;
+            if (button->pressed) {
+                mask_windows_key();
+                PostMessageW(g_target, g_captured, button->key, current_modifiers());
+                g_button_eaten[slot] = !tilt;
+                return 1;
+            }
+            if (g_button_eaten[slot]) {
+                g_button_eaten[slot] = false;
+                return 1;
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
+LRESULT CALLBACK on_mouse(int code, WPARAM wparam, LPARAM lparam) {
+    // Every movement passes through here, so it leaves at once.
+    if (code == HC_ACTION && wparam != WM_MOUSEMOVE) {
+        if (const auto button = button_of(wparam, *reinterpret_cast<const MSLLHOOKSTRUCT*>(lparam))) {
+            const bool tilt = (button->key & kTiltKey) != 0;
+            const unsigned slot = tilt ? 7 : button->key;
+            if (!button->pressed) {
+                if (g_button_down[slot]) {
+                    g_button_down[slot] = false;
+                    return 1;
+                }
+            } else {
+                for (int action = 0; action < kActions; ++action) {
+                    if (!g_buttons[action] || *g_buttons[action] != KeyBinding{current_modifiers(), button->key}) continue;
+                    mask_windows_key();
+                    // A held tilt repeats; only the brightness should follow that.
+                    const ULONGLONG now = GetTickCount64();
+                    if (!tilt || action < 2 || now - g_tilted > 500) PostMessageW(g_target, g_message, action, 0);
+                    if (tilt) g_tilted = now;
+                    else g_button_down[slot] = true;
+                    return 1;
+                }
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, code, wparam, lparam);
+}
+
+// Channels besides the consumer one that a key press can arrive on: a maker's own, telephony
+// (microphone mute) and the system and radio buttons. Touch surfaces stream constantly.
+bool key_channel(unsigned page, unsigned usage) {
+    return page >= 0xFF00 || page == 0x0B || (page == 0x01 && (usage == 0x80 || usage == 0x0C));
+}
+
+std::vector<std::pair<unsigned short, unsigned short>> key_channels() {
+    std::vector<std::pair<unsigned short, unsigned short>> result;
+    UINT count = 0;
+    if (GetRawInputDeviceList(nullptr, &count, sizeof(RAWINPUTDEVICELIST)) != 0 || !count) return result;
+    std::vector<RAWINPUTDEVICELIST> devices(count);
+    const UINT found = GetRawInputDeviceList(devices.data(), &count, sizeof(RAWINPUTDEVICELIST));
+    if (found == static_cast<UINT>(-1)) return result;
+    for (UINT i = 0; i < found; ++i) {
+        RID_DEVICE_INFO info{};
+        info.cbSize = sizeof(info);
+        UINT size = sizeof(info);
+        if (devices[i].dwType != RIM_TYPEHID ||
+            GetRawInputDeviceInfoW(devices[i].hDevice, RIDI_DEVICEINFO, &info, &size) == static_cast<UINT>(-1) ||
+            !key_channel(info.hid.usUsagePage, info.hid.usUsage)) {
+            continue;
+        }
+        const std::pair channel{info.hid.usUsagePage, info.hid.usUsage};
+        if (std::find(result.begin(), result.end(), channel) == result.end()) result.push_back(channel);
+    }
+    return result;
+}
+
 LRESULT CALLBACK on_capture(int code, WPARAM wparam, LPARAM lparam) {
     if (code == HC_ACTION) {
         const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
@@ -63,7 +172,7 @@ LRESULT CALLBACK on_capture(int code, WPARAM wparam, LPARAM lparam) {
         if (!is_modifier(code_of) && code_of != 0xE8 && !leaving) {
             if (pressed) {
                 mask_windows_key();
-                if (!g_eaten[code_of]) PostMessageW(g_target, g_captured, code_of, modifiers);
+                if (!g_eaten[code_of]) PostMessageW(g_target, g_captured, key_of(key), modifiers);
                 g_eaten[code_of] = true;
                 return 1;
             }
@@ -81,7 +190,7 @@ LRESULT CALLBACK on_key(int code, WPARAM wparam, LPARAM lparam) {
         const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
         const bool pressed = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
         for (int action = 0; action < kActions; ++action) {
-            if (!g_hooked[action] || g_hooked[action]->key != key.vkCode) continue;
+            if (!g_hooked[action] || g_hooked[action]->key != key_of(key)) continue;
             if (pressed && g_hooked[action]->modifiers == current_modifiers()) {
                 // The power key must not repeat while held.
                 mask_windows_key();
@@ -104,7 +213,12 @@ void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::option
                  std::optional<KeyBinding> toggle, std::optional<KeyBinding> focus,
                  const std::vector<std::optional<KeyBinding>>& profiles) {
     brightness_ = brightness_keys;
-    usages_.clear();
+    raw_keys_.clear();
+    device_keys_ = false;
+    if (g_mouse) {
+        UnhookWindowsHookEx(g_mouse);
+        g_mouse = nullptr;
+    }
     if (g_hook) {
         UnhookWindowsHookEx(g_hook);
         g_hook = nullptr;
@@ -113,14 +227,27 @@ void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::option
     g_message = RegisterWindowMessageW(L"Monilux.HookedKey");
     std::optional<KeyBinding> bindings[kActions] = {up, down, toggle, focus};
     for (std::size_t i = 0; i < profiles.size() && i < kProfileKeys; ++i) bindings[kFirstProfile + i] = profiles[i];
-    bool need_hook = false;
+    bool need_hook = false, need_mouse = false;
     for (int action = 0; action < kActions; ++action) {
         UnregisterHotKey(window_, kHotKeyBase + action);
         g_hooked[action].reset();
+        g_buttons[action].reset();
         const auto& binding = bindings[action];
         if (!binding || is_reserved(*binding)) continue;
-        if (binding->key & kHidKey) {
-            usages_.emplace_back(action, *binding);
+        const KeyKind kind = key_kind(binding->key);
+        if (kind == KeyKind::consumer || kind == KeyKind::device) {
+            raw_keys_.emplace_back(action, *binding);
+            device_keys_ = device_keys_ || kind == KeyKind::device;
+            continue;
+        }
+        if (kind == KeyKind::mouse) {
+            g_buttons[action] = binding;
+            need_mouse = true;
+            continue;
+        }
+        if (kind == KeyKind::scan) {
+            g_hooked[action] = binding;
+            need_hook = true;
             continue;
         }
         const UINT repeat = action >= 2 ? MOD_NOREPEAT : 0;
@@ -130,15 +257,26 @@ void Keys::apply(bool brightness_keys, std::optional<KeyBinding> up, std::option
         }
     }
     if (need_hook) g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, on_key, GetModuleHandleW(nullptr), 0);
+    if (need_mouse) g_mouse = SetWindowsHookExW(WH_MOUSE_LL, on_mouse, GetModuleHandleW(nullptr), 0);
     listen();
 }
 
 void Keys::listen() {
-    const bool wanted = brightness_ || capturing_ || !usages_.empty();
-    if (wanted == raw_) return;
-    const RAWINPUTDEVICE device{kConsumerPage, 0x01, static_cast<DWORD>(wanted ? RIDEV_INPUTSINK : RIDEV_REMOVE),
-                                wanted ? window_ : nullptr};
-    if (RegisterRawInputDevices(&device, 1, sizeof(device))) raw_ = wanted;
+    std::vector<std::pair<unsigned short, unsigned short>> wanted;
+    if (capturing_ || device_keys_) wanted = key_channels();
+    if (brightness_ || capturing_ || !raw_keys_.empty()) wanted.emplace_back(kConsumerPage, static_cast<unsigned short>(1));
+    const auto set = [this](const std::pair<unsigned short, unsigned short>& channel, bool on) {
+        const RAWINPUTDEVICE device{channel.first, channel.second, static_cast<DWORD>(on ? RIDEV_INPUTSINK : RIDEV_REMOVE),
+                                    on ? window_ : nullptr};
+        return RegisterRawInputDevices(&device, 1, sizeof(device)) != FALSE;
+    };
+    for (const auto& channel : listening_) {
+        if (std::find(wanted.begin(), wanted.end(), channel) == wanted.end()) set(channel, false);
+    }
+    std::erase_if(wanted, [&](const auto& channel) {
+        return std::find(listening_.begin(), listening_.end(), channel) == listening_.end() && !set(channel, true);
+    });
+    listening_ = std::move(wanted);
 }
 
 void Keys::capture(bool on) {
@@ -146,28 +284,67 @@ void Keys::capture(bool on) {
         UnhookWindowsHookEx(g_capture);
         g_capture = nullptr;
     }
+    if (g_capture_mouse) {
+        UnhookWindowsHookEx(g_capture_mouse);
+        g_capture_mouse = nullptr;
+    }
+    KillTimer(window_, kDeviceTimer);
+    noisy_.clear();
+    capture_started_ = GetTickCount64();
     capturing_ = on;
     if (on) {
         g_target = window_;
         g_captured = RegisterWindowMessageW(L"Monilux.CapturedKey");
         std::fill(std::begin(g_eaten), std::end(g_eaten), false);
         g_capture = SetWindowsHookExW(WH_KEYBOARD_LL, on_capture, GetModuleHandleW(nullptr), 0);
+        std::fill(std::begin(g_button_eaten), std::end(g_button_eaten), false);
+        g_capture_mouse = SetWindowsHookExW(WH_MOUSE_LL, on_capture_mouse, GetModuleHandleW(nullptr), 0);
     }
     listen();
 }
 
-void Keys::usage_pressed(unsigned usage) {
-    const KeyBinding pressed{current_modifiers(), kHidKey | usage};
+void Keys::offer(unsigned modifiers, unsigned key) {
+    KillTimer(window_, kDeviceTimer);
+    if (capturing_ && callbacks_.captured) callbacks_.captured(modifiers, key);
+}
+
+void Keys::raw_key(unsigned key) {
+    const KeyBinding now{current_modifiers(), key};
     if (capturing_) {
-        if (callbacks_.captured) callbacks_.captured(pressed.modifiers, pressed.key);
+        offer(now.modifiers, now.key);
         return;
     }
-    for (const auto& [action, binding] : usages_) {
-        if (binding == pressed) {
+    for (const auto& [action, binding] : raw_keys_) {
+        if (binding == now) {
             run(action);
             return;
         }
     }
+}
+
+void Keys::device_report(HANDLE device, const RID_DEVICE_INFO_HID& info, const BYTE* report, DWORD size) {
+    // Nothing after the report number: the release of whatever was pressed.
+    if (size < 2 || std::all_of(report + 1, report + size, [](BYTE byte) { return byte == 0; })) return;
+    unsigned hash = 2166136261u;
+    const auto mix = [&hash](unsigned value) { hash = (hash ^ value) * 16777619u; };
+    for (const unsigned value : {static_cast<unsigned>(info.dwVendorId), static_cast<unsigned>(info.dwProductId),
+                                 static_cast<unsigned>(info.usUsagePage), static_cast<unsigned>(info.usUsage)}) {
+        mix(value);
+    }
+    for (DWORD i = 0; i < size; ++i) mix(report[i]);
+    const unsigned key = kDeviceKey | hash;
+    if (!capturing_) {
+        raw_key(key);
+        return;
+    }
+    if (std::find(noisy_.begin(), noisy_.end(), device) != noisy_.end()) return;
+    if (GetTickCount64() - capture_started_ < kSettle) {
+        noisy_.push_back(device);
+        return;
+    }
+    // Some keys report here and also send an ordinary key, which is the better one to keep.
+    waiting_ = {current_modifiers(), key};
+    SetTimer(window_, kDeviceTimer, kDeviceWait, nullptr);
 }
 
 void Keys::run(int action) {
@@ -192,7 +369,11 @@ bool Keys::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     }
     if (g_captured && message == g_captured) {
-        if (capturing_ && callbacks_.captured) callbacks_.captured(static_cast<unsigned>(lparam), static_cast<unsigned>(wparam));
+        offer(static_cast<unsigned>(lparam), static_cast<unsigned>(wparam));
+        return true;
+    }
+    if (message == WM_TIMER && wparam == kDeviceTimer) {
+        offer(waiting_.modifiers, waiting_.key);
         return true;
     }
     if (message == WM_INPUT) raw_input(reinterpret_cast<HRAWINPUT>(lparam));
@@ -206,6 +387,18 @@ void Keys::raw_input(HRAWINPUT input) {
     if (GetRawInputData(input, RID_INPUT, buffer.data(), &size, sizeof(RAWINPUTHEADER)) != size) return;
     auto* raw = reinterpret_cast<RAWINPUT*>(buffer.data());
     if (raw->header.dwType != RIM_TYPEHID) return;
+
+    RID_DEVICE_INFO info{};
+    info.cbSize = sizeof(info);
+    UINT info_size = sizeof(info);
+    if (GetRawInputDeviceInfoW(raw->header.hDevice, RIDI_DEVICEINFO, &info, &info_size) == static_cast<UINT>(-1)) return;
+    if (info.hid.usUsagePage != kConsumerPage) {
+        if (!key_channel(info.hid.usUsagePage, info.hid.usUsage)) return;
+        for (DWORD i = 0; i < raw->data.hid.dwCount; ++i) {
+            device_report(raw->header.hDevice, info.hid, raw->data.hid.bRawData + i * raw->data.hid.dwSizeHid, raw->data.hid.dwSizeHid);
+        }
+        return;
+    }
 
     UINT length = 0;
     GetRawInputDeviceInfoW(raw->header.hDevice, RIDI_PREPARSEDDATA, nullptr, &length);
@@ -229,7 +422,7 @@ void Keys::raw_input(HRAWINPUT input) {
             else if (usage == kBrightnessDown) pressed = -1;
             else if (std::find(held_.begin(), held_.end(), usage) == held_.end() &&
                      std::find(std::begin(kHasKeyCode), std::end(kHasKeyCode), usage) == std::end(kHasKeyCode)) {
-                usage_pressed(usage);
+                raw_key(kHidKey | usage);
             }
         }
         held_ = std::move(held);

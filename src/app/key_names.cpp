@@ -12,10 +12,26 @@ std::wstring binding_name(const KeyBinding& binding) {
     if (binding.modifiers & kControl) name += L"Ctrl + ";
     if (binding.modifiers & kAlt) name += L"Alt + ";
     if (binding.modifiers & kShift) name += L"Shift + ";
-    if (binding.key & kHidKey) {
-        wchar_t usage[24]{};
-        swprintf_s(usage, L"Media key 0x%03X", binding.key & 0xFFFF);
-        return name + usage;
+    wchar_t other[64]{};
+    switch (key_kind(binding.key)) {
+    case KeyKind::device:
+        swprintf_s(other, L"Device key %04X", binding.key & 0xFFFF);
+        return name + other;
+    case KeyKind::consumer:
+        swprintf_s(other, L"Media key 0x%03X", binding.key & 0xFFFF);
+        return name + other;
+    case KeyKind::scan: {
+        const LONG code = static_cast<LONG>(((binding.key & 0xFF) << 16) | ((binding.key & 0x100) << 16));
+        if (GetKeyNameTextW(code, other, ARRAYSIZE(other))) return name + other;
+        swprintf_s(other, L"Scan code 0x%03X", binding.key & 0x1FF);
+        return name + other;
+    }
+    case KeyKind::mouse:
+        if (binding.key == VK_MBUTTON) return name + L"Middle button";
+        if (binding.key == VK_XBUTTON1) return name + L"Back button";
+        if (binding.key == VK_XBUTTON2) return name + L"Forward button";
+        return name + ((binding.key & 3) == 1 ? L"Wheel left" : L"Wheel right");
+    default: break;
     }
     if (binding.key >= VK_F13 && binding.key <= VK_F24) return name + L"F" + std::to_wstring(binding.key - VK_F1 + 1);
     // Keys for which Windows has no useful name.

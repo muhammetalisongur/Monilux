@@ -19,8 +19,9 @@ struct KeyCallbacks {
     std::function<void(unsigned modifiers, unsigned key)> captured;  // while capture(true)
 };
 
-// Brightness keys through raw input; assigned keys as hot keys. A keyboard hook exists only
-// for an assigned key that Windows refuses to register, and while a key is being chosen.
+// Brightness keys through raw input; assigned keys as hot keys. A keyboard or mouse hook
+// exists only for an assignment that Windows cannot register as a hot key, and while a key is
+// being chosen. Devices' own channels are read only while choosing or when one is assigned.
 class Keys {
 public:
     Keys(HWND window, KeyCallbacks callbacks) : window_(window), callbacks_(std::move(callbacks)) {}
@@ -41,15 +42,21 @@ public:
 private:
     void raw_input(HRAWINPUT input);
     void run(int action);
-    void listen();  // raw consumer input, only while something needs it
-    void usage_pressed(unsigned usage);
+    void listen();  // raw input, only the channels something needs
+    void raw_key(unsigned key);   // a consumer usage or a device report
+    void offer(unsigned modifiers, unsigned key);  // to the field being chosen
+    void device_report(HANDLE device, const RID_DEVICE_INFO_HID& info, const BYTE* report, DWORD size);
 
     HWND window_;
     KeyCallbacks callbacks_;
-    bool raw_ = false;
     bool brightness_ = false;
     bool capturing_ = false;
-    std::vector<std::pair<int, KeyBinding>> usages_;  // assigned keys without a key code
+    std::vector<std::pair<int, KeyBinding>> raw_keys_;  // assigned keys that arrive as raw input
+    bool device_keys_ = false;
+    std::vector<std::pair<unsigned short, unsigned short>> listening_;  // HID page and usage
+    std::vector<HANDLE> noisy_;  // channels that talk without being touched
+    unsigned long long capture_started_ = 0;
+    KeyBinding waiting_;  // a device report, unless an ordinary key follows
     std::vector<unsigned short> held_;
     int direction_ = 0;
 };

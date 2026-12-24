@@ -113,6 +113,14 @@ handle before any window (emoji, voice typing, screen snip, Copilot) and Print S
 assigned; Alt+Tab and Alt+F4 pass through. Keys that have no virtual key code are read as HID
 consumer usages. Keys that stay inside the keyboard or its own software (Fn, backlight) send
 Windows nothing and cannot be assigned.
+
+The middle, back and forward buttons and a tilted wheel can be assigned too (the middle button
+only with Ctrl, Alt or Win); the two main buttons never. Windows has no hot keys for them, so a
+mouse hook exists while such an assignment does, and only then. Keys with no key code are told
+apart by scan code. While choosing, the HID collections of makers (usage page 0xFF00 and up),
+telephony and system buttons are read as well; a key known only from such a report is stored as a
+hash of it. A collection that talks during the first 600 ms is ignored as noise, and an ordinary
+key arriving within 200 ms of a report wins.
 Win+L cannot be changed or blocked and is rejected with a message.
 
 ### Lock

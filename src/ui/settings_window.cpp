@@ -926,7 +926,7 @@ void SettingsWindow::captured_key(unsigned key, unsigned modifiers) {
         }
         // A bare letter, digit or editing key would be taken away from every program.
         const bool typing = (key >= '0' && key <= '9') || (key >= 'A' && key <= 'Z') || (key >= VK_SPACE && key <= VK_DOWN) ||
-                            key == VK_RETURN || key == VK_TAB;
+                            key == VK_RETURN || key == VK_TAB || key == VK_MBUTTON;  // every program uses it
         if (typing && (modifiers & (kAlt | kControl | kWin)) == 0) {
             show_hint(item.id, text_.needs_modifier);
             return;
