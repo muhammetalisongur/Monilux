@@ -100,6 +100,7 @@ void Controller::comfort_rows(std::vector<Item>& items) {
     Item focus;
     focus.id = L"focus.on";
     focus.kind = Item::Kind::toggle;
+    focus.icon = L'\uE7B3';
     focus.label = tr("focus_mode");
     focus.detail = tr("focus_detail");
     focus.on = focus_;
@@ -119,6 +120,7 @@ void Controller::comfort_rows(std::vector<Item>& items) {
 
     Item reminder = toggle(L"break.enabled", "break_reminder", "break", "enabled", false, [this] { arm_break(); });
     reminder.detail = tr("break_detail");
+    reminder.icon = L'\uEC32';
     items.push_back(reminder);
     if (!reminder.on) return;
     Item minutes;

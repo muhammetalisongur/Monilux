@@ -9,41 +9,79 @@ using namespace flyout;
 namespace {
 int track_left(bool compact) { return compact ? kPadding + kCompactLabel + kThumbRadius : kPadding + kThumbRadius; }
 int track_right(bool compact) { return compact ? kWidth - kPadding - 44 - kThumbRadius : kWidth - kPadding - kThumbRadius; }
-int body_height(const RowShapes& rows) {
-    int height = kPadding / 2;
-    for (const bool compact : rows) height += compact ? kCompactHeight : kRowHeight;
-    return height;
-}
+int height_of(const RowShape& shape) {
+    int height = kRowHeight;
+    if (shape.kind == RowShape::Kind::slider) height = kCompactHeight;
+    if (shape.kind == RowShape::Kind::choices) {
+        const int lines = (shape.count + kChoicesPerLine - 1) / kChoicesPerLine;
+        height = lines * (kChoiceHeight + kChoiceGap) + 4;
+    }
+    return height + (shape.last ? 8 : 0);
 }
 
-int flyout_height(const RowShapes& rows) { return body_height(rows) + kFooterHeight; }
+// Where a row starts; past the end, where the cards stop.
+int top_of(const RowShapes& rows, int row) {
+    int top = kMargin;
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+        if (i > 0 && rows[i].kind == RowShape::Kind::monitor) top += kCardGap;
+        if (i == row) return top;
+        top += height_of(rows[i]);
+    }
+    return top;
+}
+
+int body_height(const RowShapes& rows) { return top_of(rows, static_cast<int>(rows.size())) + kMargin; }
+int footer_top(const RowShapes& rows, int profiles) { return body_height(rows) + (profiles > 0 ? kProfilesHeight : 0); }
+}
+
+int flyout_height(const RowShapes& rows, int profiles) { return footer_top(rows, profiles) + kFooterHeight; }
 
 Rect row_rect(const RowShapes& rows, int row) {
-    const int top = body_height(RowShapes(rows.begin(), rows.begin() + row));
-    return {0, top, kWidth, top + (rows[row] ? kCompactHeight : kRowHeight)};
+    const int top = top_of(rows, row);
+    return {kMargin, top, kWidth - kMargin, top + height_of(rows[row])};
+}
+
+Rect card_rect(const RowShapes& rows, int row) {
+    Rect card = row_rect(rows, row);
+    for (int i = row + 1; i < static_cast<int>(rows.size()) && rows[i].kind != RowShape::Kind::monitor; ++i) {
+        card.bottom = row_rect(rows, i).bottom;
+    }
+    return card;
 }
 
 Rect slider_rect(const RowShapes& rows, int row) {
     const Rect r = row_rect(rows, row);
-    if (rows[row]) return {track_left(true) - kThumbRadius, r.top + 4, track_right(true) + kThumbRadius, r.bottom - 4};
-    return {kPadding, r.top + 30, kWidth - kPadding, r.top + 58};
+    if (rows[row].kind == RowShape::Kind::choices) return {};
+    if (rows[row].kind == RowShape::Kind::slider) {
+        return {track_left(true) - kThumbRadius, r.top + 4, track_right(true) + kThumbRadius, r.top + kCompactHeight - 4};
+    }
+    return {kPadding, r.top + kHeaderHeight, kWidth - kPadding, r.top + kRowHeight - 6};
 }
 
-Rect expander_rect(const RowShapes& rows, int row) {
+Rect header_rect(const RowShapes& rows, int row) {
     const Rect r = row_rect(rows, row);
-    return {kWidth - kPadding - 78, r.top + 5, kWidth - kPadding - 54, r.top + 29};
+    return {r.left, r.top, r.right, r.top + kHeaderHeight};
 }
 
-Rect footer_button_rect(const RowShapes& rows, int from_right) {
-    const int top = body_height(rows) + (kFooterHeight - kButtonSize) / 2;
-    const int right = kWidth - kPadding / 2 - from_right * (kButtonSize + 4);
+Rect choice_rect(const RowShapes& rows, int row, int choice) {
+    const Rect r = row_rect(rows, row);
+    const int width = (kWidth - 2 * kPadding - (kChoicesPerLine - 1) * kChoiceGap) / kChoicesPerLine;
+    const int left = kPadding + choice % kChoicesPerLine * (width + kChoiceGap);
+    const int top = r.top + 4 + choice / kChoicesPerLine * (kChoiceHeight + kChoiceGap);
+    return {left, top, left + width, top + kChoiceHeight};
+}
+
+Rect footer_button_rect(const RowShapes& rows, int profiles, int from_right) {
+    const int top = footer_top(rows, profiles) + (kFooterHeight - kButtonSize) / 2;
+    const int right = kWidth - kMargin - from_right * (kButtonSize + 4);
     return {right - kButtonSize, top, right, top + kButtonSize};
 }
 
-Rect profile_rect(const RowShapes& rows, int index) {
-    const int top = body_height(rows) + (kFooterHeight - kChipSize) / 2;
-    const int left = kPadding / 2 + index * (kChipSize + 4);
-    return {left, top, left + kChipSize, top + kChipSize};
+// The profiles share the width.
+Rect profile_rect(const RowShapes& rows, int profiles, int index) {
+    const int width = (kWidth - 2 * kMargin - (profiles - 1) * kChoiceGap) / profiles;
+    const int left = kMargin + index * (width + kChoiceGap), top = body_height(rows);
+    return {left, top, left + width, top + kProfileSize};
 }
 
 int row_at(const RowShapes& rows, int y) {

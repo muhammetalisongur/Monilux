@@ -15,12 +15,18 @@
 namespace monilux {
 
 struct FlyoutRow {
-    enum class Kind { brightness, contrast, volume };
+    enum class Kind { brightness, contrast, volume, choices };
+    struct Choice {
+        wchar_t glyph = 0;
+        std::wstring name;
+        bool active = false;
+    };
     std::wstring label;
     int percent = 0;
     std::wstring id;  // the monitor; empty for the one slider of all
     Kind kind = Kind::brightness;
-    bool expandable = false, expanded = false;  // has further sliders under it
+    bool expandable = false, expanded = false;  // has more under it
+    std::vector<Choice> choices;  // buttons: inputs, power
 };
 
 struct FlyoutChip {
@@ -30,7 +36,7 @@ struct FlyoutChip {
 };
 
 struct FlyoutText {
-    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme, contrast, volume, screens_off;
+    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme, contrast, volume, screens_off, title;
     bool rtl = false;
     std::vector<FlyoutChip> profiles;  // saved ones
 };
@@ -46,6 +52,7 @@ struct FlyoutCallbacks {
     std::function<void(int index)> profile;
     std::function<void(const std::wstring& id)> expand;  // show or hide further sliders
     std::function<void()> screens_off;
+    std::function<void(const std::wstring& id, int choice)> choose;  // a button of an open card
 };
 
 // The window and every graphics resource exist only while it is open. Motion follows the
@@ -69,6 +76,7 @@ public:
     void theme_changed();  // light or dark switched while open  // animated
 
 private:
+    static constexpr int kMostChoices = 16;
     static constexpr int kButtons = 5;  // settings, link, refresh, theme, screens off
     static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
@@ -86,16 +94,23 @@ private:
     std::vector<AccessNode> access_nodes() const;
     void access_invoke(const std::wstring& id);
     std::wstring button_name(int button) const;
+    void draw_card(int index, std::uint64_t now);
+    void draw_choices(int index, float lift, std::uint64_t now);
+    float top_at(int row, std::uint64_t now) const;     // a row on its way to its place
+    float card_bottom(int row, std::uint64_t now) const;
+    std::vector<int> tab_order() const;
+    // Controls: rows, footer buttons and profiles, card headers, then the buttons in cards.
+    int header_control(int row) const { return rows() + buttons() + row; }
+    int choice_control(int row, int choice) const { return 2 * rows() + buttons() + row * kMostChoices + choice; }
     void set_percent(int row, int percent, std::uint32_t duration);
     void move_slider(int row, int percent, std::uint32_t duration);
     void hover(int control);
     void press(int button);
     int chips() const { return std::min(static_cast<int>(strings_.profiles.size()), flyout::kMostProfiles); }
     int buttons() const { return kButtons + chips(); }  // footer buttons, then profiles
-    int full_height() const { return flyout_height(shapes_); }
+    int full_height() const { return flyout_height(shapes_, chips()); }
     Rect button_bounds(int button) const;
     int rows() const { return static_cast<int>(rows_.size()); }
-    // Sliders first, then the buttons, then the expanders of the rows; -1 none.
     int control_at(POINT dips) const;
     std::uint32_t ms(std::uint32_t duration) const { return animations_ ? duration : 0; }
     POINT to_dips(LPARAM lparam) const;
@@ -104,7 +119,8 @@ private:
         FlyoutRow data;
         int percent = 0;
         Tween shown;  // what the slider displays
-        Tween hover;
+        Tween hover, header;
+        Tween top, in;  // gliding to its place, coming in
     };
 
     FlyoutCallbacks callbacks_;

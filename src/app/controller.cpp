@@ -45,7 +45,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
       flyout_({
           [this] {
               FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("one_slider"), tr("each_monitor"), tr("read_again"),
-                              tr("settings"), tr("toggle_theme"), tr("contrast"), tr("volume"), tr("screens_off"), rtl_language(), {}};
+                              tr("settings"), tr("toggle_theme"), tr("contrast"), tr("volume"), tr("screens_off"), tr("open"), rtl_language(), {}};
               for (const int id : saved_profiles()) {
                   text.profiles.push_back({profile_glyph(profile_icon(settings_, id)), profile_name(id), id == active_profile_});
               }
@@ -78,6 +78,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               flyout_.close();
               screens_off();
           },
+          [this](const std::wstring& id, int choice) { choose_in_card(id, choice); },
       }),
       settings_window_({
           [this] { return page_names(); },
@@ -242,20 +243,48 @@ std::vector<FlyoutRow> Controller::rows() const {
         if (monitor.hidden) continue;
         const MonitorDetails* details = nullptr;
         for (const auto& found : details_) {
-            if (found.id == monitor.id && (found.contrast || found.volume)) details = &found;
+            if (found.id == monitor.id && (found.contrast || found.volume || !named_inputs(found.inputs).empty())) details = &found;
         }
-        const bool open = details && std::find(expanded_.begin(), expanded_.end(), monitor.id) != expanded_.end();
-        result.push_back({monitor.label, monitor.percent, monitor.id, FlyoutRow::Kind::brightness, details != nullptr, open});
+        const bool more = details || can_power(monitor);
+        const bool open = more && std::find(expanded_.begin(), expanded_.end(), monitor.id) != expanded_.end();
+        result.push_back({monitor.label, monitor.percent, monitor.id, FlyoutRow::Kind::brightness, more, open});
         if (!open) continue;
-        if (details->contrast) result.push_back({tr("contrast"), *details->contrast, monitor.id, FlyoutRow::Kind::contrast});
-        if (details->volume) result.push_back({tr("volume"), *details->volume, monitor.id, FlyoutRow::Kind::volume});
+        if (details && details->contrast) result.push_back({tr("contrast"), *details->contrast, monitor.id, FlyoutRow::Kind::contrast});
+        if (details && details->volume) result.push_back({tr("volume_short"), *details->volume, monitor.id, FlyoutRow::Kind::volume});
+        // Its inputs, then the button that turns it off.
+        FlyoutRow choices{monitor.label, 0, monitor.id, FlyoutRow::Kind::choices};
+        if (details) {
+            for (const std::uint8_t input : named_inputs(details->inputs)) choices.choices.push_back({L'\uE7F4', input_name(input), details->input == input});
+        }
+        if (can_power(monitor)) choices.choices.push_back({L'\uE7E8', tr("turn_off") + L" / " + tr("turn_on")});
+        if (!choices.choices.empty()) result.push_back(std::move(choices));
     }
     return result;
 }
 
 void Controller::expand_row(const std::wstring& id) {
-    if (!std::erase(expanded_, id)) expanded_.push_back(id);
+    // One open card at a time.
+    const bool was_open = std::find(expanded_.begin(), expanded_.end(), id) != expanded_.end();
+    expanded_.clear();
+    if (!was_open) expanded_.push_back(id);
     flyout_.update(rows(), linked_);
+}
+
+void Controller::choose_in_card(const std::wstring& id, int choice) {
+    for (MonitorDetails& details : details_) {
+        if (details.id != id) continue;
+        const auto inputs = named_inputs(details.inputs);
+        if (choice < static_cast<int>(inputs.size())) {
+            const int input = inputs[static_cast<std::size_t>(choice)];
+            if (details.input == input) return;
+            details.input = input;
+            monitors_.set_raw(id, vcp::kInput, static_cast<std::uint32_t>(input));
+            flyout_.update(rows(), linked_);
+            settings_window_.refresh();
+            return;
+        }
+    }
+    toggle_power({id});
 }
 
 void Controller::load_details() {

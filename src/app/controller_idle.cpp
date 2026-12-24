@@ -75,14 +75,9 @@ void Controller::end_idle() {
 
 void Controller::idle_rows(std::vector<Item>& items) {
     const auto again = [this] { arm_idle(); };
-    Item heading;
-    heading.id = L"h.idle";
-    heading.kind = Item::Kind::heading;
-    heading.label = tr("idle");
-    items.push_back(heading);
-
     Item enabled = toggle(L"idle.enabled", "idle_dim", "idle", "enabled", false, again);
     enabled.detail = tr("idle_detail");
+    enabled.icon = L'\uE916';
     items.push_back(enabled);
     if (!enabled.on) return;
 

@@ -105,7 +105,16 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
         }
         nodes.push_back(std::move(node));
     }
-    if (const auto index = find(expanded_)) {
+    if (const auto index = find(expanded_); index && items_[*index].kind == Item::Kind::choice && placed_[*index].columns) {
+        const Item& item = items_[*index];
+        for (int o = 0; o < static_cast<int>(item.options.size()); ++o) {
+            AccessNode entry{kEntry + std::to_wstring(o) + L":" + expanded_, item.options[o], UIA_ListItemControlTypeId,
+                             pixels(tile_rect(*index, o), scroll)};
+            entry.invokable = true;
+            entry.selected = o == item.selected;
+            nodes.push_back(std::move(entry));
+        }
+    } else if (index) {
         const D2D1_RECT_F list = list_rect(*index);
         const auto& options = items_[*index].options;
         for (std::size_t o = 0; o < options.size(); ++o) {
@@ -144,7 +153,7 @@ void SettingsWindow::access_invoke(const std::wstring& id) {
         if (items_[*index].kind == Item::Kind::field) {
             submit(id);
         } else {
-            activate(*index, {});
+            activate(*index, {placed_[*index].card.left, placed_[*index].card.top});
             if (window_) refresh();
         }
     }

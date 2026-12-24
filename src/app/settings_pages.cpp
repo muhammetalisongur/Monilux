@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <cwchar>
+#include <utility>
 
 #include "app/key_names.h"
 #include "app/language.h"
@@ -98,16 +99,19 @@ void Controller::general_page(std::vector<Item>& items) {
         store("general", "language", index > 0 && index <= static_cast<int>(languages().size()) ? languages()[index - 1].tag : "");
         apply_language();
     };
+    language.icon = L'\uE774';
     items.push_back(language);
 
     Item autostart = make(Item::Kind::toggle, L"autostart", tr("autostart"));
     autostart.on = autostart_enabled();
     autostart.toggled = [](bool on) { set_autostart(on); };
+    autostart.icon = L'\uE7E8';
     items.push_back(autostart);
     items.push_back(toggle(L"linked", "linked", "flyout", "linked", false, [this] {
         linked_ = settings_.get_int("flyout", "linked", 0) != 0;
         flyout_.update(rows(), linked_);
     }));
+    items.back().icon = L'\uE71B';
 
     const auto style = parse_tray_style(settings_.get("tray", "style"));
     Item icon = make(Item::Kind::choice, L"tray.style", tr("look"));
@@ -131,7 +135,7 @@ void Controller::general_page(std::vector<Item>& items) {
         store("tray", "animate", index == (own ? 2 : 1) ? "1" : "0");
         update_icon();
     };
-    if (section(items, L"fold.tray", tr("tray_icon"), icon.options[icon.selected] + L"  \u00B7  " + motion.options[motion.selected])) {
+    if (section(items, L"fold.tray", tr("tray_icon"), icon.options[icon.selected] + L"  \u00B7  " + motion.options[motion.selected], L'\uE706')) {
         const std::size_t from = items.size();
         items.push_back(icon);
         items.push_back(motion);
@@ -145,21 +149,34 @@ void Controller::monitors_page(std::vector<Item>& items) {
         items.push_back(make(Item::Kind::note, L"none", tr("no_monitors")));
         return;
     }
-    // One monitor at a time.
-    std::size_t index = 0;
+    if (state_.monitors.size() == 1 && !std::exchange(single_opened_, true)) open_.insert(L"monitor." + state_.monitors[0].id);
+    // A card for each monitor; what it can do opens under it.
     for (std::size_t i = 0; i < state_.monitors.size(); ++i) {
-        if (state_.monitors[i].id == selected_monitor_) index = i;
+        const MonitorState& monitor = state_.monitors[i];
+        std::wstring summary = tr("brightness") + L" " + std::to_wstring(monitor.percent) + L"%";
+        for (const MonitorDetails& details : details_) {
+            if (details.id == monitor.id && details.input) summary += L"  \u00B7  " + input_name(static_cast<std::uint8_t>(*details.input));
+        }
+        if (!section(items, L"monitor." + monitor.id, monitor.label, summary, monitor.internal ? L'\uE7F8' : L'\uE7F4')) continue;
+        const std::size_t from = items.size();
+        monitor_rows(items, i);
+        join(items, from);
     }
-    if (state_.monitors.size() > 1) {
-        Item selector = make(state_.monitors.size() <= 3 ? Item::Kind::segments : Item::Kind::choice, L"monitor.select", tr("monitor"));
-        for (const auto& monitor : state_.monitors) selector.options.push_back(monitor.label);
-        selector.selected = static_cast<int>(index);
-        selector.changed = [this](int chosen) {
-            if (chosen < static_cast<int>(state_.monitors.size())) selected_monitor_ = state_.monitors[chosen].id;
-        };
-        items.push_back(selector);
-    }
+    if (state_.monitors.size() < 2) return;
+    Item which = make(Item::Kind::action, L"identify", tr("identify"));
+    which.icon = L'\uE7B3';
+    which.detail = tr("identify_detail");
+    which.button = tr("show");
+    which.quiet = true;
+    which.clicked = [this] {
+        std::map<std::wstring, std::wstring> names;
+        for (const MonitorState& found : state_.monitors) names[found.id] = found.label;
+        identify_monitors(names);
+    };
+    items.push_back(which);
+}
 
+void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     const MonitorState& monitor = state_.monitors[index];
     const std::wstring id = monitor.id;
     const std::string section_name = monitor_section(id);
@@ -185,11 +202,8 @@ void Controller::monitors_page(std::vector<Item>& items) {
             flyout_.update(rows(), linked_);
         });
     };
-    const std::size_t levels_from = items.size() + 1;
     items.push_back(level);
     if (!monitor.internal) detail_rows(items, monitor);
-    join(items, levels_from);
-
     if (can_power(monitor)) {
         Item power = row(Item::Kind::toggle, L"power", "power_lock");
         power.detail = tr("power_lock_detail");
@@ -209,19 +223,6 @@ void Controller::monitors_page(std::vector<Item>& items) {
         settings_window_.refresh();
     };
     items.push_back(name);
-    if (state_.monitors.size() > 1) {
-        Item which = row(Item::Kind::action, L"identify", "identify");
-        which.detail = tr("identify_detail");
-        which.button = tr("show");
-        which.quiet = true;
-        which.joined = true;
-        which.clicked = [this] {
-            std::map<std::wstring, std::wstring> names;
-            for (const MonitorState& found : state_.monitors) names[found.id] = found.label;
-            identify_monitors(names);
-        };
-        items.push_back(which);
-    }
 
     const LevelRange range = range_of(monitor);
     std::wstring more = tr(monitor.internal ? "connection_windows" : "connection_ddc");
@@ -229,7 +230,6 @@ void Controller::monitors_page(std::vector<Item>& items) {
         more += L"  \u00B7  " + tr("range") + L" " + std::to_wstring(range.low) + L" - " + std::to_wstring(range.high) + L"%";
     }
     if (!section(items, L"fold.monitor.more", tr("options"), more)) return;
-    const std::size_t from = items.size();
     Item shown = row(Item::Kind::toggle, L"shown", "show_in_panel");
     shown.on = !monitor.hidden;
     shown.toggled = [this, section_name](bool on) {
@@ -273,7 +273,6 @@ void Controller::monitors_page(std::vector<Item>& items) {
         items.push_back(row(Item::Kind::note, L"range.note", "range_detail"));
         full_off_rows(items, monitor);
     }
-    join(items, from);
 }
 
 // Sleep is the safe way; fully off, some monitors no longer listen, so it can be tried first.
@@ -390,7 +389,7 @@ void Controller::location_rows(std::vector<Item>& items) {
     if (folded) {
         const std::wstring place = widen(settings_.get("sun", "place"));
         const std::wstring where = degrees(settings_.get("sun", "latitude")) + L", " + degrees(settings_.get("sun", "longitude"));
-        if (!this->section(items, L"fold.location", tr("location"), place.empty() ? where : place + L"  \u00B7  " + where)) return;
+        if (!this->section(items, L"fold.location", tr("location"), place.empty() ? where : place + L"  \u00B7  " + where, L'\uE707')) return;
     } else {
         items.push_back(make(Item::Kind::heading, L"h.location", tr("needs_location")));
     }
@@ -462,13 +461,16 @@ void Controller::location_rows(std::vector<Item>& items) {
     if (folded) join(items, from);
 }
 
-bool Controller::section(std::vector<Item>& items, const std::wstring& id, std::wstring label, std::wstring summary) {
+bool Controller::section(std::vector<Item>& items, const std::wstring& id, std::wstring label, std::wstring summary, wchar_t icon) {
     const bool open = open_.contains(id);
     Item header = make(Item::Kind::action, id.c_str(), std::move(label));
     header.detail = std::move(summary);
     header.fold = open ? 2 : 1;
-    header.clicked = [this, id] {
-        if (!open_.erase(id)) open_.insert(id);
+    header.icon = icon;
+    header.clicked = [this, id, icon] {
+        if (open_.erase(id)) return;
+        if (icon) open_.clear();
+        open_.insert(id);
     };
     items.push_back(header);
     return open;

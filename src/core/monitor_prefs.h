@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace monilux {
 
@@ -16,5 +17,7 @@ int from_hardware(int level, const LevelRange& range);
 
 // Name of an input source value (VCP 0x60).
 std::wstring input_name(std::uint8_t code);
+// The inputs worth offering at a glance: those with a name, and only where there is a choice.
+std::vector<std::uint8_t> named_inputs(const std::vector<std::uint8_t>& inputs);
 
 }  // namespace monilux

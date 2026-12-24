@@ -105,9 +105,9 @@ void Controller::appearance_again() {
 // When the night begins: asked only if the theme or night light follows it.
 void Controller::day_night_rows(std::vector<Item>& items) {
     const auto again = [this] { appearance_again(); };
-    items.push_back(make(Item::Kind::heading, L"h.daynight", tr("day_night")));
     const bool clock = settings_.get("daynight", "source", "sun") == "clock";
-    Item source = make(Item::Kind::segments, L"daynight.source");
+    Item source = make(Item::Kind::choice, L"daynight.source", tr("day_night"));
+    source.icon = L'\uE793';
     source.options = {tr("mode_sun"), tr("mode_clock")};
     source.selected = clock ? 1 : 0;
     source.changed = [this, again](int index) {
@@ -118,6 +118,7 @@ void Controller::day_night_rows(std::vector<Item>& items) {
     if (clock) {
         const auto time = [&](const wchar_t* id, const char* label, const char* key, const char* fallback) {
             Item picker = make(Item::Kind::time, id, tr(label));
+            picker.joined = true;
             picker.selected = parse_time(settings_.get("daynight", key, fallback)).value_or(*parse_time(fallback));
             picker.value = widen(format_time(picker.selected));
             picker.changed = [this, again, key = std::string(key)](int minute) {
@@ -135,9 +136,9 @@ void Controller::day_night_rows(std::vector<Item>& items) {
 
 void Controller::theme_page(std::vector<Item>& items) {
     const auto again = [this] { appearance_again(); };
-    items.push_back(make(Item::Kind::heading, L"h.theme", tr("theme")));
     constexpr const char* themes[] = {"leave", "auto", "light", "dark"};
-    Item theme = make(Item::Kind::segments, L"theme.mode");
+    Item theme = make(Item::Kind::choice, L"theme.mode", tr("theme"));
+    theme.icon = L'\uE790';
     theme.options = {tr("leave"), tr("theme_auto"), tr("theme_light"), tr("theme_dark")};
     const std::string mode = settings_.get("theme", "mode", "leave");
     for (int i = 0; i < 4; ++i) {
@@ -151,12 +152,12 @@ void Controller::theme_page(std::vector<Item>& items) {
     items.push_back(theme);
     if (mode != "leave") wallpaper_rows(items);
 
-    items.push_back(make(Item::Kind::heading, L"h.night", tr("night_light")));
     if (!night_light()) {
         items.push_back(make(Item::Kind::note, L"night.unknown", tr("night_unknown")));
     } else {
-        Item follow = make(Item::Kind::toggle, L"night.follow", tr("night_light_follow"));
-        follow.detail = tr("night_light_detail");
+        Item follow = make(Item::Kind::toggle, L"night.follow", tr("night_light"));
+        follow.icon = L'\uE708';
+        follow.detail = tr("night_light_follow");
         follow.on = night_follows();
         follow.toggled = [this, again](bool on) {
             store("night", "follow", on ? "1" : "0");
@@ -166,6 +167,7 @@ void Controller::theme_page(std::vector<Item>& items) {
         items.push_back(follow);
         if (follow.on) {
             Item skip = make(Item::Kind::toggle, L"night.skip", tr("not_tonight"));
+            skip.joined = true;
             skip.on = settings_.get_int("night", "skip", 0) != 0;
             skip.toggled = [this](bool) { skip_tonight(); };
             items.push_back(skip);
@@ -177,9 +179,9 @@ void Controller::theme_page(std::vector<Item>& items) {
 
 void Controller::wallpaper_rows(std::vector<Item>& items) {
     const auto again = [this] { appearance_again(); };
-    items.push_back(make(Item::Kind::heading, L"h.wallpaper", tr("wallpaper")));
     const std::string wallpaper = settings_.get("wallpaper", "mode", "leave");
-    Item choice = make(Item::Kind::segments, L"wallpaper.mode");
+    Item choice = make(Item::Kind::choice, L"wallpaper.mode", tr("wallpaper"));
+    choice.icon = L'\uE91B';
     choice.options = {tr("leave"), tr("wallpaper_windows"), tr("wallpaper_own")};
     choice.selected = wallpaper == "windows" ? 1 : wallpaper == "own" ? 2 : 0;
     choice.changed = [this, again](int index) {
@@ -194,6 +196,7 @@ void Controller::wallpaper_rows(std::vector<Item>& items) {
         const std::wstring path = widen(settings_.get("wallpaper", key));
         item.detail = path.empty() ? tr("none_chosen") : file_name(path);
         item.button = tr("choose");
+        item.joined = true;
         item.clicked = [this, again, key = std::string(key)] {
             const std::wstring chosen = choose_picture(GetActiveWindow());
             if (chosen.empty()) return;

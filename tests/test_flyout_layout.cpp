@@ -5,18 +5,44 @@
 
 using namespace monilux;
 
-TEST_CASE("height grows by one row per monitor, less for a further slider") {
-    CHECK(flyout_height({false, false, false}) - flyout_height({false, false}) == flyout::kRowHeight);
-    CHECK(flyout_height({false, true}) - flyout_height({false}) == flyout::kCompactHeight);
+namespace {
+constexpr auto monitor = RowShape::Kind::monitor;
+constexpr auto slider = RowShape::Kind::slider;
+constexpr auto choices = RowShape::Kind::choices;
+}
+
+TEST_CASE("height grows by one card per monitor, less for a further slider") {
+    CHECK(flyout_height({{monitor}, {monitor}, {monitor}}, 0) - flyout_height({{monitor}, {monitor}}, 0) ==
+          flyout::kRowHeight + flyout::kCardGap);
+    CHECK(flyout_height({{monitor}, {slider}}, 0) - flyout_height({{monitor}}, 0) == flyout::kCompactHeight);
+    CHECK(flyout_height({{monitor}}, 2) - flyout_height({{monitor}}, 0) == flyout::kProfilesHeight);
 }
 
 TEST_CASE("row lookup") {
-    const RowShapes rows{false, true, false};
+    const RowShapes rows{{monitor}, {slider}, {monitor}};
     CHECK(row_at(rows, row_rect(rows, 0).top) == 0);
     CHECK(row_at(rows, row_rect(rows, 1).bottom - 1) == 1);
+    CHECK(row_at(rows, row_rect(rows, 1).bottom + 1) == -1);  // between two cards
     CHECK(row_at(rows, row_rect(rows, 2).top) == 2);
     CHECK(row_at(rows, row_rect(rows, 2).bottom) == -1);
     CHECK(row_at(rows, 0) == -1);
+}
+
+TEST_CASE("an open card holds everything of its monitor, and nothing overlaps") {
+    const RowShapes rows{{monitor}, {slider}, {choices, 5, true}, {monitor}};
+    const Rect card = card_rect(rows, 0);
+    CHECK(card.bottom == row_rect(rows, 2).bottom);
+    CHECK(card_rect(rows, 3).top == card.bottom + flyout::kCardGap);
+    CHECK(header_rect(rows, 0).bottom <= slider_rect(rows, 0).top);
+    CHECK(slider_rect(rows, 2).right == 0);
+    for (int i = 0; i < 5; ++i) {
+        const Rect r = choice_rect(rows, 2, i);
+        CHECK(r.left >= card.left);
+        CHECK(r.right <= card.right);
+        CHECK(r.top >= row_rect(rows, 1).bottom);
+        CHECK(r.bottom <= card.bottom);
+        if (i % flyout::kChoicesPerLine) CHECK(r.left > choice_rect(rows, 2, i - 1).right);
+    }
 }
 
 TEST_CASE("pointer position and thumb are inverse and clamped, in both shapes") {
@@ -27,23 +53,19 @@ TEST_CASE("pointer position and thumb are inverse and clamped, in both shapes") 
     }
 }
 
-TEST_CASE("footer buttons sit under the rows and do not overlap") {
-    const RowShapes rows{false, false};
-    const Rect first = footer_button_rect(rows, 0), second = footer_button_rect(rows, 1);
-    CHECK(first.top >= row_rect(rows, 1).bottom);
-    CHECK(second.right <= first.left);
-    CHECK(first.bottom <= flyout_height(rows));
-}
-
-TEST_CASE("profile chips share the footer with the buttons") {
-    const RowShapes rows{false, true};
-    for (int i = 0; i < flyout::kMostProfiles; ++i) {
-        const Rect r = profile_rect(rows, i);
-        CHECK(r.top >= row_rect(rows, 1).bottom);
-        CHECK(r.bottom <= flyout_height(rows));
-        CHECK(r.left >= 0);
-        CHECK(r.right < footer_button_rect(rows, 4).left);
-        if (i) CHECK(r.left > profile_rect(rows, i - 1).right);
+TEST_CASE("footer buttons and profiles sit under the cards and do not overlap") {
+    const RowShapes rows{{monitor}, {monitor}};
+    for (int count = 1; count <= flyout::kMostProfiles; ++count) {
+        const Rect first = footer_button_rect(rows, count, 0), second = footer_button_rect(rows, count, 1);
+        CHECK(second.right <= first.left);
+        CHECK(first.bottom <= flyout_height(rows, count));
+        for (int i = 0; i < count; ++i) {
+            const Rect r = profile_rect(rows, count, i);
+            CHECK(r.top >= row_rect(rows, 1).bottom);
+            CHECK(r.bottom <= first.top);
+            CHECK(r.right <= flyout::kWidth);
+            if (i) CHECK(r.left > profile_rect(rows, count, i - 1).right);
+        }
     }
 }
 

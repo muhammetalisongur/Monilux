@@ -306,9 +306,11 @@ void Controller::profiles_page(std::vector<Item>& items) {
     const auto add = [this, &items] {
         Item item = make(Item::Kind::action, L"profile.add", tr("profile_add"));
         item.button = tr("add");
+        item.icon = L'\uE710';
         item.quiet = true;
         item.clicked = [this] {
-            selected_profile_ = add_profile(settings_);
+            open_.clear();
+            open_.insert(L"profile." + std::to_wstring(add_profile(settings_)));
             save_settings(settings_);
             apply_key_settings();
         };
@@ -319,21 +321,21 @@ void Controller::profiles_page(std::vector<Item>& items) {
         add();
         return;
     }
-    if (std::find(ids.begin(), ids.end(), selected_profile_) == ids.end()) selected_profile_ = ids.front();
-    const int id = selected_profile_;
+    // A card for each profile; its settings open under it.
+    for (const int id : ids) {
+        std::wstring summary = tr(id == active_profile_ ? "profile_active" : profile_saved(id) ? "profile_ready" : "profile_empty");
+        if (const auto binding = parse_binding(settings_.get(profile_section(id), "key"))) summary += L"  \u00B7  " + binding_name(*binding);
+        if (!section(items, L"profile." + std::to_wstring(id), profile_name(id), summary, profile_glyph(profile_icon(settings_, id)))) continue;
+        const std::size_t from = items.size();
+        profile_rows(items, id);
+        join(items, from);
+    }
+    add();
+}
+
+void Controller::profile_rows(std::vector<Item>& items, int id) {
     const std::string section_name = profile_section(id);
     const std::wstring suffix = L"." + std::to_wstring(id);
-
-    Item selector = make(ids.size() <= 4 ? Item::Kind::segments : Item::Kind::choice, L"profile.select", tr("profile"));
-    for (std::size_t i = 0; i < ids.size(); ++i) {
-        selector.options.push_back(profile_name(ids[i]));
-        if (ids[i] == id) selector.selected = static_cast<int>(i);
-    }
-    selector.changed = [this, ids](int chosen) {
-        if (chosen < static_cast<int>(ids.size())) selected_profile_ = ids[chosen];
-    };
-    if (ids.size() > 1) items.push_back(selector);
-
     Item name = make(Item::Kind::field, L"profile.name" + suffix, tr("name"));
     name.value = widen(settings_.get(section_name, "name"));
     name.placeholder = profile_name(id);
@@ -411,9 +413,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
     std::wstring automatic = minutes > 0 ? std::to_wstring(minutes) + L" " + tr("minutes_short") : tr("profile_stays");
     for (const std::string& app : profile_apps(settings_, id)) automatic += L"  ·  " + widen(app);
     if (section(items, L"fold.auto" + suffix, tr("profile_auto"), automatic)) profile_auto_rows(items, id);
-    items.push_back(make(Item::Kind::heading, L"h.profile.list", tr("page_profiles")));
-    add();
-    Item remove = make(Item::Kind::action, L"profile.remove" + suffix, profile_name(id));
+    Item remove = make(Item::Kind::action, L"profile.remove" + suffix, tr("profile_remove"));
     remove.button = tr("remove");
     remove.quiet = true;
     remove.clicked = [this, id] { delete_profile(id); };

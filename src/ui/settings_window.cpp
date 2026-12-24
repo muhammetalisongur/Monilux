@@ -28,6 +28,8 @@ constexpr float kTitle = 72;  // height of the page title
 constexpr int kListRows = 9;  // more options scroll
 constexpr int kPickerRows = 5;
 constexpr float kColumn = 72, kColumnArrow = 26;
+constexpr float kTile = 38, kTileGap = 6;  // the options under an open choice
+constexpr float kInset = 52;               // words beside an icon
 constexpr float kRemove = 30;  // the cross in a key's chip
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
 constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE771', L'\uE734', L'\uE765', L'\uE946'};  // gear, monitor, sun, brush, star, keyboard, info
@@ -112,6 +114,8 @@ void SettingsWindow::open() {
     picks_.clear();
     levels_.clear();
     closing_.clear();
+    tops_.clear();
+    depths_.clear();
     refresh();
     ShowWindow(window_, SW_SHOW);
     SetForegroundWindow(window_);
@@ -136,6 +140,8 @@ void SettingsWindow::refresh() {
             Tween& tween = appear_[item.id];
             tween.set(0);
             tween.aim(1, GetTickCount64(), ms(kSlide));
+            tops_.erase(item.id);  // comes up where it belongs
+            depths_.erase(item.id);
         }
         if (item.kind == Item::Kind::field && item.id != focused_field_) {
             TextEdit edit(item.field_kind);
@@ -143,6 +149,7 @@ void SettingsWindow::refresh() {
             edits_.insert_or_assign(item.id, std::move(edit));
         }
         if (item.kind == Item::Kind::toggle) switches_[item.id].aim(item.on ? 1.0f : 0.0f, GetTickCount64(), ms(kFast));
+        if (item.fold) switches_[item.id].aim(item.fold == 2 ? 1.0f : 0.0f, GetTickCount64(), ms(kSlide));
         // Segments and sliders glide from where they were; new ones start in place.
         const auto follow = [&](std::map<std::wstring, Tween>& tweens, float target, std::uint32_t duration) {
             if (const auto [found, added] = tweens.try_emplace(item.id); added) found->second.set(target);
@@ -196,7 +203,11 @@ void SettingsWindow::layout() {
         const Item& item = items_[i];
         Placed& p = placed_[i];
         float height = kRow;
-        const float detail_width = right_ - left_ - 32;
+        std::size_t head = i;
+        while (item.joined && head > 0 && items_[head].joined) --head;
+        p.head = head;
+        p.inset = items_[head].icon ? kInset : 16.0f;
+        const float detail_width = right_ - left_ - p.inset - 16;
         switch (item.kind) {
         case Item::Kind::heading:
             height = 34;
@@ -204,14 +215,22 @@ void SettingsWindow::layout() {
         case Item::Kind::note:
             height = canvas_.text_height(item.label, detail_width, Canvas::Font::caption) + 12;
             break;
+        case Item::Kind::choice:
+            // Open, its options lie under it as tiles, as many beside each other as fit.
+            if (item.id == expanded_ || item.id == closing_) {
+                float widest = 90;
+                for (const auto& option : item.options) widest = std::max(widest, canvas_.text_width(option, Canvas::Font::strong) + 28);
+                const int most = std::min(4, static_cast<int>(item.options.size()));
+                p.columns = std::clamp(static_cast<int>((detail_width + kTileGap) / (widest + kTileGap)), 1, std::max(1, most));
+                p.tile_width = (detail_width - (p.columns - 1) * kTileGap) / p.columns;
+                const int lines = (static_cast<int>(item.options.size()) + p.columns - 1) / p.columns;
+                if (item.id == expanded_) height += lines * (kTile + kTileGap) + 16;
+            }
+            break;
         default:
             break;
         }
-        std::size_t head = i;
-        if (item.joined) {
-            y -= kGap;
-            while (head > 0 && items_[head].joined) --head;
-        }
+        if (item.joined) y -= kGap;
         p.card = rect(left_, y, right_, y + height);
         if (head != i) placed_[head].below = y + height - placed_[head].card.bottom;
         const float middle = y + kRow / 2;
@@ -225,7 +244,7 @@ void SettingsWindow::layout() {
             p.control = rect(right - choice_width - taken, middle - 17, right - taken, middle + 17);
             break;
         }
-        case Item::Kind::segments: p.control = rect(left_ + 12, middle - 18, right + 4, middle + 18); break;
+        case Item::Kind::segments: p.control = rect(left_ + (p.inset > 16 ? p.inset : 12.0f), middle - 18, right + 4, middle + 18); break;
         case Item::Kind::slider: {
             const float taken = item.button.empty() ? 0.0f : 42.0f;
             if (taken > 0) p.button = rect(right - 34, middle - 17, right, middle + 17);
@@ -259,9 +278,50 @@ void SettingsWindow::layout() {
         }
         y += height + (item.kind == Item::Kind::heading ? 0 : kGap);
     }
+    // What was already on the page glides to its new place and size.
+    const auto now = GetTickCount64();
+    const auto glide = [&](std::map<std::wstring, Tween>& tweens, const std::wstring& id, float target) {
+        const auto [found, added] = tweens.try_emplace(id);
+        if (added) found->second.set(target);
+        else if (found->second.target() != target) found->second.aim(target, now, ms(kSlide));
+    };
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+        const Placed& p = placed_[i];
+        glide(tops_, items_[i].id, p.card.top);
+        glide(depths_, items_[i].id, p.card.bottom - p.card.top + p.below);
+    }
     content_height_ = y + kPad;
     const float limit = std::max(0.0f, content_height_ - height_);
     if (scroll_target_ > limit) scroll_to(limit);
+}
+
+D2D1_RECT_F SettingsWindow::tile_rect(std::size_t index, int option) const {
+    const Placed& p = placed_[index];
+    const float left = p.card.left + p.inset + (option % p.columns) * (p.tile_width + kTileGap);
+    const float top = p.card.top + kRow + 10 + (option / p.columns) * (kTile + kTileGap);
+    return rect(left, top, left + p.tile_width, top + kTile);
+}
+
+int SettingsWindow::tile_at(std::size_t index, D2D1_POINT_2F content) const {
+    if (items_[index].kind != Item::Kind::choice || items_[index].id != expanded_ || !placed_[index].columns) return -1;
+    for (int o = 0; o < static_cast<int>(items_[index].options.size()); ++o) {
+        if (inside(tile_rect(index, o), content)) return o;
+    }
+    return -1;
+}
+
+std::optional<std::size_t> SettingsWindow::popup() const {
+    const auto index = find(expanded_);
+    return index && items_[*index].kind != Item::Kind::choice ? index : std::nullopt;
+}
+
+void SettingsWindow::reveal(const std::wstring& id) {
+    const auto index = find(id);
+    if (!index) return;
+    const Placed& p = placed_[*index];
+    const float bottom = p.card.bottom + p.below;
+    if (p.card.top - scroll_target_ < kTitle) scroll_to(p.card.top - kTitle);
+    else if (bottom - scroll_target_ > height_ - kPad) scroll_to(std::min(bottom - height_ + kPad, p.card.top - kTitle));
 }
 
 float SettingsWindow::page_scroll() const { return scroll_.at(GetTickCount64()); }
@@ -275,7 +335,7 @@ void SettingsWindow::scroll_to(float target) {
 bool SettingsWindow::moving(std::uint64_t now) const {
     if (now - entered_ < kRowDelay * kStaggered + kRowMs && animations_) return true;
     if (!scroll_.done(now) || !selection_.done(now) || !list_.done(now)) return true;
-    for (const auto* tweens : {&picks_, &levels_, &appear_}) {
+    for (const auto* tweens : {&picks_, &levels_, &appear_, &tops_, &depths_}) {
         for (const auto& [id, tween] : *tweens) {
             if (!tween.done(now)) return true;
         }
@@ -442,6 +502,10 @@ void SettingsWindow::open_list(std::size_t index) {
     list_.aim(1, GetTickCount64(), ms(kListMs));
     list_hover_ = std::max(items_[index].selected, 0);
     list_scroll_ = 0;
+    if (items_[index].kind == Item::Kind::choice) {  // laid out with the page
+        list_hover_ = -1;
+        return;
+    }
     if (items_[index].kind == Item::Kind::time) {
         picker_column_ = 0;
         picker_hover_ = -1;
@@ -457,6 +521,7 @@ void SettingsWindow::close_list() {
     closing_ = expanded_;
     expanded_.clear();
     list_.aim(0, GetTickCount64(), ms(kListMs));
+    layout();
     animate();
 }
 
@@ -476,7 +541,7 @@ std::optional<SettingsWindow::BarShape> SettingsWindow::bar_shape(Bar which) con
         left = width_ - kBarWidth - 1, top = 60, bottom = height_ - 2;
         bar.visible = height_, bar.content = content_height_, bar.scroll = page_scroll();
     } else if (which == Bar::list) {
-        const auto index = find(expanded_);
+        const auto index = popup();
         if (!index) return std::nullopt;
         const D2D1_RECT_F list = list_rect(*index);
         left = list.right - kBarWidth - 1, top = list.top + 3, bottom = list.bottom - 3;
@@ -492,7 +557,7 @@ std::optional<SettingsWindow::BarShape> SettingsWindow::bar_shape(Bar which) con
 
 SettingsWindow::Bar SettingsWindow::bar_at(D2D1_POINT_2F at) const {
     // An open list lies over the page and its scrollbar.
-    const Bar which = find(expanded_) ? Bar::list : Bar::page;
+    const Bar which = popup() ? Bar::list : Bar::page;
     const auto bar = bar_shape(which);
     return bar && inside(rect(bar->up.left, bar->up.top, bar->up.right, bar->down.bottom), at) ? which : Bar::none;
 }
@@ -519,7 +584,7 @@ void SettingsWindow::draw_bar(Bar which) {
 
 void SettingsWindow::move_bar(Bar which, float target, bool gently) {
     if (which == Bar::list) {
-        if (const auto index = find(expanded_)) scroll_list(*index, target);
+        if (const auto index = popup()) scroll_list(*index, target);
     } else if (gently) {
         scroll_to(target);
     } else {  // under the pointer: no easing
@@ -574,7 +639,7 @@ void SettingsWindow::draw_list() {
     const auto now = GetTickCount64();
     if (expanded_.empty() && list_.done(now)) return;  // closed
     const auto index = find(expanded_.empty() ? closing_ : expanded_);
-    if (!index) return;
+    if (!index || items_[*index].kind == Item::Kind::choice) return;
     const float open = list_.at(now);
     const Palette colors = palette(light_, backdrop_);
     const Item& item = items_[*index];
@@ -625,14 +690,32 @@ float SettingsWindow::entrance(std::size_t row, std::uint64_t now) const {
 void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise) {
     const Palette colors = palette(light_, backdrop_);
     const Item& item = items_[index];
-    const float shift = -scroll_.at(now) + rise;  // pages come up into place
+    const Placed& place = placed_[index];
+    const float top = tops_.contains(item.id) ? tops_.at(item.id).at(now) : place.card.top;
+    const float shift = -scroll_.at(now) + rise + top - place.card.top;  // pages come up into place
+    const auto depth_of = [&](std::size_t i) {
+        const auto found = depths_.find(items_[i].id);
+        return found != depths_.end() ? found->second.at(now) : placed_[i].card.bottom - placed_[i].card.top + placed_[i].below;
+    };
     const auto moved = [shift](D2D1_RECT_F r) {
         r.top += shift;
         r.bottom += shift;
         return r;
     };
-    const D2D1_RECT_F card = moved(placed_[index].card);
-    if (card.bottom < 0 || card.top > height_) return;
+    const D2D1_RECT_F card = moved(place.card);
+    const float depth = depth_of(index);
+    if (std::max(card.bottom, card.top + depth) < 0 || card.top > height_) return;
+    // A row stays inside its card while the card opens or closes.
+    struct Unclip {
+        Canvas& canvas;
+        bool on = false;
+        ~Unclip() { if (on) canvas.unclip(); }
+    } clipped{canvas_};
+    if (item.joined && place.head != index) {
+        const float head_top = tops_.at(items_[place.head].id).at(now) - scroll_.at(now) + rise;
+        canvas_.clip(rect(card.left - 2, head_top, card.right + 2, std::max(head_top, head_top + depth_of(place.head))));
+        clipped.on = true;
+    }
     const auto control = moved(placed_[index].control), button = moved(placed_[index].button);
     const float hover = hovers_.contains(item.id) ? hovers_.at(item.id).at(now) : 0.0f;
     const auto text_color = item.enabled ? colors.text : colors.secondary;
@@ -642,8 +725,8 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         return;
     }
     if (item.kind == Item::Kind::note) {
-        const float indent = item.joined ? 16.0f : 4.0f;
-        canvas_.text(item.label, rect(card.left + indent, card.top + 2, card.right - indent, card.bottom), Canvas::Font::caption,
+        const float indent = item.joined ? place.inset : 4.0f;
+        canvas_.text(item.label, rect(card.left + indent, card.top + 2, card.right - (item.joined ? 16.0f : 4.0f), card.bottom), Canvas::Font::caption,
                      colors.secondary, Canvas::Align::leading, true);
         return;
     }
@@ -652,10 +735,29 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         auto back = colors.card;
         back.a += hover * 0.04f;
         auto whole = card;
-        whole.bottom += placed_[index].below;
+        whole.bottom = card.top + depth;
         canvas_.fill(whole, 8, back);
+        // What opens under the row lies a little deeper.
+        if (depth > kRow + 1) {
+            canvas_.clip(rect(whole.left, card.top + kRow, whole.right, whole.bottom));
+            canvas_.fill(whole, 8, D2D1::ColorF(0x000000, light_ ? 0.035f : 0.16f));
+            canvas_.unclip();
+        }
+        if (item.icon) {
+            const bool open = item.fold == 2 || expanded_ == item.id;
+            canvas_.glyph(item.icon, {card.left + 28, card.top + kRow / 2}, 18, open ? colors.high : text_color);
+        }
+    } else {
+        auto edge = colors.track;
+        edge.a *= 0.55f;
+        canvas_.line({card.left, card.top}, {card.right, card.top}, edge, 1);
+        if (hover > 0 && (item.fold || item.kind == Item::Kind::choice || item.kind == Item::Kind::toggle)) {
+            auto back = colors.hover;
+            back.a *= 0.5f * hover;
+            canvas_.fill(rect(card.left + 4, card.top + 4, card.right - 4, card.top + kRow - 4), 6, back);
+        }
     }
-    if (focus_ == static_cast<int>(index)) canvas_.outline(card, 8, colors.high);
+    if (focus_ == static_cast<int>(index)) canvas_.outline(rect(card.left + 1, card.top + 1, card.right - 1, card.top + kRow - 1), 8, colors.high);
 
     if (item.kind == Item::Kind::segments) {
         canvas_.fill(control, 8, colors.hover);
@@ -680,9 +782,9 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     else label_right = button.left - 12;
     const std::wstring& detail = hint_id_ == item.id ? hint_ : capturing_ == item.id ? text_.press_a_key : item.detail;
     const float first_line = card.top + (detail.empty() ? 0.0f : -9.0f);
-    canvas_.text(item.label, rect(card.left + 16, first_line, label_right, first_line + kRow), Canvas::Font::text, text_color);
+    canvas_.text(item.label, rect(card.left + place.inset, first_line, label_right, first_line + kRow), Canvas::Font::text, text_color);
     if (!detail.empty()) {
-        canvas_.text(detail, rect(card.left + 16, card.top + 20, label_right, card.top + kRow), Canvas::Font::caption,
+        canvas_.text(detail, rect(card.left + place.inset, card.top + 20, label_right, card.top + kRow), Canvas::Font::caption,
                      hint_id_ == item.id ? colors.high : colors.secondary);
     }
 
@@ -704,17 +806,20 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         break;
     }
     case Item::Kind::choice: {
+        // The value and an arrow; the options open under the row.
         const bool turning = expanded_ == item.id || (expanded_.empty() && closing_ == item.id);
-        canvas_.fill(control, 6, colors.hover);
-        if (expanded_ == item.id) canvas_.outline(control, 6, colors.high);
         if (item.selected >= 0 && item.selected < static_cast<int>(item.options.size())) {
-            canvas_.text(item.options[item.selected], rect(control.left + 12, control.top, control.right - 32, control.bottom),
-                         Canvas::Font::text, text_color);
+            canvas_.text(item.options[item.selected], rect(control.left, control.top, control.right - 34, control.bottom),
+                         Canvas::Font::text, expanded_ == item.id ? colors.high : colors.secondary, Canvas::Align::trailing);
         }
-        canvas_.turned_text(L"\uE70D", rect(control.right - 30, control.top, control.right - 6, control.bottom), Canvas::Font::icon,
-                            colors.secondary, {control.right - 18, (control.top + control.bottom) / 2},
+        canvas_.turned_text(L"\uE70D", rect(control.right - 29, control.top, control.right - 5, control.bottom), Canvas::Font::icon,
+                            colors.secondary, {control.right - 17, (control.top + control.bottom) / 2},
                             turning ? 180 * list_.at(now) : 0);
-        if (!item.button.empty()) draw_button(button, item.button, false);
+        if (place.columns && turning) {
+            canvas_.clip(rect(card.left, card.top, card.right, card.top + depth));
+            draw_tiles(index, card);
+            canvas_.unclip();
+        }
         break;
     }
     case Item::Kind::slider: {
@@ -738,11 +843,9 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         if (!item.fold) {
             draw_button(button, item.button, !item.quiet);
         } else {
-            auto back = colors.hover;
-            back.a *= hover;
-            canvas_.fill(button, 6, back);
-            canvas_.glyph(item.fold == 2 ? L'\uE70E' : L'\uE70D',
-                          {(button.left + button.right) / 2, (button.top + button.bottom) / 2}, 12, colors.secondary);
+            const float turned = switches_.contains(item.id) ? switches_.at(item.id).at(now) : item.fold == 2 ? 1.0f : 0.0f;
+            canvas_.turned_text(L"\uE70D", button, Canvas::Font::icon, colors.secondary,
+                                {(button.left + button.right) / 2, (button.top + button.bottom) / 2}, 180 * turned);
         }
         break;
     case Item::Kind::time:
@@ -805,6 +908,26 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     }
 }
 
+void SettingsWindow::draw_tiles(std::size_t index, D2D1_RECT_F card) {
+    const Palette colors = palette(light_, backdrop_);
+    const Item& item = items_[index];
+    const float shift = card.top - placed_[index].card.top;
+    for (int o = 0; o < static_cast<int>(item.options.size()); ++o) {
+        D2D1_RECT_F tile = tile_rect(index, o);
+        tile.top += shift;
+        tile.bottom += shift;
+        if (tile.bottom < 0 || tile.top > height_) continue;
+        const bool chosen = o == item.selected, pointed = o == list_hover_;
+        auto back = colors.hover;
+        if (pointed) back.a *= 2;
+        canvas_.fill(tile, 7, chosen ? colors.high : back);
+        canvas_.text(item.options[o], rect(tile.left + 10, tile.top, tile.right - 10, tile.bottom),
+                     chosen ? Canvas::Font::strong : Canvas::Font::text, chosen ? D2D1::ColorF(0x1B1B1F) : colors.text,
+                     Canvas::Align::center);
+        if (pointed && chosen) canvas_.outline(tile, 7, colors.sun);
+    }
+}
+
 D2D1_POINT_2F SettingsWindow::point(LPARAM lparam) const {
     float x = GET_X_LPARAM(lparam) * 96.0f / dpi_;
     if (rtl_) x = width_ - x;
@@ -848,6 +971,8 @@ void SettingsWindow::select_page(int page) {
     picks_.clear();
     levels_.clear();
     closing_.clear();
+    tops_.clear();
+    depths_.clear();
     refresh();
 }
 
@@ -990,6 +1115,7 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
         break;
     }
     refresh();
+    if (item.fold == 1 || expanded_ == item.id) reveal(item.id);
 }
 
 void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
@@ -999,7 +1125,7 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
         return;
     }
     // An open list takes the click: an entry chooses, anything else only closes it.
-    if (const auto open = find(expanded_)) {
+    if (const auto open = popup()) {
         if (picker_open()) {
             int column = 0;
             const int row = picker_row(*open, at, column);
@@ -1073,9 +1199,10 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
         if (item.fold || inside(p.button, content)) activate(*index, content);  // a section opens anywhere
     } else if (item.kind == Item::Kind::segments) {
         if (inside(p.control, content)) activate(*index, content);
-    } else if (item.kind == Item::Kind::choice && !item.button.empty() && inside(p.button, content)) {
-        if (const auto remove = item.clicked) remove();
-        refresh();
+    } else if (const int tile = tile_at(*index, content); tile >= 0) {
+        choose(*index, tile);
+    } else if (item.kind == Item::Kind::choice && item.id == expanded_ && content.y > p.card.top + kRow) {
+        return;  // between the tiles
     } else {
         activate(*index, content);
     }
@@ -1106,7 +1233,13 @@ void SettingsWindow::key_down(int key) {
     }
     if (const auto open = find(expanded_)) {
         const int count = static_cast<int>(items_[*open].options.size());
-        if (key == VK_DOWN || key == VK_UP) {
+        if (items_[*open].kind == Item::Kind::choice && (key == VK_DOWN || key == VK_UP || key == VK_LEFT || key == VK_RIGHT)) {
+            const int line = std::max(placed_[*open].columns, 1);
+            const int step = key == VK_DOWN ? line : key == VK_UP ? -line : (key == VK_RIGHT) != rtl_ ? 1 : -1;
+            if (list_hover_ < 0) list_hover_ = std::max(items_[*open].selected, 0);
+            else if (list_hover_ + step >= 0 && list_hover_ + step < count) list_hover_ += step;
+            InvalidateRect(window_, nullptr, FALSE);
+        } else if (key == VK_DOWN || key == VK_UP) {
             list_hover_ = std::clamp(list_hover_ + (key == VK_DOWN ? 1 : -1), 0, count - 1);
             if (list_hover_ * kOption < list_scroll_) scroll_list(*open, list_hover_ * kOption);
             else if ((list_hover_ + 1) * kOption > list_scroll_ + kListRows * kOption) {
@@ -1114,7 +1247,7 @@ void SettingsWindow::key_down(int key) {
             }
             InvalidateRect(window_, nullptr, FALSE);
         } else if (key == VK_RETURN || key == VK_SPACE) {
-            choose(*open, list_hover_);
+            choose(*open, list_hover_);  // nothing pointed at: it only closes
         } else if (key == VK_ESCAPE || key == VK_TAB) {
             close_list();
         }
@@ -1261,7 +1394,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             }
             return 0;
         }
-        if (const auto open = find(expanded_)) {
+        if (const auto open = popup()) {
             if (picker_open()) {
                 int column = 0;
                 const int row = picker_row(*open, at, column);
@@ -1279,6 +1412,13 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         const auto index = item_at(at);
+        if (index && items_[*index].id == expanded_) {
+            const int tile = tile_at(*index, {at.x, at.y + page_scroll()});
+            if (tile != list_hover_) {
+                list_hover_ = tile;
+                InvalidateRect(window_, nullptr, FALSE);
+            }
+        }
         const std::wstring now_hovered = index ? items_[*index].id : L"";
         int page = -1;
         for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
@@ -1322,7 +1462,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             scroll_column(column, (column ? minute_scroll_ : list_scroll_) - GET_WHEEL_DELTA_WPARAM(wparam) * kOption * 2 / WHEEL_DELTA);
             return 0;
         }
-        if (const auto open = find(expanded_)) {
+        if (const auto open = popup()) {
             scroll_list(*open, list_scroll_ - GET_WHEEL_DELTA_WPARAM(wparam) * kOption * 2 / WHEEL_DELTA);
             return 0;
         }
@@ -1346,6 +1486,8 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_SIZE:
         if (wparam == SIZE_MINIMIZED) break;
         close_list();
+        tops_.clear();
+        depths_.clear();
         layout();
         if (wparam == SIZE_RESTORED) wanted_width_ = width_, wanted_height_ = height_;
         InvalidateRect(window_, nullptr, FALSE);
@@ -1384,6 +1526,8 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         switches_.clear();
         hovers_.clear();
         appear_.clear();
+        tops_.clear();
+        depths_.clear();
         items_.clear();
         placed_.clear();
         focused_field_.clear();

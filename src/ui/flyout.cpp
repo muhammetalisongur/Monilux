@@ -103,7 +103,8 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
     strings_ = callbacks_.text();
     bool relayout = rows.size() != rows_.size() || linked != linked_ || chips() != chips_before;
     for (std::size_t i = 0; !relayout && i < rows.size(); ++i) {
-        relayout = rows[i].id != rows_[i].data.id || rows[i].kind != rows_[i].data.kind;
+        relayout = rows[i].id != rows_[i].data.id || rows[i].kind != rows_[i].data.kind ||
+                   rows[i].choices.size() != rows_[i].data.choices.size();
     }
     if (relayout) {
         const bool first = rows_.empty();
@@ -119,21 +120,42 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         std::vector<Row> next(rows.size());
         shapes_.clear();
         for (std::size_t i = 0; i < rows.size(); ++i) {
+            const auto kind = rows[i].kind;
+            const bool last = i > 0 && kind != FlyoutRow::Kind::brightness &&
+                              (i + 1 == rows.size() || rows[i + 1].kind == FlyoutRow::Kind::brightness);
+            shapes_.push_back({kind == FlyoutRow::Kind::brightness ? RowShape::Kind::monitor
+                               : kind == FlyoutRow::Kind::choices  ? RowShape::Kind::choices : RowShape::Kind::slider,
+                               static_cast<int>(rows[i].choices.size()), last});
+        }
+        for (std::size_t i = 0; i < rows.size(); ++i) {
             float from = first ? static_cast<float>(rows[i].percent) : average;
-            // A row that stays keeps what it showed.
+            const auto place = static_cast<float>(row_rect(shapes_, static_cast<int>(i)).top);
+            next[i].top.set(place);
+            next[i].in.set(first ? 1.0f : 0.0f);
+            // A row that stays keeps what it showed and glides from where it was.
             for (const Row& row : rows_) {
-                if (row.data.id == rows[i].id && row.data.kind == rows[i].kind) from = row.shown.at(now);
+                if (row.data.id != rows[i].id || row.data.kind != rows[i].kind) continue;
+                from = row.shown.at(now);
+                next[i].top.set(row.top.at(now));
+                next[i].in.set(1);
             }
+            next[i].top.aim(place, now, ms(kValueMs));
+            next[i].in.aim(1, now, ms(kValueMs));
             if (rows[i].kind != FlyoutRow::Kind::brightness) from = static_cast<float>(rows[i].percent);
             next[i].shown.set(from);
-            shapes_.push_back(rows[i].kind != FlyoutRow::Kind::brightness);
         }
+        std::wstring focused;
+        if (focus_ >= header_control(0) && focus_ < header_control(static_cast<int>(rows_.size()))) focused = rows_[focus_ - header_control(0)].data.id;
         rows_ = std::move(next);
         const auto height = static_cast<float>(full_height());
         if (first) height_.set(height);
         else height_.aim(height, now, ms(kValueMs));
         hovered_ = pressed_ = dragging_ = -1;
-        if (focus_ >= static_cast<int>(rows.size()) + buttons()) focus_ = 0;
+        // The keyboard stays with the monitor whose card has just opened or closed.
+        focus_ = -1;
+        for (std::size_t i = 0; i < rows.size() && !focused.empty(); ++i) {
+            if (rows[i].id == focused && rows[i].kind == FlyoutRow::Kind::brightness) focus_ = header_control(static_cast<int>(i));
+        }
     }
     linked_ = linked;
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -190,7 +212,7 @@ bool Flyout::moving(std::uint64_t now) const {
     if (!slide_.done(now) || !height_.done(now)) return true;
     if ((busy_ && animations_) || (done_until_ && now < busy_since_ + kMinBusyMs)) return true;
     for (const Row& row : rows_) {
-        if (!row.shown.done(now) || !row.hover.done(now)) return true;
+        if (!row.shown.done(now) || !row.hover.done(now) || !row.header.done(now) || !row.top.done(now) || !row.in.done(now)) return true;
     }
     for (const Tween& tween : button_hover_) {
         if (!tween.done(now)) return true;
@@ -249,32 +271,92 @@ void Flyout::paint() {
 void Flyout::draw() {
     canvas_.clear(palette(light_, backdrop_).background);
     const auto now = GetTickCount64();
-    for (int i = 0; i < rows(); ++i) draw_row(i, now);
+    for (int i = 0; i < rows(); ++i) {
+        if (shapes_[i].kind == RowShape::Kind::monitor) draw_card(i, now);
+    }
     draw_footer(now);
+}
+
+float Flyout::top_at(int row, std::uint64_t now) const { return rows_[row].top.at(now); }
+
+// A card reaches down to the next one, or to the end of the cards while the window grows.
+float Flyout::card_bottom(int row, std::uint64_t now) const {
+    for (int i = row + 1; i < rows(); ++i) {
+        if (shapes_[i].kind == RowShape::Kind::monitor) return top_at(i, now) - flyout::kCardGap;
+    }
+    return card_rect(shapes_, row).bottom - (full_height() - height_.at(now));
+}
+
+void Flyout::draw_card(int index, std::uint64_t now) {
+    const Palette colors = palette(light_, backdrop_);
+    const float top = top_at(index, now), bottom = card_bottom(index, now);
+    const auto card = D2D1::RectF(flyout::kMargin, top, static_cast<float>(flyout::kWidth - flyout::kMargin), bottom);
+    auto back = colors.card;
+    back.a += 0.05f * rows_[index].header.at(now);
+    canvas_.fill(card, 9, back);
+    canvas_.clip(card);
+    if (bottom - top > flyout::kRowHeight + 1) {  // what opens under it lies a little deeper
+        canvas_.clip(D2D1::RectF(card.left, top + flyout::kRowHeight, card.right, card.bottom));
+        canvas_.fill(card, 9, D2D1::ColorF(0x000000, light_ ? 0.035f : 0.16f));
+        canvas_.unclip();
+    }
+    draw_row(index, now);
+    for (int i = index + 1; i < rows() && shapes_[i].kind != RowShape::Kind::monitor; ++i) {
+        canvas_.fade(rows_[i].in.at(now));
+        if (shapes_[i].kind == RowShape::Kind::choices) draw_choices(i, top_at(i, now) - row_rect(shapes_, i).top, now);
+        else draw_row(i, now);
+        canvas_.fade(1);
+    }
+    canvas_.unclip();
+    if (focus_ == header_control(index)) canvas_.outline(card, 9, colors.text);
+}
+
+void Flyout::draw_choices(int index, float lift, std::uint64_t) {
+    const Palette colors = palette(light_, backdrop_);
+    const auto& choices = rows_[index].data.choices;
+    for (int i = 0; i < static_cast<int>(choices.size()); ++i) {
+        auto r = to_d2d(choice_rect(shapes_, index, i));
+        r.top += lift;
+        r.bottom += lift;
+        const int control = choice_control(index, i);
+        auto back = colors.hover;
+        if (hovered_ == control) back.a *= 2.2f;
+        const auto ink = choices[i].active ? D2D1::ColorF(0x1B1B1F) : colors.text;
+        canvas_.fill(r, 7, choices[i].active ? colors.high : back);
+        const float width = std::min(canvas_.text_width(choices[i].name, Canvas::Font::caption), r.right - r.left - 34);
+        const float left = (r.left + r.right - width - 20) / 2;
+        canvas_.glyph(choices[i].glyph, {left + 7, (r.top + r.bottom) / 2}, 13, ink);
+        canvas_.text(choices[i].name, D2D1::RectF(left + 20, r.top, r.right - 4, r.bottom), Canvas::Font::caption, ink);
+        if (focus_ == control) canvas_.outline(r, 7, colors.text);
+    }
 }
 
 void Flyout::draw_row(int index, std::uint64_t now) {
     const Palette colors = palette(light_, backdrop_);
     const Row& row = rows_[index];
-    const bool compact = shapes_[index];
+    const bool compact = shapes_[index].kind == RowShape::Kind::slider;
     const float shown = row.shown.at(now);
     const float level = std::clamp(shown / 100.0f, 0.0f, 1.0f);
     const float hover = row.hover.at(now);
-    const Rect bounds = row_rect(shapes_, index);
+    const float lift = top_at(index, now) - row_rect(shapes_, index).top;
     const float right = static_cast<float>(flyout::kWidth - flyout::kPadding);
     const std::wstring value = std::to_wstring(std::lround(shown)) + L"%";  // counts with the slider
 
-    const Rect area = slider_rect(shapes_, index);
+    auto area = to_d2d(slider_rect(shapes_, index));
+    area.top += lift;
+    area.bottom += lift;
     const float middle = (area.top + area.bottom) / 2.0f;
     if (compact) {
-        // One line: what it is, in words, the slider, the value. Set in under its monitor.
-        canvas_.text(row.data.label, D2D1::RectF(flyout::kPadding + 8.0f, middle - 11,
+        // One line: what it is, in words, the slider, the value.
+        const wchar_t glyph = row.data.kind == FlyoutRow::Kind::volume ? L'\uE767' : L'\uE7A1';
+        canvas_.glyph(glyph, {flyout::kPadding + 9.0f, middle}, 14, colors.secondary);
+        canvas_.text(row.data.label, D2D1::RectF(flyout::kPadding + 26.0f, middle - 11,
                                                  flyout::kPadding + static_cast<float>(flyout::kCompactLabel), middle + 11),
                      Canvas::Font::caption, colors.secondary);
         canvas_.text(value, D2D1::RectF(right - 44, middle - 11, right, middle + 11), Canvas::Font::caption, colors.secondary,
                      Canvas::Align::trailing);
     } else {
-        const float text_top = static_cast<float>(bounds.top + 6), text_bottom = static_cast<float>(bounds.top + 28);
+        const float top = top_at(index, now), text_top = top + 10, text_bottom = top + 34;
         // A small sun whose rays grow with the brightness.
         const D2D1_POINT_2F sun{flyout::kPadding + 9.0f, (text_top + text_bottom) / 2};
         const auto sun_color = mix(colors.secondary, colors.sun, level);
@@ -285,17 +367,15 @@ void Flyout::draw_row(int index, std::uint64_t now) {
             canvas_.line({sun.x + from * std::cos(angle), sun.y + from * std::sin(angle)},
                          {sun.x + to * std::cos(angle), sun.y + to * std::sin(angle)}, sun_color, 1.5f);
         }
-        const float label_right = row.data.expandable ? right - 82 : right - 52;
-        canvas_.text(row.data.label, D2D1::RectF(flyout::kPadding + 26.0f, text_top, label_right, text_bottom),
-                     Canvas::Font::text, colors.text);
-        canvas_.text(value, D2D1::RectF(right - 52, text_top, right, text_bottom), Canvas::Font::strong, colors.secondary,
+        // Room for the arrow at the end of every card, so that the values stand in one column.
+        const float value_right = right - 24;
+        canvas_.text(row.data.label, D2D1::RectF(flyout::kPadding + 28.0f, text_top, value_right - 50, text_bottom),
+                     Canvas::Font::strong, colors.text);
+        canvas_.text(value, D2D1::RectF(value_right - 48, text_top, value_right, text_bottom), Canvas::Font::text, colors.secondary,
                      Canvas::Align::trailing);
         if (row.data.expandable) {
-            const Rect r = expander_rect(shapes_, index);
-            const int control = rows() + buttons() + index;
-            if (hovered_ == control || focus_ == control) canvas_.fill(to_d2d(r), 6, colors.hover);
-            canvas_.glyph(row.data.expanded ? L'\uE70E' : L'\uE70D',
-                          {(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f}, 11, colors.secondary);
+            canvas_.glyph(row.data.expanded ? L'\uE70E' : L'\uE70D', {right - 7, (text_top + text_bottom) / 2},
+                          11 + row.header.at(now), row.data.expanded ? colors.high : colors.secondary);
         }
     }
 
@@ -313,7 +393,7 @@ void Flyout::draw_row(int index, std::uint64_t now) {
     canvas_.circle({at, middle}, radius + 2.0f + 3.0f * level + 3.0f * hover, glow);
     canvas_.circle({at, middle}, radius + hover, colors.thumb);
     canvas_.circle({at, middle}, radius * 0.45f + (dragging_ == index ? 1.5f : 0.0f), end);
-    if (focus_ == index) canvas_.outline(to_d2d(area), 8, colors.text);
+    if (focus_ == index) canvas_.outline(area, 8, colors.text);
 }
 
 void Flyout::draw_footer(std::uint64_t now) {
@@ -327,19 +407,29 @@ void Flyout::draw_footer(std::uint64_t now) {
         return r;
     };
 
-    // Saved profiles at the start of the footer: the one in use is filled.
+    // The strip of the footer, with a title at its start.
+    const float width = static_cast<float>(flyout::kWidth), strip = button_rect(0).top - (flyout::kFooterHeight - flyout::kButtonSize) / 2.0f;
+    // Longer than it is: while the window grows it may be a frame ahead of its contents.
+    canvas_.fill(D2D1::RectF(0, strip, width, strip + 2 * flyout::kFooterHeight), 0, D2D1::ColorF(0x000000, light_ ? 0.04f : 0.2f));
+    canvas_.text(strings_.title, D2D1::RectF(flyout::kPadding, strip, button_rect(kButtons - 1).left - 8.0f, strip + flyout::kFooterHeight),
+                 Canvas::Font::strong, colors.secondary);
+
+    // Saved profiles above it, by name: the one in use is filled.
     for (int i = 0; i < chips(); ++i) {
         const FlyoutChip& chip = strings_.profiles[i];
         const Rect r = button_rect(kButtons + i);
         const float hover = button_hover_[kButtons + i].at(now);
         const float shrink = pressed_ == rows() + kButtons + i ? 2.0f : 0.0f;
         const auto shape = D2D1::RectF(r.left + shrink, r.top + shrink, r.right - shrink, r.bottom - shrink);
-        const float round = (shape.bottom - shape.top) / 2;
+        const float round = 8;
         auto back = colors.hover;
         back.a *= 1.0f + 1.4f * hover;
         canvas_.fill(shape, round, chip.active ? mix(colors.high, colors.sun, hover) : back);
-        canvas_.glyph(chip.glyph, {(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f}, 15.0f + hover,
-                      chip.active ? D2D1::ColorF(0x1B1B1F) : colors.text);
+        const auto ink = chip.active ? D2D1::ColorF(0x1B1B1F) : colors.text;
+        const float words = std::min(canvas_.text_width(chip.name, Canvas::Font::caption), shape.right - shape.left - 36);
+        const float left = (shape.left + shape.right - words - 22) / 2;
+        canvas_.glyph(chip.glyph, {left + 8, (r.top + r.bottom) / 2.0f}, 14.0f, ink);
+        canvas_.text(chip.name, D2D1::RectF(left + 22, shape.top, shape.right - 4, shape.bottom), Canvas::Font::caption, ink);
         if (focus_ == rows() + kButtons + i) canvas_.outline(shape, round, colors.text);
     }
 
@@ -366,24 +456,13 @@ void Flyout::draw_footer(std::uint64_t now) {
 
     // Says what the pointed button does, or what is happening, in a bubble above it.
     const auto is_button = [&](int control) { return control >= rows() && control < rows() + buttons(); };
-    const int button = is_button(hovered_) ? hovered_ - rows() : is_button(focus_) ? focus_ - rows() : -1;
+    int button = is_button(hovered_) ? hovered_ - rows() : is_button(focus_) ? focus_ - rows() : -1;
+    if (button >= kButtons) button = -1;  // a profile shows its name itself
     // A refresh and its result come before the description of the pointed button.
     if (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs)) draw_hint(2, strings_.refreshing);
     else if (done_until_ && now < done_until_) draw_hint(2, strings_.up_to_date);
     else if (button >= 0) draw_hint(button, button_name(button));
 
-    // The arrow beside a monitor says what it opens.
-    const int control = hovered_ >= rows() + buttons() ? hovered_ : focus_;
-    const int row = control - rows() - buttons();
-    if (row >= 0 && row < rows() && rows_[row].data.expandable) {
-        const Rect r = expander_rect(shapes_, row);
-        const std::wstring hint = strings_.contrast + L", " + strings_.volume;
-        const float width = canvas_.text_width(hint, Canvas::Font::caption) + 18.0f;
-        const auto bubble = D2D1::RectF(r.left - width - 4, r.top - 0.0f, r.left - 4.0f, r.top + 24.0f);
-        canvas_.fill(bubble, 6, light_ ? D2D1::ColorF(0xFFFFFF) : D2D1::ColorF(0x34343C));
-        canvas_.outline(bubble, 6, colors.track, 1);
-        canvas_.text(hint, bubble, Canvas::Font::caption, colors.text, Canvas::Align::center);
-    }
 }
 
 std::wstring Flyout::button_name(int button) const {
@@ -404,6 +483,16 @@ std::vector<AccessNode> Flyout::access_nodes() const {
     };
     for (int i = 0; i < rows(); ++i) {
         const FlyoutRow& row = rows_[i].data;
+        if (row.kind == FlyoutRow::Kind::choices) {
+            for (int c = 0; c < static_cast<int>(row.choices.size()); ++c) {
+                AccessNode choice{L"choice:" + std::to_wstring(choice_control(i, c) - rows()), row.label + L": " + row.choices[c].name,
+                                  UIA_ButtonControlTypeId, pixels(choice_rect(shapes_, i, c))};
+                choice.invokable = true;
+                choice.toggled = row.choices[c].active;
+                nodes.push_back(std::move(choice));
+            }
+            continue;
+        }
         // A further slider says which monitor it belongs to.
         std::wstring name = row.label;
         for (int above = i; above >= 0; --above) {
@@ -418,8 +507,8 @@ std::vector<AccessNode> Flyout::access_nodes() const {
         slider.focused = focus_ == i;
         nodes.push_back(std::move(slider));
         if (!row.expandable) continue;
-        AccessNode more{L"more:" + std::to_wstring(i), row.label + L": " + strings_.contrast + L", " + strings_.volume,
-                        UIA_CheckBoxControlTypeId, pixels(expander_rect(shapes_, i))};
+        AccessNode more{L"more:" + std::to_wstring(i), row.label,
+                        UIA_CheckBoxControlTypeId, pixels(header_rect(shapes_, i))};
         more.toggled = row.expanded;
         nodes.push_back(std::move(more));
     }
@@ -436,6 +525,7 @@ std::vector<AccessNode> Flyout::access_nodes() const {
 void Flyout::access_invoke(const std::wstring& id) {
     const int number = static_cast<int>(std::wcstol(id.c_str() + id.find(L':') + 1, nullptr, 10));
     if (id.starts_with(L"button:") && number >= 0 && number < buttons()) press(number);
+    if (id.starts_with(L"choice:")) press(number);
     if (id.starts_with(L"more:") && number >= 0 && number < rows()) press(buttons() + number);
 }
 
@@ -453,7 +543,7 @@ void Flyout::draw_hint(int button, const std::wstring& hint) {
 }
 
 Rect Flyout::button_bounds(int button) const {
-    return button < kButtons ? footer_button_rect(shapes_, button) : profile_rect(shapes_, button - kButtons);
+    return button < kButtons ? footer_button_rect(shapes_, chips(), button) : profile_rect(shapes_, chips(), button - kButtons);
 }
 
 POINT Flyout::to_dips(LPARAM lparam) const {
@@ -466,7 +556,13 @@ int Flyout::control_at(POINT p) const {
         if (button_bounds(i).contains(p.x, p.y)) return rows() + i;
     }
     for (int i = 0; i < rows(); ++i) {
-        if (rows_[i].data.expandable && expander_rect(shapes_, i).contains(p.x, p.y)) return rows() + buttons() + i;
+        if (shapes_[i].kind == RowShape::Kind::choices) {
+            for (int c = 0; c < shapes_[i].count && c < kMostChoices; ++c) {
+                if (choice_rect(shapes_, i, c).contains(p.x, p.y)) return choice_control(i, c);
+            }
+            continue;
+        }
+        if (rows_[i].data.expandable && header_rect(shapes_, i).contains(p.x, p.y)) return header_control(i);
         if (slider_rect(shapes_, i).contains(p.x, p.y)) return i;
     }
     return -1;
@@ -478,6 +574,7 @@ void Flyout::hover(int control) {
     const auto aim = [&](int which, float value) {
         if (which >= 0 && which < rows()) rows_[which].hover.aim(value, now, ms(kHoverMs));
         else if (which >= rows() && which < rows() + buttons()) button_hover_[which - rows()].aim(value, now, ms(kHoverMs));
+        else if (which >= header_control(0) && which < header_control(rows())) rows_[which - header_control(0)].header.aim(value, now, ms(kHoverMs));
     };
     aim(hovered_, 0);
     hovered_ = control;
@@ -487,10 +584,23 @@ void Flyout::hover(int control) {
 
 void Flyout::move_slider(int row, int percent, std::uint32_t duration) {
     percent = std::clamp(percent, 0, 100);
-    if (row < 0 || row >= rows() || rows_[row].percent == percent) return;
+    if (row < 0 || row >= rows() || shapes_[row].kind == RowShape::Kind::choices || rows_[row].percent == percent) return;
     set_percent(row, percent, duration);
     animate();
     if (callbacks_.level) callbacks_.level(rows_[row].data, percent);
+}
+
+// As seen from the top: every slider, then its card's arrow and buttons, then the footer.
+std::vector<int> Flyout::tab_order() const {
+    std::vector<int> order;
+    for (int i = 0; i < rows(); ++i) {
+        for (int c = 0; c < shapes_[i].count && shapes_[i].kind == RowShape::Kind::choices; ++c) order.push_back(choice_control(i, c));
+        if (shapes_[i].kind == RowShape::Kind::choices) continue;
+        order.push_back(i);
+        if (rows_[i].data.expandable) order.push_back(header_control(i));
+    }
+    for (int i = 0; i < buttons(); ++i) order.push_back(rows() + i);
+    return order;
 }
 
 void Flyout::press(int button) {
@@ -500,7 +610,15 @@ void Flyout::press(int button) {
     if (button == 3 && callbacks_.theme) callbacks_.theme();
     if (button == 4 && callbacks_.screens_off) callbacks_.screens_off();
     if (button >= kButtons && button < buttons() && callbacks_.profile) callbacks_.profile(button - kButtons);
-    // Past the buttons come the rows' expanders.
+    // Past the buttons come the cards' headers, then the buttons inside them.
+    if (const int choice = button + rows() - choice_control(0, 0); choice >= 0 && callbacks_.choose) {
+        const int row = choice / kMostChoices;
+        if (row < rows() && choice % kMostChoices < static_cast<int>(rows_[row].data.choices.size())) {
+            const std::wstring id = rows_[row].data.id;  // the rows are replaced meanwhile
+            callbacks_.choose(id, choice % kMostChoices);
+        }
+        return;
+    }
     if (button >= buttons() && button - buttons() < rows() && callbacks_.expand) {
         const std::wstring id = rows_[button - buttons()].data.id;  // the rows are replaced meanwhile
         callbacks_.expand(id);
@@ -576,7 +694,7 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (pressed_ >= 0 && pressed_ < rows()) {
             dragging_ = pressed_;
             SetCapture(window_);
-            move_slider(dragging_, percent_at(p.x, shapes_[dragging_]), ms(kHoverMs));  // glide to a clicked position
+            move_slider(dragging_, percent_at(p.x, shapes_[dragging_].kind == RowShape::Kind::slider), ms(kHoverMs));  // glide to a clicked position
         }
         animate();
         return 0;
@@ -589,7 +707,7 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
             tracking_ = TrackMouseEvent(&track) != FALSE;
         }
-        if (dragging_ >= 0) move_slider(dragging_, percent_at(p.x, shapes_[dragging_]), 0);  // stays under the pointer
+        if (dragging_ >= 0) move_slider(dragging_, percent_at(p.x, shapes_[dragging_].kind == RowShape::Kind::slider), 0);  // stays under the pointer
         else hover(control_at(p));
         return 0;
     }
@@ -620,7 +738,6 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
     case WM_KEYDOWN: {
         if (closing_) return 0;
-        const int count = rows() + buttons();
         const int key = static_cast<int>(wparam);
         if (key == VK_ESCAPE) {
             close();
@@ -628,7 +745,10 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         if (key == VK_TAB || key == VK_UP || key == VK_DOWN) {
             const bool back = key == VK_UP || (key == VK_TAB && GetKeyState(VK_SHIFT) < 0);
-            focus_ = focus_ < 0 ? 0 : (focus_ + (back ? count - 1 : 1)) % count;
+            const std::vector<int> order = tab_order();
+            const int count = static_cast<int>(order.size());
+            const auto at = std::find(order.begin(), order.end(), focus_);
+            focus_ = at == order.end() ? order[0] : order[(static_cast<int>(at - order.begin()) + (back ? count - 1 : 1)) % count];
         } else if (focus_ >= 0 && focus_ < rows()) {
             const int now = rows_[focus_].percent;
             const int target = key == VK_LEFT ? now - 1 : key == VK_RIGHT ? now + 1 : key == VK_PRIOR ? now + 10

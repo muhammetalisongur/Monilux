@@ -21,6 +21,7 @@ struct Item {
     // time: selected is the minute of the day, alue it as text, changed gets the new one.
     enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time };
     Kind kind = Kind::note;
+    wchar_t icon = 0;      // of a card, in the icon font; the rows under it line up with its words
     std::wstring id;       // stable across rebuilds: animation and editing state hang on it
     std::wstring label;
     std::wstring detail;
@@ -75,11 +76,20 @@ private:
     struct Placed {
         D2D1_RECT_F card{}, control{}, button{};
         float below = 0;  // height the card background reaches further, over joined rows
+        float inset = 16;       // where its words start
+        std::size_t head = 0;   // the row that carries its card
+        int columns = 0;        // an open choice: its options as tiles under the row
+        float tile_width = 0;
     };
 
     static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
     void layout();
+    D2D1_RECT_F tile_rect(std::size_t index, int option) const;  // where the page is not scrolled
+    int tile_at(std::size_t index, D2D1_POINT_2F content) const;  // -1 none
+    void draw_tiles(std::size_t index, D2D1_RECT_F card);
+    std::optional<std::size_t> popup() const;  // the open list or picker that floats over the page
+    void reveal(const std::wstring& id);       // scrolls so that an opened card can be seen
     void draw();
     // What a screen reader sees, and what it can do.
     std::vector<AccessNode> access_nodes() const;
@@ -169,6 +179,7 @@ private:
     float list_scroll_ = 0;      // of the list, or of the picker's hours
     float minute_scroll_ = 0;
     int picker_column_ = 0, picker_hover_ = -1;  // hover: column * 100 + value
+    std::map<std::wstring, Tween> tops_, depths_;  // cards glide to their place and grow
     std::map<std::wstring, Tween> appear_;       // rows that have just come onto the page
     Bar bar_hover_ = Bar::none, bar_held_ = Bar::none;
     float bar_grab_ = 0;   // pointer to thumb top while dragging

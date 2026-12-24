@@ -4,16 +4,22 @@
 
 namespace monilux {
 
-// Flyout geometry in device independent pixels.
+// Flyout geometry in device independent pixels. Every monitor is a card: its name above its
+// slider, and when it is open further sliders and buttons under them.
 namespace flyout {
-inline constexpr int kWidth = 360;
-inline constexpr int kPadding = 16;
-inline constexpr int kRowHeight = 64;        // a monitor: its name above its slider
-inline constexpr int kCompactHeight = 36;    // contrast or volume: one line
-inline constexpr int kCompactLabel = 92;     // room for its name in front of the slider
-inline constexpr int kFooterHeight = 48;
+inline constexpr int kWidth = 368;
+inline constexpr int kMargin = 10;           // around the cards
+inline constexpr int kCardGap = 6;           // between them
+inline constexpr int kPadding = kMargin + 14;  // where the contents of a card start
+inline constexpr int kRowHeight = 72;        // a monitor: its name above its slider
+inline constexpr int kHeaderHeight = 36;     // of that, the part a click opens
+inline constexpr int kCompactHeight = 38;    // contrast or volume: one line
+inline constexpr int kCompactLabel = 110;    // room for its name in front of the slider
+inline constexpr int kChoiceHeight = 32, kChoiceGap = 6, kChoicesPerLine = 3;
+inline constexpr int kProfilesHeight = 44;   // the saved profiles, above the footer
+inline constexpr int kProfileSize = 34;
+inline constexpr int kFooterHeight = 52;
 inline constexpr int kButtonSize = 36;
-inline constexpr int kChipSize = 32;         // saved profiles, at the other end of the footer
 inline constexpr int kThumbRadius = 9;
 inline constexpr int kMostProfiles = 4;
 }
@@ -23,15 +29,22 @@ struct Rect {
     bool contains(int x, int y) const { return x >= left && x < right && y >= top && y < bottom; }
 };
 
-// The rows of the flyout, from the top; true for a one-line row.
-using RowShapes = std::vector<bool>;
+struct RowShape {
+    enum class Kind { monitor, slider, choices };
+    Kind kind = Kind::monitor;
+    int count = 0;      // choices: how many buttons
+    bool last = false;  // the last one of an open card: a little room under it
+};
+using RowShapes = std::vector<RowShape>;
 
-int flyout_height(const RowShapes& rows);
+int flyout_height(const RowShapes& rows, int profiles);
 Rect row_rect(const RowShapes& rows, int row);
-Rect slider_rect(const RowShapes& rows, int row);     // the area that reacts to the pointer
-Rect expander_rect(const RowShapes& rows, int row);   // opens a monitor's further sliders
-Rect footer_button_rect(const RowShapes& rows, int from_right);
-Rect profile_rect(const RowShapes& rows, int index);  // in the footer, from the start
+Rect card_rect(const RowShapes& rows, int row);       // of the monitor in `row`, with what is open under it
+Rect slider_rect(const RowShapes& rows, int row);     // the area that reacts to the pointer; empty for choices
+Rect header_rect(const RowShapes& rows, int row);     // opens a monitor's card
+Rect choice_rect(const RowShapes& rows, int row, int choice);
+Rect footer_button_rect(const RowShapes& rows, int profiles, int from_right);
+Rect profile_rect(const RowShapes& rows, int profiles, int index);
 int row_at(const RowShapes& rows, int y);             // -1 outside every row
 int percent_at(int x, bool compact);                  // slider position of a pointer, 0..100
 int thumb_x(int percent, bool compact);

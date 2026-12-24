@@ -35,3 +35,9 @@ TEST_CASE("inputs have readable names") {
     CHECK(input_name(0x13) == L"USB-C");
     CHECK(input_name(0x5A) == L"0x5A");
 }
+
+TEST_CASE("only inputs with a name are offered at a glance, and only as a choice") {
+    CHECK(named_inputs({0x11, 0x31, 0x0F}) == std::vector<std::uint8_t>{0x11, 0x0F});
+    CHECK(named_inputs({0x11, 0x31, 0x41}).empty());
+    CHECK(named_inputs({}).empty());
+}

@@ -54,6 +54,7 @@ private:
     int linked_level() const;
     void level_from_user(const FlyoutRow& row, int percent);
     void expand_row(const std::wstring& id);
+    void choose_in_card(const std::wstring& id, int choice);
     void load_details();  // contrast, volume and inputs, once
     void set_all(int percent);
     void move_panel(int percent);
@@ -82,6 +83,7 @@ private:
     std::vector<Item> page_items(int page);
     void general_page(std::vector<Item>& items);
     void monitors_page(std::vector<Item>& items);
+    void monitor_rows(std::vector<Item>& items, std::size_t index);
     void detail_rows(std::vector<Item>& items, const MonitorState& monitor);
     void sun_page(std::vector<Item>& items);
     // controller_keys.cpp
@@ -151,15 +153,18 @@ private:
     void arm_break();
     void on_break_timer();
     void comfort_rows(std::vector<Item>& items);
-    // A section header: closed it shows summary, a click opens what belongs under it.
-    bool section(std::vector<Item>& items, const std::wstring& id, std::wstring label, std::wstring summary);
+    // A section header: closed it shows summary, a click opens what belongs under it. With an
+    // icon it is a card of the page, and of those only one is open at a time.
+    bool section(std::vector<Item>& items, const std::wstring& id, std::wstring label, std::wstring summary, wchar_t icon = 0);
     // The rows from here on belong to the card above them.
     static void join(std::vector<Item>& items, std::size_t from);
     void on_foreground(HWND window);
     ProfileMonitor current_values(const MonitorState& monitor) const;
     void set_values(MonitorState& monitor, const ProfileMonitor& values);
     void profile_monitor_rows(std::vector<Item>& items, int id, const MonitorState& monitor);
-    void profile_auto_rows(std::vector<Item>& items, int id);    void profiles_page(std::vector<Item>& items);
+    void profile_auto_rows(std::vector<Item>& items, int id);
+    void profiles_page(std::vector<Item>& items);
+    void profile_rows(std::vector<Item>& items, int id);
     // controller_theme.cpp
     std::optional<DayNight> day_night() const;
     std::int64_t apply_appearance();
@@ -243,14 +248,13 @@ private:
     std::vector<std::wstring> expanded_;  // monitors with their further sliders in the flyout
     bool details_requested_ = false;
     bool details_ready_ = false;  // the answer is in, even if it is empty
-    std::wstring selected_monitor_;  // on the Monitors page
+    bool single_opened_ = false;  // the only monitor's card was opened for the user once
     struct Ramp {
         std::wstring id;
         int from = 0, to = 0;
     };
     std::vector<Ramp> ramp_;     // a gradual change under way
     int ramp_step_ = 0, ramp_common_ = 0;
-    int selected_profile_ = 0;   // on the Profiles page
     std::set<std::wstring> open_;  // sections that are unfolded
     std::jthread locating_;
     std::jthread checking_thread_;

@@ -259,12 +259,12 @@ Item Controller::key_row(const std::wstring& id, std::wstring label, const std::
 
 void Controller::keys_page(std::vector<Item>& items) {
     items.push_back(make(Item::Kind::heading, L"h.keys", tr("shortcuts")));
-    const struct { const wchar_t* id; const char* label; const char* key; } fixed[] = {
-        {L"keys.up", "key_up", "up"}, {L"keys.down", "key_down", "down"}, {L"keys.toggle", "key_power", "toggle"},
-        {L"keys.focus", "focus_mode", "focus"}};
+    const struct { const wchar_t* id; const char* label; const char* key; wchar_t icon; } fixed[] = {
+        {L"keys.up", "key_up", "up", L'\uE706'}, {L"keys.down", "key_down", "down", L'\uEC8A'},
+        {L"keys.toggle", "key_power", "toggle", L'\uE7E8'}, {L"keys.focus", "focus_mode", "focus", L'\uE7B3'}};
     for (const auto& row : fixed) {
         Item item = key_row(row.id, tr(row.label), "keys", row.key);
-        item.joined = &row != fixed;
+        item.icon = row.icon;
         items.push_back(item);
     }
     shortcut_rows(items);
@@ -272,13 +272,16 @@ void Controller::keys_page(std::vector<Item>& items) {
     items.push_back(make(Item::Kind::heading, L"h.keys.how", tr("options")));
     Item brightness = toggle(L"keys.brightness", "brightness_keys", "keys", "brightness", true, [this] { apply_key_settings(); });
     brightness.detail = tr("brightness_keys_detail");
+    brightness.icon = L'\uE765';
     items.push_back(brightness);
     Item show = toggle(L"keys.show", "show_levels", "keys", "show", true);
     show.detail = tr("show_levels_detail");
+    show.icon = L'\uE7F4';
     items.push_back(show);
 
     Item step = make(Item::Kind::field, L"keys.step", tr("step"));
     step.detail = tr("step_detail");
+    step.icon = L'\uE9E9';
     step.field_kind = FieldKind::number;
     step.value = std::to_wstring(settings_.get_int("keys", "step", 5));
     step.submitted = [this, shown = step.value](const std::wstring& text) {
@@ -289,13 +292,15 @@ void Controller::keys_page(std::vector<Item>& items) {
     items.push_back(step);
 
     Item off = make(Item::Kind::choice, L"keys.off", tr("off_action"));
+    off.icon = L'\uE7E8';
     off.options = {tr("off_monitors"), tr("off_windows")};
     off.selected = settings_.get("keys", "off") == "windows" ? 1 : 0;
     off.changed = [this](int index) { store("keys", "off", index ? "windows" : "monitors"); };
     items.push_back(off);
 
-    items.push_back(make(Item::Kind::heading, L"h.wheel", tr("wheel")));
-    const Item wheel = toggle(L"wheel.enabled", "wheel_on", "wheel", "enabled", true);
+    Item wheel = toggle(L"wheel.enabled", "wheel", "wheel", "enabled", true);
+    wheel.detail = tr("wheel_on");
+    wheel.icon = L'\uE962';
     items.push_back(wheel);
     if (!wheel.on) return;
     Item invert = toggle(L"wheel.invert", "wheel_invert", "wheel", "invert", false);
@@ -320,7 +325,7 @@ void Controller::shortcut_rows(std::vector<Item>& items) {
     for (const Shortcut& shortcut : shortcuts(settings_)) {
         const std::wstring suffix = L"." + std::to_wstring(shortcut.id);
         const auto binding = parse_binding(shortcut.key);
-        if (!section(items, L"shortcut" + suffix, shortcut_name(shortcut), binding ? binding_name(*binding) : tr("key_none"))) continue;
+        if (!section(items, L"shortcut" + suffix, shortcut_name(shortcut), binding ? binding_name(*binding) : tr("key_none"), L'\uE765')) continue;
         const std::size_t from = items.size();
         items.push_back(key_row(L"shortcut.key" + suffix, tr("shortcut"), shortcut_section(shortcut.id), "key"));
         for (std::size_t i = 0; i < shortcut.steps.size(); ++i) step_rows(items, shortcut, i);
@@ -358,8 +363,10 @@ void Controller::shortcut_rows(std::vector<Item>& items) {
     Item add = make(Item::Kind::action, L"shortcut.add", tr("shortcut_add"));
     add.detail = tr("shortcut_add_detail");
     add.button = tr("add");
+    add.icon = L'\uE710';
     add.quiet = true;
     add.clicked = [this] {
+        open_.clear();
         open_.insert(L"shortcut." + std::to_wstring(add_shortcut(settings_)));  // opened at once, to be filled in
         save_settings(settings_);
         apply_key_settings();

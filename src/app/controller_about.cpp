@@ -85,6 +85,7 @@ void Controller::about_page(std::vector<Item>& items) {
 
     Item check = make(Item::Kind::action, L"update.check", tr("update_check"));
     check.button = tr("check");
+    check.icon = L'\uE895';
     check.quiet = true;
     if (!update_status_.empty()) check.detail = tr(update_status_.c_str());
     check.clicked = [this] { check_updates(); };
@@ -102,6 +103,7 @@ void Controller::about_page(std::vector<Item>& items) {
 
     Item welcome = make(Item::Kind::action, L"about.welcome", tr("welcome_again"));
     welcome.button = tr("show");
+    welcome.icon = L'\uE8BC';
     welcome.quiet = true;
     welcome.clicked = [this] { show_welcome(); };
     items.push_back(welcome);
@@ -111,6 +113,7 @@ void Controller::about_page(std::vector<Item>& items) {
     reset.detail = tr(reset_asked_ ? "reset_sure" : "reset_detail");
     reset.button = tr(reset_asked_ ? "reset_yes" : "reset_button");
     reset.quiet = !reset_asked_;
+    reset.icon = L'\uE777';
     reset.clicked = [this] {
         if (reset_asked_) reset_settings();
         reset_asked_ = !reset_asked_;

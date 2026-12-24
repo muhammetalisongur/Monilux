@@ -138,6 +138,7 @@ void Controller::sun_page(std::vector<Item>& items) {
     Item enabled = make(Item::Kind::toggle, L"schedule.enabled", tr("schedule_auto"));
     enabled.on = schedule_on();
     if (!enabled.on) enabled.detail = tr("schedule_off");
+    enabled.icon = L'\uE787';
     enabled.toggled = [this](bool on) {
         settings_.set("schedule", "enabled", on ? "1" : "0");
         paused_ = false;
@@ -161,7 +162,7 @@ void Controller::sun_page(std::vector<Item>& items) {
     if (sun) location_rows(items);
 
     // What few people change stays folded away.
-    if (section(items, L"schedule.more", tr("options"), schedule_summary())) {
+    if (section(items, L"schedule.more", tr("options"), schedule_summary(), L'\uE713')) {
         const std::size_t from = items.size();
         if (state_.monitors.size() > 1) {
             items.push_back(toggle(L"schedule.per_monitor", "per_monitor", "schedule", "per_monitor", false,
@@ -251,7 +252,7 @@ void Controller::entry_rows(std::vector<Item>& items) {
         }
         summary += L"  ·  " + levels;
         if (entry.event && !place) summary = tr("needs_location");
-        if (!section(items, L"entry" + suffix, minute < 24 * 60 ? widen(format_time(minute)) : L"--:--", summary)) continue;
+        if (!section(items, L"entry" + suffix, minute < 24 * 60 ? widen(format_time(minute)) : L"--:--", summary, entry.event ? L'\uE706' : L'\uE823')) continue;
 
         Item when = make(Item::Kind::choice, L"entry.when" + suffix, tr("when"));
         when.joined = true;
@@ -319,11 +320,13 @@ void Controller::entry_rows(std::vector<Item>& items) {
     }
     Item add = make(Item::Kind::action, L"time.add", tr("add_time"));
     add.button = tr("add");
+    add.icon = L'\uE710';
     add.quiet = true;
     add.clicked = [this] {
         SYSTEMTIME local;
         GetLocalTime(&local);
         // Opened at once: what was added is what is edited next.
+        open_.clear();
         open_.insert(L"entry." + std::to_wstring(add_entry(settings_, (local.wHour + 1) % 24 * 60, linked_level())));
         reapply_schedule();
     };

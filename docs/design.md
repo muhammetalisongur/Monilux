@@ -94,8 +94,11 @@ tonight.
 
 Monitors are read once at start, so the first open shows real values.
 
-Left click opens the flyout: one slider per monitor, or one linked slider. Buttons for
-theme, link, refresh and settings; saved profiles sit in a row below them. The mouse wheel
+Left click opens the flyout: a card per monitor with its brightness, or one linked slider. A
+click on a card opens it: contrast, speaker volume, the inputs that have a name and, where the
+monitor supports it, a button that turns it off. One card is open at a time. Saved profiles
+are buttons with their names under the cards; the footer turns the screens off, switches the
+theme, reads again, links the sliders and opens the settings. The mouse wheel
 works on a slider row and on the tray icon. A slider moves immediately; the monitor write follows on the monitor thread.
 
 ### Brightness keys
@@ -166,7 +169,7 @@ brightness, contrast, volume and input, or switches it off; at least one screen 
 on. Night light and theme are optional. A profile can last until changed or for 15 to 120
 minutes, after which what was there comes back, and can be tied to programs: it applies while
 one of them is in front. The taskbar, Start and the task switcher do not count as leaving. Only what a
-temporary profile changed comes back after it, also when Monilux or Windows is closed. In the flyout the saved ones are small round buttons in the footer.
+temporary profile changed comes back after it, also when Monilux or Windows is closed.
 Automatic changes pause while a full-screen application is in front (can be turned off).
 
 ### Focus mode and breaks
@@ -226,9 +229,12 @@ the old settings file as `settings.bak.ini`.
   controls): selection, clipboard and caret included. Number fields drop anything else
   while typing and pasting, with a short message.
 - A page shows only what belongs to the chosen option.
-- Monitors in a profile, its further settings and each scheduled time are sections that show a
-  one-line summary until opened. Times are picked from an hour and a minute column.
-- A long list of choices opens over the page and scrolls by itself.
+- Every topic is a card with an icon, a name and a one-line summary: a monitor, a scheduled
+  time, a profile, a shortcut. A click anywhere on it opens its settings underneath, and closes
+  the card that was open before.
+- The options of a choice open under its row as tiles, as many beside each other as fit.
+- Times are picked from an hour and a minute column that opens over the page, like the results
+  of a place search.
 - Scrollbars of the page and of a list can be dragged; with the pointer on them they widen and
   show arrows that repeat while held.
 - The settings window can be resized and maximised. Below 700 DIPs the menu shows icons only;
@@ -239,8 +245,8 @@ the old settings file as `settings.bak.ini`.
 
 ### Motion
 
-The flyout slides in and out, a settings page comes in row by row, lists unroll and roll
-back, the chosen segment and sliders glide to a changed value, controls react to the pointer
+The flyout slides in and out, a settings page comes in row by row, cards grow and
+shrink while the ones below glide along, the chosen segment and sliders glide to a changed value, controls react to the pointer
 and the refresh icon turns while monitors are read. All of it is off when Windows
 "Animation effects" is off, and the backdrop is solid when "Transparency effects" is off.
 A frame timer exists only while something moves. Every later window follows the same rules.
