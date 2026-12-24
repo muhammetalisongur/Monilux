@@ -25,7 +25,7 @@ struct Item {
     std::wstring button;   // action and field rows
     std::wstring value;    // field content, key name
     std::wstring placeholder;           // field: shown while empty
-    std::vector<std::wstring> options;  // choice and segments; field: suggestions under it
+    std::vector<std::wstring> options;  // choice and segments; field: results, offered in a list
     int selected = 0;
     int level = 0;         // slider, 0 .. 100
     bool on = false;
@@ -88,9 +88,9 @@ private:
     void leave_field();
     void submit(const std::wstring& id);
     void type(const std::wstring& text);
-    void pick(std::size_t index, int suggestion);
     void set_slider(std::size_t index, float x);
     // The list of an open choice floats over the page and scrolls by itself.
+    void offer_results();
     void open_list(std::size_t index);
     void close_list();
     D2D1_RECT_F list_rect(std::size_t index) const;
@@ -146,7 +146,7 @@ private:
     std::wstring focused_field_, expanded_, capturing_, hint_id_, hint_, dragging_;
     std::wstring hovered_;
     int hovered_page_ = -1;
-    int suggestion_ = -1;  // highlighted entry under the focused field
+    std::wstring offered_;  // the results already offered, so that a closed list stays closed
     int list_hover_ = -1;  // highlighted entry of the open list
     float list_scroll_ = 0;
     Bar bar_hover_ = Bar::none, bar_held_ = Bar::none;

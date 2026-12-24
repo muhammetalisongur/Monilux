@@ -19,6 +19,7 @@ namespace {
 constexpr UINT kPanelEvent = WM_APP + 10;
 constexpr UINT kPanelSync = WM_APP + 11;
 constexpr UINT kLocationMessage = WM_APP + 12;
+constexpr UINT kAccessMessage = WM_APP + 15;
 constexpr UINT_PTR kSunTimer = 2;
 constexpr UINT_PTR kRepeatTimer = 3;
 constexpr UINT_PTR kSyncTimer = 4;
@@ -222,7 +223,11 @@ void Controller::on_panel_level(int percent) {
     settings_window_.refresh();
 }
 
-void Controller::request_location() {
+// Windows shows its own consent window the first time; it needs our window in front.
+void Controller::request_location() { ask_location_access(window_, kAccessMessage); }
+
+void Controller::on_location_access(bool allowed) {
+    if (!allowed) return on_location(nullptr);
     locating_ = std::jthread([window = window_] {
         const auto found = read_windows_location();
         auto result = found ? std::make_unique<Position>(*found) : nullptr;
@@ -281,6 +286,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case kSearchMessage:
         on_search(std::unique_ptr<SearchResult>(reinterpret_cast<SearchResult*>(lparam)));
+        return true;
+    case kAccessMessage:
+        on_location_access(wparam != 0);
         return true;
     case kLocationMessage:
         on_location(std::unique_ptr<Position>(reinterpret_cast<Position*>(lparam)));

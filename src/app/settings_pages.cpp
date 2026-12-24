@@ -123,14 +123,21 @@ void Controller::general_page(std::vector<Item>& items) {
         update_icon();
     };
     items.push_back(icon);
-    Item knob = toggle(L"tray.knob", "knob", "tray", "knob", true, [this] { update_icon(); });
-    if (style == TrayStyle::monilux) items.push_back(knob);
-    // With a knob that stays put there is nothing to animate.
-    if (style != TrayStyle::monilux || knob.on) {
-        Item animate = toggle(L"tray.animate", "animate", "tray", "animate", false);
-        animate.detail = tr(style == TrayStyle::monilux ? "animate_knob" : style == TrayStyle::sun ? "animate_spin" : "animate_pulse");
-        items.push_back(animate);
-    }
+    // How the icon answers a change of brightness. Monilux's own icon has a knob that can
+    // stay, move or glide; the Windows ones stay or move.
+    const bool own = style == TrayStyle::monilux;
+    const bool knob = settings_.get_int("tray", "knob", 1) != 0;
+    const bool animate = settings_.get_int("tray", "animate", 0) != 0;
+    Item motion = make(Item::Kind::choice, L"tray.motion", tr("icon_motion"));
+    if (own) motion.options = {tr("motion_still"), tr("motion_jump"), tr("motion_glide")};
+    else motion.options = {tr("motion_still"), tr(style == TrayStyle::sun ? "motion_spin" : "motion_pulse")};
+    motion.selected = own ? (!knob ? 0 : animate ? 2 : 1) : (animate ? 1 : 0);
+    motion.changed = [this, own](int index) {
+        if (own) store("tray", "knob", index ? "1" : "0");
+        store("tray", "animate", index == (own ? 2 : 1) ? "1" : "0");
+        update_icon();
+    };
+    items.push_back(motion);
 }
 
 void Controller::monitors_page(std::vector<Item>& items) {
@@ -338,6 +345,7 @@ void Controller::location_rows(std::vector<Item>& items) {
         search.placeholder = tr("search_hint");
         for (const auto& found : places_) search.options.push_back(found.name);
         search.button = tr("search_button");
+        search.selected = -1;
         search.submitted = [this](const std::wstring& query) { this->search(query); };
         search.changed = [this](int index) {
             if (index < static_cast<int>(places_.size())) choose_place(places_[index]);
@@ -368,7 +376,6 @@ void Controller::location_rows(std::vector<Item>& items) {
         coordinate(L"location.longitude", "longitude", "longitude", 180);
     }
     if (!search_status_.empty()) items.push_back(make(Item::Kind::note, L"search.status", tr(search_status_.c_str())));
-    if (selector.selected == 1) items.push_back(make(Item::Kind::note, L"search.privacy", tr("search_privacy")));
 }
 
 void Controller::levels_target_row(std::vector<Item>& items) {

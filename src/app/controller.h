@@ -118,6 +118,7 @@ private:
     void on_panel_level(int percent);
     void watch_panel();
     void request_location();
+    void on_location_access(bool allowed);
     void on_location(std::unique_ptr<Position> found);
 
     HINSTANCE instance_;
