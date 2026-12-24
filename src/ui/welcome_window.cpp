@@ -18,6 +18,9 @@ namespace {
 
 constexpr wchar_t kClass[] = L"Monilux.Welcome";
 constexpr UINT_PTR kFrameTimer = 1;
+// Software drawing costs real processor time: thirty frames a second, and not for ever.
+constexpr UINT kFrameMs = 33;
+constexpr std::uint32_t kPlayMs = 2 * kSceneLoopMs;
 constexpr float kWidth = 520, kHeight = 580;
 constexpr float kSceneTop = 106;
 constexpr D2D1_RECT_F kSettingsButton{24, 528, 256, 562}, kDoneButton{264, 528, 496, 562};
@@ -66,10 +69,10 @@ void WelcomeWindow::open(WelcomeText text) {
     light_ = apps_are_light();
     animations_ = animations_enabled();
     backdrop_ = style_window(window_, light_, DWMSBT_MAINWINDOW);
-    opened_ = GetTickCount64();
     hover_ = 0;
-    still_step_ = kSceneSteps - 1;
-    if (animations_) SetTimer(window_, kFrameTimer, 16, nullptr);
+    finished_ = playing_ = false;
+    still_ = scene_step_still(kSceneSteps - 1);
+    if (animations_) play(0);
     ShowWindow(window_, SW_SHOW);
     SetForegroundWindow(window_);
 }
@@ -79,12 +82,27 @@ void WelcomeWindow::close() {
 }
 
 std::uint32_t WelcomeWindow::scene_time() const {
-    return animations_ ? static_cast<std::uint32_t>(GetTickCount64() - opened_) : scene_step_still(still_step_);
+    return playing_ ? static_cast<std::uint32_t>(GetTickCount64() - opened_) : still_;
+}
+
+void WelcomeWindow::play(std::uint32_t from) {
+    opened_ = GetTickCount64() - from;
+    playing_ = true;
+    SetTimer(window_, kFrameTimer, kFrameMs, nullptr);
+}
+
+void WelcomeWindow::pause() {
+    if (!playing_) return;
+    still_ = scene_time();
+    playing_ = false;
+    KillTimer(window_, kFrameTimer);
 }
 
 void WelcomeWindow::show_step(int step) {
-    still_step_ = (step + kSceneSteps) % kSceneSteps;
-    opened_ = GetTickCount64() - scene_step_start(still_step_);  // it plays on from there
+    step = (step + kSceneSteps) % kSceneSteps;
+    finished_ = false;
+    if (animations_) play(scene_step_start(step));  // it plays on from there
+    else still_ = scene_step_still(step);
     InvalidateRect(window_, nullptr, FALSE);
 }
 
@@ -313,9 +331,18 @@ LRESULT WelcomeWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_ERASEBKGND:
         return 1;
     case WM_TIMER:
-        // Nothing to draw for while minimised.
-        if (!IsIconic(window_)) InvalidateRect(window_, nullptr, FALSE);
+        if (scene_time() >= kPlayMs) {  // rest on the last step; the arrows start it again
+            pause();
+            finished_ = true;
+            still_ = scene_step_still(kSceneSteps - 1);
+        }
+        InvalidateRect(window_, nullptr, FALSE);
         return 0;
+    case WM_ACTIVATE:
+        // Behind other windows, or minimised, it holds still.
+        if (LOWORD(wparam) == WA_INACTIVE) pause();
+        else if (animations_ && !finished_ && !playing_ && !HIWORD(wparam)) play(still_);
+        return DefWindowProcW(window_, message, wparam, lparam);
     case WM_MOUSEMOVE:
         if (const int over = button_at(lparam); over != hover_) {
             hover_ = over;
@@ -350,7 +377,7 @@ LRESULT WelcomeWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
     }
     case WM_DESTROY:
-        KillTimer(window_, kFrameTimer);
+        pause();
         window_ = nullptr;
         canvas_.release();
         for (HICON& icon : icons_) {

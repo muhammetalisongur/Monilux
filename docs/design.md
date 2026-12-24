@@ -163,8 +163,10 @@ can be turned off or reversed. The off key either switches the chosen monitors o
 DDC/CI or asks Windows to turn all screens off.
 
 ### Welcome
-On the first start a window shows, as a small looping picture, how to take the icon out of
-the hidden ones and use it. Its timer lives only as long as the window.
+On the first start a window shows a close-up of the tray corner: the icon is taken out of the
+hidden ones, the wheel is turned over it and its slider window is opened, in four steps that
+can be gone back and forth through. It plays twice and only while the window is in front; after
+that no timer runs, and every resource of the window is released when it closes.
 
 ### Updates and reset
 Looking for a newer release asks the GitHub releases API, on request or, if turned on, once

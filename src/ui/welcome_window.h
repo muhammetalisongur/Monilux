@@ -21,7 +21,7 @@ struct WelcomeCallbacks {
 };
 
 // Shown once: where the tray icon is and how to keep it in sight. Its picture moves only
-// while the window is open, and every resource is released when it closes.
+// while the window is in front, twice through, and every resource is released when it closes.
 class WelcomeWindow {
 public:
     explicit WelcomeWindow(WelcomeCallbacks callbacks) : callbacks_(std::move(callbacks)) {}
@@ -44,6 +44,8 @@ private:
     int button_at(LPARAM lparam) const;
     std::uint32_t scene_time() const;
     void show_step(int step);  // wraps around at both ends
+    void play(std::uint32_t from);
+    void pause();
 
     WelcomeCallbacks callbacks_;
     WelcomeText text_;
@@ -52,7 +54,8 @@ private:
     UINT dpi_ = 96;
     bool light_ = false, backdrop_ = false, animations_ = true;
     std::uint64_t opened_ = 0;
-    int still_step_ = 3;  // the step shown when animations are off
+    bool playing_ = false, finished_ = false;
+    std::uint32_t still_ = 0;  // the moment shown while nothing moves
     int hover_ = 0;
     HICON icons_[11]{};  // one per step of the knob, loaded when first drawn
 };
