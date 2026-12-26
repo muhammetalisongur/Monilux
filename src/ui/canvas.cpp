@@ -106,6 +106,9 @@ void Canvas::release() {
     target_.Reset();
     write_.Reset();
     factory_.Reset();
+    // A window is seldom open: what the heaps keep for the next one goes back to Windows.
+    HEAP_OPTIMIZE_RESOURCES_INFORMATION optimize{HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, 0};
+    HeapSetInformation(nullptr, HeapOptimizeResources, &optimize, sizeof(optimize));
 }
 
 Canvas::Picture::Picture(HDC screen, SIZE pixels) : size(pixels) {
