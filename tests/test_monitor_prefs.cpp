@@ -47,3 +47,30 @@ TEST_CASE("the model is read from the display id") {
     CHECK(monitor_model("\\\\?\\DISPLAY#ABC1234#5&1&0&UID1#{guid}") == "ABC1234");
     CHECK(monitor_model("other") == "other");
 }
+
+TEST_CASE("a matched monitor meets the others at one point and keeps its ends") {
+    const auto range = with_match(make_range(0, 100), 40, 25);
+    CHECK(to_hardware(0, range) == 0);
+    CHECK(to_hardware(20, range) == 13);
+    CHECK(to_hardware(40, range) == 25);
+    CHECK(to_hardware(70, range) == 63);
+    CHECK(to_hardware(100, range) == 100);
+    CHECK(from_hardware(25, range) == 40);
+    CHECK(from_hardware(0, range) == 0);
+    CHECK(from_hardware(100, range) == 100);
+    int before = -1;
+    for (int p = 0; p <= 100; ++p) {
+        const int level = to_hardware(p, range);
+        CHECK(level >= before);  // more is never darker
+        CHECK(to_hardware(from_hardware(level, range), range) == level);
+        before = level;
+    }
+}
+
+TEST_CASE("a match outside the range is left out") {
+    CHECK(with_match(make_range(20, 70), 50, 20).at == 0);
+    CHECK(with_match(make_range(20, 70), 50, 80).at == 0);
+    CHECK(with_match(make_range(20, 70), 0, 40).at == 0);
+    CHECK(with_match(make_range(20, 70), 100, 40).at == 0);
+    CHECK(with_match(make_range(20, 70), 50, 40).at == 50);
+}

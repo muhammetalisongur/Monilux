@@ -120,6 +120,8 @@ void Controller::on_factory_reset(std::unique_ptr<FactoryResult> result) {
     };
     settings_.set(own, "min", "");
     settings_.set(own, "max", "");
+    settings_.set(own, "match_at", "");
+    settings_.set(own, "match_level", "");
     gate_.changed();
     for (MonitorState& monitor : state_.monitors) {
         if (monitor.id == result->id && result->brightness) monitor.percent = *result->brightness;
@@ -147,6 +149,10 @@ void Controller::undo_factory_reset() {
     const std::string own = monitor_section(factory_monitor_);
     if (before_factory_range_.low != 0) settings_.set(own, "min", std::to_string(before_factory_range_.low));
     if (before_factory_range_.high != 100) settings_.set(own, "max", std::to_string(before_factory_range_.high));
+    if (before_factory_range_.at) {
+        settings_.set(own, "match_at", std::to_string(before_factory_range_.at));
+        settings_.set(own, "match_level", std::to_string(before_factory_range_.level));
+    }
     save_settings(settings_);
     end_idle();
     changed_by_hand({factory_monitor_});

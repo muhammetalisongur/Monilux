@@ -11,7 +11,7 @@ namespace monilux {
 // panel and the menu and does nothing in the background; its own settings are kept.
 enum class Feature {
     // parts of the application
-    schedule, theme, wallpaper, night_light, profiles, shortcuts, power, dimming, contrast, volume, input,
+    schedule, theme, wallpaper, night_light, profiles, shortcuts, power, dimming, contrast, volume, input, match,
     light_sensor, battery, awake, commands,
     // what the brightness panel shows
     panel_profiles, panel_dimming, panel_contrast, panel_volume, panel_input, panel_power,

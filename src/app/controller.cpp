@@ -324,6 +324,13 @@ void Controller::refresh() {
 }
 
 LevelRange Controller::range_of(const MonitorState& monitor) const {
+    const LevelRange limits = limits_of(monitor);
+    if (monitor.internal || monitor.software || !has(Feature::match)) return limits;
+    const std::string section = monitor_section(monitor.id);
+    return with_match(limits, settings_.get_int(section, "match_at", 0), settings_.get_int(section, "match_level", 0));
+}
+
+LevelRange Controller::limits_of(const MonitorState& monitor) const {
     if (monitor.internal || monitor.software) return {};  // Windows owns the panel's range
     const std::string section = monitor_section(monitor.id);
     return make_range(settings_.get_int(section, "min", 0), settings_.get_int(section, "max", 100));
@@ -435,7 +442,7 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
         refresh();  // something changed while this one was being read
         return;
     }
-    state_ = std::move(*snapshot);
+    const std::vector<MonitorState> known = std::exchange(state_, std::move(*snapshot)).monitors;
     take_software_monitors();
     log_event("monitors read: " + std::to_string(state_.monitors.size()));
     // Settings of earlier versions, once; the monitors name their sections.
@@ -445,7 +452,13 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
         migrate_schedule(settings_, ids);
         save_settings(settings_);
     }
-    for (auto& monitor : state_.monitors) monitor.percent = from_hardware(monitor.percent, range_of(monitor));
+    for (auto& monitor : state_.monitors) {
+        const LevelRange range = range_of(monitor);
+        const auto before = std::find_if(known.begin(), known.end(), [&](const auto& found) { return found.id == monitor.id; });
+        // Several percents may share a level: the one that was asked for stays.
+        const bool same = before != known.end() && to_hardware(before->percent, range) == monitor.percent;
+        monitor.percent = same ? before->percent : from_hardware(monitor.percent, range);
+    }
     apply_monitor_settings();
     sync_shades();
     if (!dimmed_ && !before_idle_.empty()) restore_idle();  // one that was still waking up then

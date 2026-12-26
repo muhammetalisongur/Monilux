@@ -73,6 +73,13 @@ private:
     void move_panel(int percent);
     std::vector<int> saved_profiles() const;
     LevelRange range_of(const MonitorState& monitor) const;
+    LevelRange limits_of(const MonitorState& monitor) const;  // without the match
+    // controller_match.cpp
+    bool can_match() const;
+    bool matched() const;
+    void match_monitors();
+    void unmatch_monitors();
+    void match_rows(std::vector<Item>& items);
     void write(const MonitorState& monitor);  // its level to the hardware, through its range
     // Darkening below 0 %, controller_dimming.cpp.
     int shade_of(const MonitorState& monitor) const;
@@ -358,6 +365,7 @@ private:
     bool blank_ = false;                     // every screen is black or off
     bool awake_ = false;                     // the screens are kept on
     bool screens_on_ = true;
+    bool match_failed_ = false;              // a slider stood at an end
     std::uint32_t screen_timeout_ = 0;       // seconds; known only while it matters
     ULONGLONG kept_on_at_ = 0;
     // What was there before a profile that is only for a while.

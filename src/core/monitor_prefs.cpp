@@ -8,16 +8,35 @@ namespace monilux {
 LevelRange make_range(int low, int high) {
     constexpr int kSmallest = 10;
     low = std::clamp(low, 0, 100 - kSmallest);
-    return {low, std::clamp(high, low + kSmallest, 100)};
+    return {low, std::clamp(high, low + kSmallest, 100), 0, 0};
 }
 
+LevelRange with_match(LevelRange range, int at, int level) {
+    const bool between = at > 0 && at < 100 && level > range.low && level < range.high;
+    range.at = between ? at : 0;
+    range.level = between ? level : 0;
+    return range;
+}
+
+namespace {
+
+// The point on the line from (a, c) to (b, d), rounded; a < b and c <= d.
+int along(int x, int a, int b, int c, int d) { return c + ((x - a) * (d - c) + (b - a) / 2) / (b - a); }
+
+}  // namespace
+
 int to_hardware(int percent, const LevelRange& range) {
-    return range.low + (std::clamp(percent, 0, 100) * (range.high - range.low) + 50) / 100;
+    percent = std::clamp(percent, 0, 100);
+    if (!range.at) return along(percent, 0, 100, range.low, range.high);
+    if (percent <= range.at) return along(percent, 0, range.at, range.low, range.level);
+    return along(percent, range.at, 100, range.level, range.high);
 }
 
 int from_hardware(int level, const LevelRange& range) {
-    const int span = range.high - range.low;
-    return ((std::clamp(level, range.low, range.high) - range.low) * 100 + span / 2) / span;
+    level = std::clamp(level, range.low, range.high);
+    if (!range.at) return along(level, range.low, range.high, 0, 100);
+    if (level <= range.level) return along(level, range.low, range.level, 0, range.at);
+    return along(level, range.level, range.high, range.at, 100);
 }
 
 std::string monitor_model(std::string_view id) {

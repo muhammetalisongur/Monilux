@@ -188,6 +188,12 @@ Focus mode keeps the screen with the window in front bright and dims the others;
 foreground changes reported by Windows. The break reminder is one timer and one notification,
 skipped after five minutes away and during a full screen. Both are off by default.
 
+### Matching the monitors
+Equal percents of different monitors are not equally bright. The user moves the sliders until they
+look alike and says so once: those levels become one common percent (that of the built-in panel if
+there is one, else the mean). From that point each monitor has a straight line to its own lowest and
+highest level, so the whole range stays in use and only the far ends differ.
+
 ### Keeping the screen on
 For a while, for good, or not at all, from the General page and the tray menu; it survives a restart
 and rests while the computer is locked. Meanwhile idle dimming waits too. Under a full-screen

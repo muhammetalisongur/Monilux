@@ -185,6 +185,7 @@ void Controller::monitors_page(std::vector<Item>& items) {
         identify_monitors(names);
     };
     items.push_back(which);
+    match_rows(items);
 }
 
 void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {

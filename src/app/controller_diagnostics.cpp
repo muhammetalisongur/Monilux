@@ -97,7 +97,7 @@ std::string Controller::diagnostics() const {
         text += "model=" + narrow(monitor.default_label) + "\n";
         text += std::string("control=") + (monitor.internal ? "windows" : monitor.software ? "darkened picture" : "ddc/ci") + "\n";
         text += "brightness=" + std::to_string(monitor.percent) + "\ndimming=" + std::to_string(shade_of(monitor)) + "\n";
-        text += "range=" + std::to_string(range.low) + "-" + std::to_string(range.high) + "\nhidden=" + yes(monitor.hidden) + "\n";
+        text += "range=" + std::to_string(range.low) + "-" + std::to_string(range.high) + "\nmatch=" + std::to_string(range.at) + ":" + std::to_string(range.level) + "\nhidden=" + yes(monitor.hidden) + "\n";
         const auto found = std::find_if(details_.begin(), details_.end(), [&](const MonitorDetails& one) { return one.id == monitor.id; });
         if (found == details_.end()) {
             text += monitor.internal ? "" : "capabilities=not read\n";

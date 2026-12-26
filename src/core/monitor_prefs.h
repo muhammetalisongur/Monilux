@@ -11,8 +11,14 @@ namespace monilux {
 struct LevelRange {
     int low = 0;
     int high = 100;
+    // Matched to other monitors: `at` percent stands for `level`, with a straight line to either
+    // end. 0 when it is not.
+    int at = 0;
+    int level = 0;
 };
 LevelRange make_range(int low, int high);  // ordered, inside 0..100, at least 10 apart
+// The range as it is when the two do not lie between its ends.
+LevelRange with_match(LevelRange range, int at, int level);
 int to_hardware(int percent, const LevelRange& range);
 int from_hardware(int level, const LevelRange& range);
 
