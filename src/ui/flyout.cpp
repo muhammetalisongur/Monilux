@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/percent.h"
 #include "platform/appearance.h"
 #include "platform/system.h"
 #include "ui/shades.h"
@@ -456,7 +457,7 @@ void Flyout::draw_row(int index, std::uint64_t now) {
     const float hover = row.hover.at(now);
     const float lift = top_at(index, now) - row_rect(shapes_, index).top;
     const float right = static_cast<float>(flyout::kWidth - flyout::kPadding);
-    const std::wstring value = std::to_wstring(std::lround(shown)) + L"%";  // counts with the slider
+    const std::wstring value = percent_text(static_cast<int>(std::lround(shown)));  // counts with the slider
 
     auto area = to_d2d(slider_rect(shapes_, index));
     area.top += lift;

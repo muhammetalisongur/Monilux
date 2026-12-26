@@ -10,6 +10,7 @@ add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
 
 add_library(monilux_core STATIC
     src/core/features.cpp
+    src/core/percent.cpp
     src/core/shade.cpp
     src/core/ambient.cpp
     src/core/awake.cpp
@@ -121,6 +122,7 @@ enable_testing()
 add_executable(monilux_tests
     tests/test_main.cpp
     tests/test_features.cpp
+    tests/test_percent.cpp
     tests/test_shade.cpp
     tests/test_ambient.cpp
     tests/test_awake.cpp

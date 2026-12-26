@@ -158,6 +158,7 @@ void Controller::theme_page(std::vector<Item>& items) {
     };
     if (has(Feature::theme)) {
         items.push_back(theme);
+        if (mode == "leave" && has(Feature::wallpaper)) items.push_back(make(Item::Kind::note, L"theme.first", tr("theme_first")));
         if (mode != "leave" && has(Feature::wallpaper)) wallpaper_rows(items);
     }
 

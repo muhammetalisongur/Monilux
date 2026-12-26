@@ -1,5 +1,6 @@
 // Darker than a monitor can go by itself: a layer over its picture. It also stands in for the
 // brightness of monitors that do not take it from the computer.
+#include "core/percent.h"
 #include "app/controller.h"
 
 #include <algorithm>
@@ -66,8 +67,8 @@ void Controller::set_level(MonitorState& monitor, int at) {
 }
 
 std::wstring Controller::level_text(int percent, int shade) const {
-    std::wstring text = std::to_wstring(percent) + L"%";
-    if (percent == 0 && shade > 0 && has(Feature::dimming)) text += L" + " + tr("dimming_short") + L" " + std::to_wstring(shade) + L"%";
+    std::wstring text = percent_text(percent);
+    if (percent == 0 && shade > 0 && has(Feature::dimming)) text += L" + " + tr("dimming_short") + L" " + percent_text(shade);
     return text;
 }
 

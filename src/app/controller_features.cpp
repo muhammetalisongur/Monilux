@@ -42,7 +42,7 @@ void Controller::features_page(std::vector<Item>& items) {
             ++all;
             on += has(info.feature);
         }
-        if (!section(items, id, tr(label), std::to_wstring(on) + L" / " + std::to_wstring(all), icon)) return;
+        if (!section(items, id, tr(label), std::to_wstring(on) + L" / " + std::to_wstring(all) + L" " + tr("parts_shown"), icon)) return;
         const std::size_t from = items.size();
         for (const FeatureInfo& info : all_features()) {
             if (info.group == group && (!info.parent || has(*info.parent))) items.push_back(row(info));

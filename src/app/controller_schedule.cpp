@@ -184,7 +184,7 @@ void Controller::sun_page(std::vector<Item>& items) {
         items.push_back(full);
         if (sun && position()) {
             const auto offset = [&](const wchar_t* id, const char* label, const char* key) {
-                Item field = make(Item::Kind::field, id, tr("offsets") + L": " + tr(label));
+                Item field = make(Item::Kind::field, id, tr(label) + L": " + tr("offsets"));
                 field.field_kind = FieldKind::number;
                 field.value = std::to_wstring(settings_.get_int("sun", key, 0));
                 field.submitted = [this, key = std::string(key), shown = field.value](const std::wstring& text) {

@@ -1,3 +1,4 @@
+#include "core/percent.h"
 #include "app/language.h"
 
 #include <algorithm>
@@ -82,6 +83,7 @@ void load_language(const std::string& setting) {
     for (const auto& language : languages()) tags.push_back(language.tag);
     g_current = std::ranges::find(tags, setting) != tags.end() ? setting : match_language(windows_language(), tags);
     g_catalog.load(resource_text("en"), resource_text(g_current));
+    set_percent_sign_first(g_current == "tr");
 }
 
 std::wstring tr(const char* key) { return widen(g_catalog.get(key)); }

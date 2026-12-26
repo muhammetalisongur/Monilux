@@ -1,3 +1,4 @@
+#include "core/percent.h"
 #include "app/controller.h"
 
 #include <commctrl.h>
@@ -46,7 +47,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
       monitors_(window, kSnapshotMessage),
       flyout_({
           [this] {
-              FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("one_slider"), tr("each_monitor"), tr("read_again"),
+              FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("linked"), tr("each_monitor"), tr("read_again"),
                               tr("settings"), tr("toggle_theme"), tr("screens_off"), rtl_language(), {}};
               if (has(Feature::panel_profiles)) {
                   for (const int id : saved_profiles()) {
@@ -199,9 +200,9 @@ void Controller::update_tip() {
     bool same = true;
     for (const auto& monitor : state_.monitors) same = same && monitor.percent == state_.monitors.front().percent;
     if (!state_.monitors.empty() && same) {
-        tip += L" - " + std::to_wstring(state_.monitors.front().percent) + L"%";
+        tip += L" - " + percent_text(state_.monitors.front().percent);
     } else {
-        for (const auto& monitor : state_.monitors) tip += L"\n" + monitor.label + L": " + std::to_wstring(monitor.percent) + L"%";
+        for (const auto& monitor : state_.monitors) tip += L"\n" + monitor.label + L": " + percent_text(monitor.percent);
     }
     if (tip == tip_) return;
     tip_ = tip;

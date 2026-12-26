@@ -1,4 +1,5 @@
 // What the settings window shows and what its rows change.
+#include "core/percent.h"
 #include "app/controller.h"
 
 #include <algorithm>
@@ -161,8 +162,8 @@ void Controller::monitors_page(std::vector<Item>& items) {
     // A card for each monitor; what it can do opens under it.
     for (std::size_t i = 0; i < state_.monitors.size(); ++i) {
         const MonitorState& monitor = state_.monitors[i];
-        std::wstring summary = tr("brightness") + L" " + std::to_wstring(monitor.percent) + L"%";
-        if (const int shade = shade_of(monitor)) summary += L"  \u00B7  " + tr("dimming_short") + L" " + std::to_wstring(shade) + L"%";
+        std::wstring summary = tr("brightness") + L" " + percent_text(monitor.percent);
+        if (const int shade = shade_of(monitor)) summary += L"  \u00B7  " + tr("dimming_short") + L" " + percent_text(shade);
         for (const MonitorDetails& details : details_) {
             if (details.id == monitor.id && details.input) summary += L"  \u00B7  " + input_label(monitor.id, static_cast<std::uint8_t>(*details.input));
         }
@@ -217,7 +218,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     const LevelRange range = range_of(monitor);
     std::wstring more = tr(monitor.software ? "connection_none" : "monitor_more");
     if (range.low != 0 || range.high != 100) {
-        more += L"  \u00B7  " + tr("range") + L" " + std::to_wstring(range.low) + L" - " + std::to_wstring(range.high) + L"%";
+        more += L"  \u00B7  " + tr("range") + L" " + percent_text(range.low) + L" - " + percent_text(range.high);
     }
     if (!section(items, L"fold.monitor.more", tr("options"), more)) return;
     if (can_power(monitor)) {
@@ -417,7 +418,7 @@ void Controller::location_rows(std::vector<Item>& items) {
     if (folded) {
         const std::wstring place = widen(settings_.get("sun", "place"));
         const std::wstring where = degrees(settings_.get("sun", "latitude")) + L", " + degrees(settings_.get("sun", "longitude"));
-        if (!this->section(items, L"fold.location", tr("location"), place.empty() ? where : place + L"  \u00B7  " + where, L'\uE707')) return;
+        if (!this->section(items, L"fold.location", tr("location"), place.empty() ? where : place + L"  \u00B7  " + where, L'\uE7B7')) return;
     } else {
         items.push_back(make(Item::Kind::heading, L"h.location", tr("needs_location")));
     }

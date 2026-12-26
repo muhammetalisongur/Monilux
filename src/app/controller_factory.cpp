@@ -1,4 +1,5 @@
 // Giving a monitor its factory values back: asked first, with what will change; undone if wanted.
+#include "core/percent.h"
 #include "app/controller.h"
 
 #include <algorithm>
@@ -14,7 +15,6 @@ namespace {
 // a monitor cannot be asked for its factory values.
 std::string factory_section(const std::wstring& id) { return "factory:" + monitor_model(narrow(id)); }
 
-std::wstring percent_text(int percent) { return std::to_wstring(percent) + L"%"; }
 
 }  // namespace
 
@@ -73,7 +73,7 @@ void Controller::ask_factory_reset(const std::wstring& id) {
     if (details->contrast) line("contrast", *details->contrast, "contrast");
     if (all && details->volume) line("volume_short", *details->volume, "volume");
     if (const LevelRange range = range_of(*monitor); range.low != 0 || range.high != 100) {
-        question.lines.push_back({tr("range"), std::to_wstring(range.low) + L" - " + percent_text(range.high), L"0 - 100%"});
+        question.lines.push_back({tr("range"), percent_text(range.low) + L" - " + percent_text(range.high), percent_text(0) + L" - " + percent_text(100)});
     }
     if (all) question.note = tr("factory_note_all");
     if (unknown) question.note += (all ? L" " : L"") + tr("factory_note_unknown");

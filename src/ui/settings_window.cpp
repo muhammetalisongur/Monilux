@@ -4,6 +4,7 @@
 #include <shellscalingapi.h>
 
 #include <algorithm>
+#include "core/percent.h"
 #include "core/motion.h"
 #include "core/scrollbar.h"
 #include <cmath>
@@ -851,7 +852,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         canvas_.circle({at, middle}, 12 + 3 * hover, glow);
         canvas_.circle({at, middle}, 9 + hover, colors.thumb);
         canvas_.circle({at, middle}, 4, end);
-        canvas_.text(std::to_wstring(item.level) + L"%", rect(control.right + 10, card.top, control.right + 56, card.top + kRow),
+        canvas_.text(percent_text(item.level), rect(control.right + 10, card.top, control.right + 56, card.top + kRow),
                      Canvas::Font::strong, colors.secondary, Canvas::Align::trailing);
         if (!item.button.empty()) draw_button(button, item.button, false);
         break;

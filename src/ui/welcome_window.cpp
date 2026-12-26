@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <iterator>
 
+#include "core/percent.h"
 #include "core/flyout_layout.h"
 #include "core/welcome_scene.h"
 #include "platform/system.h"
@@ -230,7 +231,7 @@ void WelcomeWindow::draw_scene(D2D1_POINT_2F origin) {
             const float y = kSliderY + row * kSliderStep + lift;
             canvas_.glyph(L'\uE706', at(kSliderLeft + 2, y - 18), 13, mix(faint(0.7f), colors.sun, frame.level));
             canvas_.text(row ? L"Monitor 2" : L"Monitor 1", box(kSliderLeft + 16, y - 28, 400, y - 8), Canvas::Font::caption, white);
-            canvas_.text(std::to_wstring(static_cast<int>(std::lround(frame.level * 100))) + L"%",
+            canvas_.text(percent_text(static_cast<int>(std::lround(frame.level * 100))),
                          box(400, y - 28, kSliderRight + 6, y - 8), Canvas::Font::caption, faint(0.75f), Canvas::Align::trailing);
             const float x = kSliderLeft + (kSliderRight - kSliderLeft) * frame.level;
             const auto end = mix(colors.low, colors.high, frame.level);
@@ -265,7 +266,7 @@ void WelcomeWindow::draw_scene(D2D1_POINT_2F origin) {
         const auto tip = box(kSceneOnTaskbar.x - 62, 250, kSceneOnTaskbar.x + 62, 276);
         draw_shadow(tip, 5, frame.wheel);
         canvas_.fill(tip, 5, panel);
-        canvas_.text(L"Monilux - " + std::to_wstring(static_cast<int>(std::lround(frame.level * 100))) + L"%", tip,
+        canvas_.text(L"Monilux - " + percent_text(static_cast<int>(std::lround(frame.level * 100))), tip,
                      Canvas::Font::caption, white, Canvas::Align::center);
         const auto mouse = box(338, 246, 360, 278);
         draw_shadow(mouse, 11, frame.wheel);

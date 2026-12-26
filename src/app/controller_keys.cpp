@@ -1,4 +1,5 @@
 // Keys: what each assigned one does, the user's own shortcuts, and their page.
+#include "core/percent.h"
 #include "app/controller.h"
 
 #include <algorithm>
@@ -220,7 +221,7 @@ std::wstring Controller::monitor_name(const std::string& id) const {
 
 std::wstring Controller::step_name(const ShortcutStep& step) const {
     using Action = ShortcutStep::Action;
-    const std::wstring percent = L": " + std::to_wstring(step.amount) + L"%";
+    const std::wstring percent = L": " + percent_text(step.amount);
     std::wstring name = tr(kActionLabels[static_cast<int>(step.action)]);
     switch (step.action) {
     case Action::set:

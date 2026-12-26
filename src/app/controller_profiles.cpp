@@ -1,4 +1,5 @@
 // Profiles: named sets of levels, night light and theme, and their page.
+#include "core/percent.h"
 #include "app/controller.h"
 
 #include <algorithm>
@@ -487,7 +488,7 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
     const int chosen = wanted.off ? 2 : wanted.level || wanted.contrast || wanted.volume || wanted.input ? 1 : 0;
     std::wstring summary = tr(chosen == 2 ? "turn_off" : chosen == 1 ? "profile_set" : "leave");
     if (wanted.level) summary += L"  ·  " + tr("brightness") + L" " + level_text(*wanted.level, wanted.shade.value_or(0));
-    if (wanted.contrast) summary += L"  ·  " + tr("contrast") + L" " + std::to_wstring(*wanted.contrast) + L"%";
+    if (wanted.contrast) summary += L"  ·  " + tr("contrast") + L" " + percent_text(*wanted.contrast);
     if (!section(items, L"fold.monitor." + monitor.id, monitor.label, summary)) return;
     Item mode = make(Item::Kind::segments, L"profile.mode" + suffix);
     mode.joined = true;

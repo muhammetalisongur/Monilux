@@ -41,9 +41,12 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
         const Item& item = items_[i];
         const Placed& placed = placed_[i];
         std::wstring name = item.label;
-        if (!item.detail.empty()) name += (name.empty() ? L"" : L". ") + item.detail;
-        // A row without its own words takes those of the heading or row above.
-        for (std::size_t above = i; name.empty() && above > 0; --above) name = items_[above - 1].label;
+        if (!item.detail.empty()) name += (name.empty() ? L"" : name.back() == L'?' ? L" " : L". ") + item.detail;
+        // A row without its own words takes those of its card, or of the heading above.
+        for (std::size_t above = i; name.empty() && above > 0; --above) {
+            if (item.joined && items_[above - 1].joined) continue;
+            name = items_[above - 1].label;
+        }
         AccessNode node{item.id, name, UIA_TextControlTypeId, pixels(placed.card, scroll)};
         node.focused = focus_ == static_cast<int>(i) || focused_field_ == item.id;
         switch (item.kind) {
