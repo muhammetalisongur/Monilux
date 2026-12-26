@@ -7,6 +7,7 @@
 #include <regex>
 #include <set>
 
+#include "core/features.h"
 #include "core/i18n.h"
 
 using namespace monilux;
@@ -40,6 +41,16 @@ TEST_CASE("Windows language tags map to the available files") {
     CHECK(match_language("zh-CN", available) == "zh-Hans");
     CHECK(match_language("zh-TW", available) == "en");  // traditional script has no file
     CHECK(match_language("ko-KR", available) == "en");
+}
+
+TEST_CASE("every feature has its words") {
+    const auto english = parse_catalog(read(std::filesystem::path(MONILUX_LANG_DIR) / "en.ini"));
+    REQUIRE(english.has_value());
+    for (const FeatureInfo& info : all_features()) {
+        CAPTURE(info.label);
+        CHECK(english->contains(info.label));
+        if (info.group == FeatureGroup::application) CHECK(english->contains(std::string("about_") + info.key));
+    }
 }
 
 TEST_CASE("every language file has the keys and placeholders of English") {

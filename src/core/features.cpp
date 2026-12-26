@@ -33,7 +33,7 @@ constexpr FeatureInfo kFeatures[] = {
     {F::panel_screens_off, G::panel, "panel_screens_off", "screens_off", 0, F::power},
     {F::panel_theme, G::panel, "panel_theme", "toggle_theme", 0, F::theme},
     {F::panel_refresh, G::panel, "panel_refresh", "read_again", 0},
-    {F::panel_link, G::panel, "panel_link", "one_slider", 0},
+    {F::panel_link, G::panel, "panel_link", "linked", 0},
     {F::panel_settings, G::panel, "panel_settings", "settings", 0},
 
     {F::menu_night, G::menu, "menu_night", "not_tonight", 0, F::night_light},
