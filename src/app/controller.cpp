@@ -130,6 +130,7 @@ void Controller::show_welcome() {
 
 void Controller::shut_down() {
     locked_ = false;
+    battery_wanted_ = false;
     cancel_pending();
     end_idle();
     if (focus_) set_focus_mode(false);  // the dimmed screens get their levels back
@@ -253,7 +254,7 @@ std::vector<FlyoutRow> Controller::rows() const {
         const MonitorDetails* details = nullptr;
         for (const auto& found : details_) {
             if (found.id == monitor.id && ((contrasts && found.contrast) || (volumes && found.volume) ||
-                                           (inputs && !named_inputs(found.inputs).empty()))) details = &found;
+                                           (inputs && !panel_inputs(found).empty()))) details = &found;
         }
         const bool dims = has(Feature::panel_dimming) && !monitor.software;
         const bool more = details || dims || (power && can_power(monitor));
@@ -266,7 +267,7 @@ std::vector<FlyoutRow> Controller::rows() const {
         // Its inputs, then the button that turns it off.
         FlyoutRow choices{monitor.label, 0, monitor.id, FlyoutRow::Kind::choices};
         if (details && inputs) {
-            for (const std::uint8_t input : named_inputs(details->inputs)) choices.choices.push_back({L'\uE7F4', input_name(input), details->input == input});
+            for (const std::uint8_t input : panel_inputs(*details)) choices.choices.push_back({L'\uE7F4', input_label(monitor.id, input), details->input == input});
         }
         if (power && can_power(monitor)) choices.choices.push_back({L'\uE7E8', tr("turn_off") + L" / " + tr("turn_on")});
         if (!choices.choices.empty()) result.push_back(std::move(choices));
@@ -285,7 +286,7 @@ void Controller::expand_row(const std::wstring& id) {
 void Controller::choose_in_card(const std::wstring& id, int choice) {
     for (MonitorDetails& details : details_) {
         if (details.id != id) continue;
-        const auto inputs = has(Feature::panel_input) ? named_inputs(details.inputs) : std::vector<std::uint8_t>{};
+        const auto inputs = has(Feature::panel_input) ? panel_inputs(details) : std::vector<std::uint8_t>{};
         if (choice < static_cast<int>(inputs.size())) {
             const int input = inputs[static_cast<std::size_t>(choice)];
             if (details.input == input) return;
@@ -563,6 +564,11 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kCodeMessage:
         on_code_sent(wparam != 0, static_cast<int>(lparam));
         return true;
+    case kTransferMessage:
+        transfer(wparam != 0);
+        return true;
+    case WM_COPYDATA:
+        return on_command(reinterpret_cast<HWND>(wparam), *reinterpret_cast<const COPYDATASTRUCT*>(lparam));
     case kFactoryMessage:
         on_factory_reset(std::unique_ptr<FactoryResult>(reinterpret_cast<FactoryResult*>(lparam)));
         return true;

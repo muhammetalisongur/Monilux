@@ -49,6 +49,7 @@ std::vector<ScheduleEntry> schedule_entries(const Settings& settings) {
         }
         entry.minute = parse_time(settings.get(section, "time")).value_or(12 * 60);
         entry.level = std::clamp(settings.get_int(section, "level", 50), 0, 100);
+        entry.shade = entry.level > 0 ? 0 : std::clamp(settings.get_int(section, "shade", 0), 0, 100);
         entries.push_back(entry);
     }
     return entries;
@@ -59,6 +60,7 @@ void save_entry(Settings& settings, const ScheduleEntry& entry) {
     settings.set(section, "when", entry.event ? kEventNames[static_cast<int>(*entry.event)] : "clock");
     settings.set(section, "time", format_time(entry.minute));
     settings.set(section, "level", std::to_string(entry.level));
+    settings.set(section, "shade", entry.level == 0 && entry.shade > 0 ? std::to_string(entry.shade) : "");
 }
 
 int add_entry(Settings& settings, int minute, int level) {
@@ -68,7 +70,7 @@ int add_entry(Settings& settings, int minute, int level) {
     ids.push_back(id);
     store_ids(settings, ids);
     settings.set("schedule", "next", std::to_string(id + 1));
-    save_entry(settings, {id, std::nullopt, minute, level});
+    save_entry(settings, {id, std::nullopt, minute, level, 0});
     return id;
 }
 
@@ -77,7 +79,7 @@ void remove_entry(Settings& settings, int id) {
     std::erase(ids, id);
     store_ids(settings, ids);
     // Its section is left empty; ids are never used again.
-    for (const char* key : {"when", "time", "level"}) settings.set(entry_section(id), key, "");
+    for (const char* key : {"when", "time", "level", "shade"}) settings.set(entry_section(id), key, "");
 }
 
 int entry_level(const Settings& settings, const ScheduleEntry& entry, const std::string& monitor) {
@@ -86,6 +88,18 @@ int entry_level(const Settings& settings, const ScheduleEntry& entry, const std:
 
 void set_entry_level(Settings& settings, int id, const std::string& monitor, int level) {
     settings.set(entry_section(id), "level:" + monitor, std::to_string(level));
+}
+
+int entry_shade(const Settings& settings, const ScheduleEntry& entry, const std::string& monitor) {
+    if (entry_level(settings, entry, monitor) > 0) return 0;
+    const std::string section = entry_section(entry.id);
+    if (settings.get(section, "level:" + monitor).empty()) return entry.shade;
+    return std::clamp(settings.get_int(section, "shade:" + monitor, 0), 0, 100);
+}
+
+void set_entry_shade(Settings& settings, int id, const std::string& monitor, int shade) {
+    if (shade > 0) set_entry_level(settings, id, monitor, 0);
+    settings.set(entry_section(id), "shade:" + monitor, shade > 0 ? std::to_string(shade) : "");
 }
 
 void migrate_schedule(Settings& settings, const std::vector<std::string>& monitors) {

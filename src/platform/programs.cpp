@@ -5,7 +5,7 @@
 namespace monilux {
 namespace {
 
-HWINEVENTHOOK g_hook = nullptr;
+HWINEVENTHOOK g_hook = nullptr, g_moves = nullptr;
 HWND g_window = nullptr;
 UINT g_message = 0;
 HANDLE g_wait = nullptr, g_process = nullptr;
@@ -69,7 +69,7 @@ void watch_exit(HWND of, HWND window, UINT message) {
     if (!RegisterWaitForSingleObject(&g_wait, g_process, on_exit, nullptr, INFINITE, WT_EXECUTEONLYONCE)) g_wait = nullptr;
 }
 
-void watch_foreground(bool watch, HWND window, UINT message) {
+void watch_foreground(bool watch, HWND window, UINT message, bool moves) {
     g_window = window;
     g_message = message;
     if (watch && !g_hook) {
@@ -78,6 +78,13 @@ void watch_foreground(bool watch, HWND window, UINT message) {
     } else if (!watch && g_hook) {
         UnhookWinEvent(g_hook);
         g_hook = nullptr;
+    }
+    if (watch && moves && !g_moves) {
+        g_moves = SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, nullptr, on_foreground, 0, 0,
+                                  WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    } else if (g_moves && !(watch && moves)) {
+        UnhookWinEvent(g_moves);
+        g_moves = nullptr;
     }
 }
 

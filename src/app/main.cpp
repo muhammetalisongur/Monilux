@@ -2,11 +2,10 @@
 
 #include <memory>
 
+#include "app/command_client.h"
 #include "app/controller.h"
 
 namespace {
-
-constexpr wchar_t kWindowClass[] = L"Monilux.Main";
 
 std::unique_ptr<monilux::Controller> g_controller;
 
@@ -16,7 +15,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         PostQuitMessage(0);
         return 0;
     }
-    if (g_controller && g_controller->handle(message, wparam, lparam)) return 0;
+    if (g_controller && g_controller->handle(message, wparam, lparam)) return message == WM_COPYDATA;
     return DefWindowProcW(window, message, wparam, lparam);
 }
 
@@ -25,6 +24,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
 int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int) {
     // Only DLLs from System32 may be loaded by name.
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+
+    if (__argc > 1) return monilux::run_command_line(__argc, __wargv);
 
     HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\Monilux.Instance");
     if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) return 0;
@@ -35,11 +36,11 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     WNDCLASSEXW window_class{sizeof(window_class)};
     window_class.lpfnWndProc = window_proc;
     window_class.hInstance = instance;
-    window_class.lpszClassName = kWindowClass;
+    window_class.lpszClassName = monilux::kMainClass;
     if (!RegisterClassExW(&window_class)) return 1;
 
     // A hidden top-level window, not a message-only one: it must receive broadcasts.
-    HWND window = CreateWindowExW(0, kWindowClass, L"Monilux", WS_OVERLAPPED, 0, 0, 0, 0,
+    HWND window = CreateWindowExW(0, monilux::kMainClass, L"Monilux", WS_OVERLAPPED, 0, 0, 0, 0,
                                   nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
     g_controller = std::make_unique<monilux::Controller>(instance, window);

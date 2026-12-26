@@ -19,6 +19,9 @@ constexpr FeatureInfo kFeatures[] = {
     {F::contrast, G::application, "contrast", "contrast", L'\uE7A1'},
     {F::volume, G::application, "volume", "volume", L'\uE767'},
     {F::input, G::application, "input", "input", L'\uE7F4'},
+    {F::light_sensor, G::application, "light_sensor", "light_auto", L'\uE793'},
+    {F::battery, G::application, "battery", "battery", L'\uE83F', F::profiles},
+    {F::commands, G::application, "commands", "command_line", L'\uE756'},
 
     {F::panel_profiles, G::panel, "panel_profiles", "page_profiles", 0, F::profiles},
     {F::panel_dimming, G::panel, "panel_dimming", "dimming", 0, F::dimming},

@@ -50,4 +50,15 @@ std::vector<Display> active_displays() {
     return result;
 }
 
+std::vector<std::wstring> monitors_of(HWND window) {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    std::vector<std::wstring> ids;
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &info)) return ids;
+    for (const Display& display : active_displays()) {
+        if (display.gdi_device == info.szDevice) ids.push_back(display.id);
+    }
+    return ids;
+}
+
 }  // namespace monilux

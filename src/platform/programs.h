@@ -14,7 +14,8 @@ std::vector<std::wstring> open_programs();
 
 // Posts `message` to `window`, with the new foreground window in WPARAM, while `watch` is on.
 // Windows reports the change itself: nothing is asked in between.
-void watch_foreground(bool watch, HWND window, UINT message);
+// With `moves` also when a window has been dragged somewhere else.
+void watch_foreground(bool watch, HWND window, UINT message, bool moves = false);
 
 // Posts message with a zero WPARAM once, when the program of of ends: Windows does not
 // always report a new foreground window then. A null of stops waiting.

@@ -16,6 +16,7 @@ struct ScheduleEntry {
     std::optional<SunEvent> event;  // empty: the clock time below
     int minute = 12 * 60;           // local time, minutes after midnight
     int level = 50;                 // percent, for monitors without their own
+    int shade = 0;                  // extra dimming, only at 0 %
 };
 
 std::string entry_section(int id);  // its section in the settings file
@@ -26,6 +27,9 @@ void remove_entry(Settings& settings, int id);
 // Own level of one monitor in an entry, else the entry's.
 int entry_level(const Settings& settings, const ScheduleEntry& entry, const std::string& monitor);
 void set_entry_level(Settings& settings, int id, const std::string& monitor, int level);
+// Its extra dimming: with a level of its own only its own counts.
+int entry_shade(const Settings& settings, const ScheduleEntry& entry, const std::string& monitor);
+void set_entry_shade(Settings& settings, int id, const std::string& monitor, int shade);
 
 // Builds the list from the settings of earlier versions, once. `monitors` are the sections
 // that may hold their own levels, without the "monitor:" prefix.

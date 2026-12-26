@@ -37,7 +37,7 @@ TEST_CASE("a monitor follows the entry until it has its own level") {
 }
 
 TEST_CASE("the latest clock time is in force, also from yesterday") {
-    const std::vector<ScheduleEntry> entries{{1, std::nullopt, 7 * 60, 50}, {2, std::nullopt, 19 * 60, 20}};
+    const std::vector<ScheduleEntry> entries{{1, std::nullopt, 7 * 60, 50, 0}, {2, std::nullopt, 19 * 60, 20, 0}};
     const auto noon = schedule_now(entries, kNoon, 12 * 3600, std::nullopt);
     REQUIRE(noon);
     CHECK(noon->id == 1);
@@ -50,8 +50,8 @@ TEST_CASE("the latest clock time is in force, also from yesterday") {
 
 TEST_CASE("sun and clock entries work together") {
     // On the equator at longitude 0 the sun rises around 06:00 and sets around 18:00 UTC.
-    const std::vector<ScheduleEntry> entries{{1, SunEvent::sunrise, 0, 60}, {2, std::nullopt, 9 * 60, 80},
-                                             {3, SunEvent::sunset, 0, 20}};
+    const std::vector<ScheduleEntry> entries{{1, SunEvent::sunrise, 0, 60, 0}, {2, std::nullopt, 9 * 60, 80, 0},
+                                             {3, SunEvent::sunset, 0, 20, 0}};
     CHECK(schedule_now(entries, kNoon - 4 * 3600, 8 * 3600, kEquator)->id == 1);
     CHECK(schedule_now(entries, kNoon, 12 * 3600, kEquator)->id == 2);
     CHECK(schedule_now(entries, kNoon + 9 * 3600, 21 * 3600, kEquator)->id == 3);
@@ -61,7 +61,7 @@ TEST_CASE("sun and clock entries work together") {
 
 TEST_CASE("an empty list, or sun entries without a place, do nothing") {
     CHECK_FALSE(schedule_now({}, kNoon, 0, std::nullopt));
-    CHECK_FALSE(schedule_now({{1, SunEvent::dawn, 0, 50}}, kNoon, 0, std::nullopt));
+    CHECK_FALSE(schedule_now({{1, SunEvent::dawn, 0, 50, 0}}, kNoon, 0, std::nullopt));
 }
 
 TEST_CASE("the five sun periods of earlier versions become five entries") {
@@ -97,4 +97,24 @@ TEST_CASE("clock times of earlier versions are carried over, and nothing stays n
     migrate_schedule(fresh, {});
     CHECK(schedule_entries(fresh).empty());
     CHECK(fresh.get_int("schedule", "enabled", 1) == 0);
+}
+
+TEST_CASE("extra dimming belongs to 0 %, for all monitors or for one") {
+    Settings settings;
+    const int id = add_entry(settings, 60, 0);
+    auto entry = schedule_entries(settings)[0];
+    entry.shade = 30;
+    save_entry(settings, entry);
+    entry = schedule_entries(settings)[0];
+    CHECK(entry.shade == 30);
+    CHECK(entry_shade(settings, entry, "a") == 30);
+    set_entry_level(settings, id, "a", 0);
+    CHECK(entry_shade(settings, entry, "a") == 0);
+    set_entry_level(settings, id, "b", 40);
+    set_entry_shade(settings, id, "b", 70);
+    CHECK(entry_level(settings, entry, "b") == 0);
+    CHECK(entry_shade(settings, entry, "b") == 70);
+    entry.level = 20;
+    save_entry(settings, entry);
+    CHECK(schedule_entries(settings)[0].shade == 0);
 }

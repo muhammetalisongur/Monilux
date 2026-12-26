@@ -53,12 +53,12 @@ enum PageId { kGeneral, kFeatures, kMonitors, kSchedule, kTheme, kProfiles, kKey
 // A page whose features are all off is not there.
 std::vector<SettingsPage> Controller::pages() const {
     std::vector<SettingsPage> pages{{kGeneral, L'\uE713', tr("page_general")},
-                                    {kFeatures, L'\uE71D', tr("page_features")},
                                     {kMonitors, L'\uE7F4', tr("page_monitors")}};
-    if (has(Feature::schedule)) pages.push_back({kSchedule, L'\uE706', tr("page_sun")});
+    if (has(Feature::schedule) || (has(Feature::light_sensor) && feature_possible(Feature::light_sensor))) pages.push_back({kSchedule, L'\uE706', tr("page_sun")});
     if (has(Feature::theme) || has(Feature::night_light)) pages.push_back({kTheme, L'\uE771', tr("page_theme")});
     if (has(Feature::profiles)) pages.push_back({kProfiles, L'\uE734', tr("page_profiles")});
     pages.push_back({kKeys, L'\uE765', tr("page_keys")});
+    pages.push_back({kFeatures, L'\uE71D', tr("page_features")});
     pages.push_back({kAbout, L'\uE946', tr("page_about")});
     return pages;
 }
@@ -161,7 +161,7 @@ void Controller::monitors_page(std::vector<Item>& items) {
         std::wstring summary = tr("brightness") + L" " + std::to_wstring(monitor.percent) + L"%";
         if (const int shade = shade_of(monitor)) summary += L"  \u00B7  " + tr("dimming_short") + L" " + std::to_wstring(shade) + L"%";
         for (const MonitorDetails& details : details_) {
-            if (details.id == monitor.id && details.input) summary += L"  \u00B7  " + input_name(static_cast<std::uint8_t>(*details.input));
+            if (details.id == monitor.id && details.input) summary += L"  \u00B7  " + input_label(monitor.id, static_cast<std::uint8_t>(*details.input));
         }
         if (!section(items, L"monitor." + monitor.id, monitor.label, summary, monitor.internal ? L'\uE7F8' : L'\uE7F4')) continue;
         const std::size_t from = items.size();
@@ -211,7 +211,12 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     items.push_back(level);
     dimming_row(items, monitor);
     if (!monitor.internal && !monitor.software) detail_rows(items, monitor);
-    factory_rows(items, monitor);
+    const LevelRange range = range_of(monitor);
+    std::wstring more = tr(monitor.software ? "connection_none" : "monitor_more");
+    if (range.low != 0 || range.high != 100) {
+        more += L"  \u00B7  " + tr("range") + L" " + std::to_wstring(range.low) + L" - " + std::to_wstring(range.high) + L"%";
+    }
+    if (!section(items, L"fold.monitor.more", tr("options"), more)) return;
     if (can_power(monitor)) {
         Item power = row(Item::Kind::toggle, L"power", "power_lock");
         power.detail = tr("power_lock_detail");
@@ -232,12 +237,22 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     };
     items.push_back(name);
 
-    const LevelRange range = range_of(monitor);
-    std::wstring more = tr(monitor.software ? "connection_none" : monitor.internal ? "connection_windows" : "connection_ddc");
-    if (range.low != 0 || range.high != 100) {
-        more += L"  \u00B7  " + tr("range") + L" " + std::to_wstring(range.low) + L" - " + std::to_wstring(range.high) + L"%";
+    for (const MonitorDetails& details : details_) {
+        if (!has(Feature::input) || details.id != id || details.inputs.size() < 2) continue;
+        for (const std::uint8_t input : details.inputs) {
+            const std::string key = "input:" + std::to_string(input);
+            Item own = row(Item::Kind::field, (L"input.name." + std::to_wstring(input)).c_str(), "input_rename");
+            own.value = widen(settings_.get(section_name, key));
+            own.placeholder = input_label(id, input);
+            own.submitted = [this, section_name, key, shown = own.value](const std::wstring& text) {
+                if (text == shown) return;
+                store(section_name, key, narrow(text));
+                flyout_.update(rows(), linked_);
+                settings_window_.refresh();
+            };
+            items.push_back(own);
+        }
     }
-    if (!section(items, L"fold.monitor.more", tr("options"), more)) return;
     Item shown = row(Item::Kind::toggle, L"shown", "show_in_panel");
     shown.on = !monitor.hidden;
     shown.toggled = [this, section_name](bool on) {
@@ -281,6 +296,8 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         items.push_back(row(Item::Kind::note, L"range.note", "range_detail"));
         if (has(Feature::power)) full_off_rows(items, monitor);
     }
+    factory_rows(items, monitor);
+    if (!monitor.software) items.push_back(row(Item::Kind::note, L"connection", monitor.internal ? "connection_windows" : "connection_ddc"));
 }
 
 // Sleep is the safe way; fully off, some monitors no longer listen, so it can be tried first.
@@ -371,7 +388,7 @@ void Controller::detail_rows(std::vector<Item>& items, const MonitorState& monit
             Item input = row(Item::Kind::choice, L"input", "input");
             input.detail = tr("input_detail");
             for (std::size_t i = 0; i < details->inputs.size(); ++i) {
-                input.options.push_back(input_name(details->inputs[i]));
+                input.options.push_back(input_label(id, details->inputs[i]));
                 if (details->inputs[i] == details->input) input.selected = static_cast<int>(i);
             }
             input.changed = [this, id, inputs = details->inputs](int chosen) {

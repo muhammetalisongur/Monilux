@@ -20,6 +20,7 @@ public:
     // Line breaks in the value are replaced with spaces.
     void set(std::string_view section, std::string_view key, std::string_view value);
     std::vector<std::string> keys(std::string_view section) const;
+    std::vector<std::string> sections() const;
     void erase_section(std::string_view section);
 
 private:

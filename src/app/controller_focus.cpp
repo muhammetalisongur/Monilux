@@ -15,13 +15,8 @@ constexpr std::uint64_t kRestedMs = 5 * 60'000;  // away that long counts as a b
 
 // The monitor id behind the screen a window is mostly on.
 std::wstring monitor_of(HWND window) {
-    MONITORINFOEXW info{};
-    info.cbSize = sizeof(info);
-    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &info)) return {};
-    for (const Display& display : active_displays()) {
-        if (display.gdi_device == info.szDevice) return display.id;
-    }
-    return {};
+    const auto ids = monitors_of(window);
+    return ids.empty() ? std::wstring() : ids.front();
 }
 
 }  // namespace

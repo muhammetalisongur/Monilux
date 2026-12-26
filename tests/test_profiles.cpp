@@ -165,3 +165,31 @@ TEST_CASE("a key is taken from whatever had it before") {
     release_key(settings, "");
     CHECK(settings.get("keys", "down") == "2,113");
 }
+
+TEST_CASE("extra dimming is kept with a level of 0 % and given back with it") {
+    Settings settings;
+    ProfileMonitor wanted;
+    wanted.level = 0;
+    wanted.shade = 40;
+    set_profile_monitor(settings, 1, "a", wanted);
+    CHECK(profile_monitor(settings, 1, "a").shade == 40);
+    ProfileMonitor now;
+    now.level = 0;
+    now.shade = 15;
+    ProfileMonitor kept = values_to_return(wanted, now);
+    CHECK(kept.shade == 15);
+    keep_first(kept, wanted);
+    CHECK(kept.shade == 15);
+    wanted.level = 20;
+    set_profile_monitor(settings, 1, "a", wanted);
+    CHECK_FALSE(profile_monitor(settings, 1, "a").shade);
+}
+
+TEST_CASE("only the program's screen: a choice that needs a program") {
+    Settings settings;
+    settings.set(profile_section(1), "here_only", "1");
+    CHECK_FALSE(profile_here_only(settings, 1));
+    add_profile_app(settings, 1, "film.exe");
+    CHECK(profile_here_only(settings, 1));
+    CHECK(any_profile_here_only(settings));
+}

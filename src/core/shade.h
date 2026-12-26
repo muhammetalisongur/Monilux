@@ -10,6 +10,10 @@ struct Level {
 };
 inline constexpr int kDarkestShade = 100;
 
+// Both as one number, -100 .. 100, and back.
+int on_scale(Level level);
+Level from_scale(int at);
+
 // `change` from there; without `below` 0 % is the end.
 Level step_level(Level from, int change, bool below);
 

@@ -4,10 +4,16 @@
 
 namespace monilux {
 
+int on_scale(Level level) { return level.percent > 0 ? level.percent : -level.shade; }
+
+Level from_scale(int at) {
+    at = std::clamp(at, -kDarkestShade, 100);
+    return {std::max(at, 0), std::max(-at, 0)};
+}
+
 Level step_level(Level from, int change, bool below) {
-    const int at = from.percent > 0 ? from.percent : -from.shade;
-    const int to = std::clamp(at + change, below ? -kDarkestShade : 0, 100);
-    return {std::max(to, 0), std::max(-to, 0)};
+    const int to = on_scale(from) + change;
+    return from_scale(below ? to : std::max(to, 0));
 }
 
 int shade_alpha(int shade) {

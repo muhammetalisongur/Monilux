@@ -78,6 +78,12 @@ std::vector<std::string> Settings::keys(std::string_view section) const {
     return result;
 }
 
+std::vector<std::string> Settings::sections() const {
+    std::vector<std::string> result;
+    for (const auto& [name, values] : sections_) result.push_back(name);
+    return result;
+}
+
 void Settings::erase_section(std::string_view section) {
     if (const auto s = sections_.find(section); s != sections_.end()) sections_.erase(s);
 }

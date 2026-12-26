@@ -40,6 +40,7 @@ TEST_CASE("only inputs with a name are offered at a glance, and only as a choice
     CHECK(named_inputs({0x11, 0x31, 0x0F}) == std::vector<std::uint8_t>{0x11, 0x0F});
     CHECK(named_inputs({0x11, 0x31, 0x41}).empty());
     CHECK(named_inputs({}).empty());
+    CHECK(named_inputs({0x11, 0x31, 0x41}, {0x31}) == std::vector<std::uint8_t>{0x11, 0x31});
 }
 
 TEST_CASE("the model is read from the display id") {

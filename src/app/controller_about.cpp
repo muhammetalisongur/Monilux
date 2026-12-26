@@ -62,28 +62,35 @@ void Controller::on_update(std::unique_ptr<std::string> found) {
 
 // The old file is kept beside the new one.
 void Controller::reset_settings() {
+    Settings fresh;
+    fresh.set("general", "welcomed", "1");
+    fresh.set("schedule", "entries", "none");
+    replace_settings(fresh);
+}
+
+void Controller::replace_settings(const Settings& next) {
+    end_idle();
     // Whatever a feature is holding is given back first.
     if (focus_) set_focus_mode(false);
+    battery_wanted_ = false;
     restore_held();
     wake_profile_screens();
     backup_settings();
-    settings_ = Settings{};
-    settings_.set("general", "welcomed", "1");
-    settings_.set("schedule", "entries", "none");
+    settings_ = next;
     save_settings(settings_);
     cancel_ramp();
-    linked_ = false;
+    linked_ = settings_.get_int("flyout", "linked", 0) != 0;
+    paused_ = false;
+    shades_.clear();
     apply_language();
-    apply_key_settings();
     apply_monitor_settings();
-    watch_programs();
+    battery_wanted_ = on_battery_;
+    features_changed();
     arm_break();
     arm_idle();
     update_icon();
-    refresh();
     details_requested_ = false;  // what the monitors can do was forgotten too
     load_details();
-    run_schedule();
 }
 
 void Controller::about_page(std::vector<Item>& items) {
@@ -116,6 +123,8 @@ void Controller::about_page(std::vector<Item>& items) {
     welcome.quiet = true;
     welcome.clicked = [this] { show_welcome(); };
     items.push_back(welcome);
+
+    transfer_rows(items);
 
     Item reset = make(Item::Kind::action, L"about.reset", tr("reset"));
     reset.detail = tr("reset_detail");

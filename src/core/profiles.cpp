@@ -73,6 +73,7 @@ ProfileMonitor profile_monitor(const Settings& settings, int id, const std::stri
     ProfileMonitor result;
     result.off = settings.get_int(section, "off:" + monitor, 0) != 0;
     result.level = percent(settings, section, "level:" + monitor);
+    if (result.level == 0) result.shade = percent(settings, section, "shade:" + monitor);
     result.contrast = percent(settings, section, "contrast:" + monitor);
     result.volume = percent(settings, section, "volume:" + monitor);
     if (const int input = settings.get_int(section, "input:" + monitor, -1); input >= 0) result.input = input;
@@ -86,6 +87,7 @@ void set_profile_monitor(Settings& settings, int id, const std::string& monitor,
     };
     put("off:", wanted.off ? std::optional<int>(1) : std::nullopt);
     put("level:", wanted.level);
+    put("shade:", wanted.level == 0 && wanted.shade.value_or(0) > 0 ? wanted.shade : std::nullopt);
     put("contrast:", wanted.contrast);
     put("volume:", wanted.volume);
     put("input:", wanted.input);
@@ -105,7 +107,10 @@ bool profile_has_content(const Settings& settings, int id) {
 ProfileMonitor values_to_return(const ProfileMonitor& wanted, const ProfileMonitor& now) {
     ProfileMonitor result;
     if (wanted.off) return result;  // switched back on, it shows what it showed
-    if (wanted.level) result.level = now.level;
+    if (wanted.level) {
+        result.level = now.level;
+        result.shade = now.shade;
+    }
     if (wanted.contrast) result.contrast = now.contrast;
     if (wanted.volume) result.volume = now.volume;
     if (wanted.input) result.input = now.input;
@@ -113,7 +118,10 @@ ProfileMonitor values_to_return(const ProfileMonitor& wanted, const ProfileMonit
 }
 
 void keep_first(ProfileMonitor& kept, const ProfileMonitor& later) {
-    if (!kept.level) kept.level = later.level;
+    if (!kept.level) {
+        kept.level = later.level;
+        kept.shade = later.shade;
+    }
     if (!kept.contrast) kept.contrast = later.contrast;
     if (!kept.volume) kept.volume = later.volume;
     if (!kept.input) kept.input = later.input;
@@ -215,6 +223,16 @@ std::optional<int> profile_for_app(const Settings& settings, std::string_view pr
 bool any_profile_apps(const Settings& settings) {
     const auto ids = profile_ids(settings);
     return std::any_of(ids.begin(), ids.end(), [&](int id) { return !settings.get(profile_section(id), "apps").empty(); });
+}
+
+bool profile_here_only(const Settings& settings, int id) {
+    const std::string section = profile_section(id);
+    return settings.get_int(section, "here_only", 0) != 0 && !settings.get(section, "apps").empty();
+}
+
+bool any_profile_here_only(const Settings& settings) {
+    const auto ids = profile_ids(settings);
+    return std::any_of(ids.begin(), ids.end(), [&](int id) { return profile_here_only(settings, id); });
 }
 
 }  // namespace monilux

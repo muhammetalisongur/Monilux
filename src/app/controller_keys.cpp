@@ -188,8 +188,7 @@ bool Controller::run_step(const ShortcutStep& step) {
             step_monitor(monitor, step.action == Action::up ? step.amount : -step.amount);
             continue;
         }
-        monitor.percent = step.amount;
-        write(monitor);
+        set_level(monitor, step.amount);
     }
     if (wanted.empty()) move_panel(linked_level());
     update_icon();
@@ -227,7 +226,7 @@ std::wstring Controller::step_name(const ShortcutStep& step) const {
     case Action::set:
     case Action::contrast:
     case Action::volume: name += percent; break;
-    case Action::input: if (step.amount) name += L": " + input_name(static_cast<std::uint8_t>(step.amount)); break;
+    case Action::input: if (step.amount) name += L": " + input_label(widen(step.monitor), static_cast<std::uint8_t>(step.amount)); break;
     case Action::night: name += L": " + tr(step.amount == 0 ? "switch_over" : step.amount == 1 ? "turn_on" : "turn_off"); break;
     case Action::theme: name += L": " + tr(step.amount == 0 ? "switch_over" : step.amount == 1 ? "theme_light" : "theme_dark"); break;
     case Action::profile: if (step.amount) name += L": " + profile_name(step.amount); break;
@@ -523,7 +522,7 @@ void Controller::step_rows(std::vector<Item>& items, const Shortcut& shortcut, s
         for (const MonitorDetails& details : details_) {
             if (narrow(details.id) != step.monitor) continue;
             for (const std::uint8_t input : details.inputs) {
-                names.push_back(input_name(input));
+                names.push_back(input_label(details.id, input));
                 values.push_back(input);
             }
         }

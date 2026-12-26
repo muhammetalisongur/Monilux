@@ -173,6 +173,9 @@ one of them is in front. The taskbar, Start and the task switcher do not count a
 temporary profile changed comes back after it, also when Monilux or Windows is closed.
 Automatic changes pause while a full-screen application is in front (can be turned off).
 
+Brought up by a program, a profile can keep to the screen the program is on (clones included).
+A window dragged to another screen gives the first one its values back.
+
 ### Focus mode and breaks
 Focus mode keeps the screen with the window in front bright and dims the others; it follows
 foreground changes reported by Windows. The break reminder is one timer and one notification,
@@ -199,7 +202,7 @@ it off, back on after some seconds, and returns to sleep if it did not answer.
 
 ### Features
 Every part of Monilux can be turned off on the Features page: schedule, theme, wallpaper, night
-light, profiles, shortcuts, turning monitors off, extra dimming, contrast, volume, input. What is off leaves the
+light, profiles, shortcuts, turning monitors off, extra dimming, contrast, volume, input, light sensor, battery, command line. Those the computer cannot use are not listed. What is off leaves the
 settings, the flyout, the tray menu and the list of key actions, lets go of what it holds and does
 nothing in the background; its settings are kept. The parts of the flyout and of the tray menu
 have switches of their own, shown while the feature they belong to is on. `core/features` lists
@@ -213,6 +216,29 @@ leave it out. The layers and the event hook that keeps them on top exist only wh
 darkened; the Start menu, the mouse pointer and exclusive full-screen programs stay as they are.
 A monitor that never answered over DDC/CI is listed too, and the layer is its brightness. One that
 has answered before is only asleep or off, and is not. Screens that are clones share a layer.
+
+Brightness and dimming are one scale, -100 .. 100 (`core/shade`). The schedule, its gradual
+change, profiles, keys and the command line all move on it; a dimming value counts only at 0 %.
+
+### Light in the room and battery
+`platform/light_sensor` gets events from the Windows light sensor (at most one in two seconds),
+`core/ambient` turns lux into a level along a logarithm between two chosen ends. A level is set
+when it differs by 8 points from the last one and the light has stayed for 1.5 s, so a change by
+hand holds until the light really changes. It drives external monitors only and excludes the
+schedule: turning one on turns the other off. The row exists only where there is a sensor.
+
+On battery a chosen profile is held and given back when plugged in. A program's profile goes
+over it; a profile chosen by hand ends it. Source: `WM_POWERBROADCAST`.
+
+### Command line
+A start with arguments parses them (`core/command`), sends them by `WM_COPYDATA` to the running
+Monilux, which parses them again (4 KB at most), looks everything up before doing anything, and
+answers with a text and the exit code.
+
+### Settings to a file and back
+The file is `settings.ini` without what only counts here. Read back, monitors that are not
+connected hand their settings to connected ones of the same model; the consent to VCP codes is
+never taken from a file. The question shows what changes, and the old file stays as a backup.
 
 ### Factory values
 A monitor's card has a button that gives its factory values back. VCP 0x05 (brightness and

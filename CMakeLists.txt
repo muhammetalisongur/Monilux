@@ -11,6 +11,9 @@ add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
 add_library(monilux_core STATIC
     src/core/features.cpp
     src/core/shade.cpp
+    src/core/ambient.cpp
+    src/core/command.cpp
+    src/core/transfer.cpp
     src/core/flyout_layout.cpp
     src/core/i18n.cpp
     src/core/key_binding.cpp
@@ -67,6 +70,12 @@ add_executable(Monilux WIN32
     src/app/controller_focus.cpp
     src/app/controller_features.cpp
     src/app/controller_dimming.cpp
+    src/app/controller_ambient.cpp
+    src/platform/light_sensor.cpp
+    src/app/controller_commands.cpp
+    src/app/controller_transfer.cpp
+    src/app/command_client.cpp
+    src/platform/files.cpp
     src/app/controller_factory.cpp
     src/app/controller_keys.cpp
     src/platform/appearance.cpp
@@ -101,7 +110,7 @@ add_executable(Monilux WIN32
     res/monilux.manifest)
 set_source_files_properties(${GENERATED_DIR}/tray-icons.rc PROPERTIES HEADER_FILE_ONLY ON)
 target_include_directories(Monilux PRIVATE ${GENERATED_DIR})
-target_link_libraries(Monilux PRIVATE monilux_core comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 powrprof shcore shell32 shlwapi uiautomationcore wbemuuid windowsapp winhttp wtsapi32)
+target_link_libraries(Monilux PRIVATE monilux_core cfgmgr32 comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 powrprof shcore shell32 shlwapi uiautomationcore wbemuuid windowsapp winhttp wtsapi32)
 target_link_options(Monilux PRIVATE "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
 
 enable_testing()
@@ -109,6 +118,9 @@ add_executable(monilux_tests
     tests/test_main.cpp
     tests/test_features.cpp
     tests/test_shade.cpp
+    tests/test_ambient.cpp
+    tests/test_command.cpp
+    tests/test_transfer.cpp
     tests/test_flyout_layout.cpp
     tests/test_i18n.cpp
     tests/test_text_edit.cpp

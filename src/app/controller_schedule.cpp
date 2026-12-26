@@ -14,7 +14,6 @@
 namespace monilux {
 namespace {
 
-constexpr UINT kRampStepMs = 150;
 constexpr int kRampSteps = 20;  // three seconds
 constexpr const char* kEventLabels[kSunEvents] = {"dawn",         "sunrise", "solar_noon", "golden_hour",
                                                   "sunset_start", "sunset",  "dusk",       "night"};
@@ -82,8 +81,10 @@ void Controller::apply_entry(const ScheduleEntry& entry) {
     cancel_ramp();
     gate_.changed();
     for (const MonitorState& monitor : state_.monitors) {
-        const int target = own ? entry_level(settings_, entry, narrow(monitor.id)) : entry.level;
-        if (target != monitor.percent) ramp_.push_back({monitor.id, monitor.percent, target});
+        const std::string id = narrow(monitor.id);
+        const Level level = own ? Level{entry_level(settings_, entry, id), entry_shade(settings_, entry, id)} : Level{entry.level, entry.shade};
+        const int target = on_scale(level), now = on_scale({monitor.percent, shade_of(monitor)});
+        if (target != now) ramp_.push_back({monitor.id, now, target});
     }
     ramp_step_ = 0;
     ramp_common_ = entry.level;
@@ -102,13 +103,12 @@ void Controller::step_ramp() {
     for (const Ramp& ramp : ramp_) {
         for (MonitorState& monitor : state_.monitors) {
             if (monitor.id != ramp.id) continue;
-            monitor.percent = ramp.from + (ramp.to - ramp.from) * ramp_step_ / kRampSteps;
-            write(monitor);
+            set_level(monitor, ramp.from + (ramp.to - ramp.from) * ramp_step_ / kRampSteps);
         }
     }
     const bool done = ramp_step_ >= kRampSteps;
     if (done) {
-        move_panel(ramp_common_);
+        if (ramp_common_ >= 0) move_panel(ramp_common_);
         cancel_ramp();
     }
     update_icon();
@@ -135,12 +135,18 @@ void Controller::pause_schedule(bool paused) {
 }
 
 void Controller::sun_page(std::vector<Item>& items) {
+    light_rows(items);
+    if (!has(Feature::schedule)) return;
     Item enabled = make(Item::Kind::toggle, L"schedule.enabled", tr("schedule_auto"));
     enabled.on = schedule_on();
     if (!enabled.on) enabled.detail = tr("schedule_off");
     enabled.icon = L'\uE787';
     enabled.toggled = [this](bool on) {
         settings_.set("schedule", "enabled", on ? "1" : "0");
+        if (on && light_on()) {
+            settings_.set("light", "auto", "0");
+            watch_room_light();
+        }
         paused_ = false;
         cancel_ramp();
         reapply_schedule();
@@ -244,10 +250,10 @@ void Controller::entry_rows(std::vector<Item>& items) {
         std::wstring levels;
         if (own) {
             for (const MonitorState& monitor : state_.monitors) {
-                levels += (levels.empty() ? L"" : L" / ") + std::to_wstring(entry_level(settings_, entry, narrow(monitor.id))) + L"%";
+                levels += (levels.empty() ? L"" : L" / ") + level_text(entry_level(settings_, entry, narrow(monitor.id)), entry_shade(settings_, entry, narrow(monitor.id)));
             }
         } else {
-            levels = std::to_wstring(entry.level) + L"%";
+            levels = level_text(entry.level, entry.shade);
         }
         summary += L"  ·  " + levels;
         if (entry.event && !place) summary = tr("needs_location");
@@ -290,21 +296,53 @@ void Controller::entry_rows(std::vector<Item>& items) {
             level.joined = true;
             level.level = entry.level;
             level.changed = [this, entry = entry](int value) mutable {
+                const bool shaded = entry.shade > 0 && value > 0;
                 entry.level = value;
+                if (shaded) entry.shade = 0;
                 save_entry(settings_, entry);
                 save_settings(settings_);
+                if (shaded) settings_window_.refresh();
             };
             items.push_back(level);
+            if (has(Feature::dimming)) {
+                Item shade = make(Item::Kind::slider, L"entry.shade" + suffix, tr("dimming"));
+                shade.joined = true;
+                shade.detail = tr("dimming_detail");
+                shade.level = entry.shade;
+                shade.changed = [this, entry = entry](int value) mutable {
+                    const bool lit = entry.level > 0 && value > 0;
+                    entry.shade = value;
+                    if (lit) entry.level = 0;
+                    save_entry(settings_, entry);
+                    save_settings(settings_);
+                    if (lit) settings_window_.refresh();
+                };
+                items.push_back(shade);
+            }
         } else {
             for (const MonitorState& monitor : state_.monitors) {
                 Item level = make(Item::Kind::slider, L"entry.level" + suffix + L"." + monitor.id, monitor.label);
                 level.joined = true;
                 level.level = entry_level(settings_, entry, narrow(monitor.id));
                 level.changed = [this, id = entry.id, monitor = narrow(monitor.id)](int value) {
+                    const bool zero = settings_.get_int(entry_section(id), "level:" + monitor, -1) == 0;
                     set_entry_level(settings_, id, monitor, value);
+                    if (value > 0) set_entry_shade(settings_, id, monitor, 0);
                     save_settings(settings_);
+                    if (zero != (value == 0)) settings_window_.refresh();  // its dimming comes or goes
                 };
                 items.push_back(level);
+                if (!has(Feature::dimming) || monitor.software || level.level > 0) continue;
+                Item shade = make(Item::Kind::slider, L"entry.shade" + suffix + L"." + monitor.id, tr("dimming"));
+                shade.joined = true;
+                shade.detail = monitor.label;
+                shade.level = entry_shade(settings_, entry, narrow(monitor.id));
+                shade.changed = [this, id = entry.id, monitor = narrow(monitor.id)](int value) {
+                    set_entry_level(settings_, id, monitor, 0);
+                    set_entry_shade(settings_, id, monitor, value);
+                    save_settings(settings_);
+                };
+                items.push_back(shade);
             }
         }
         Item remove = make(Item::Kind::action, L"entry.remove" + suffix);

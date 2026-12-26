@@ -13,6 +13,7 @@ void Controller::features_page(std::vector<Item>& items) {
         item.id = L"feature." + widen(info.key);
         item.label = tr(info.label);
         item.icon = info.icon;
+        if (info.group == FeatureGroup::application) item.detail = tr((std::string("about_") + info.key).c_str());
         item.on = has(info.feature);
         item.toggled = [this, feature = info.feature](bool on) {
             set_feature_on(settings_, feature, on);
@@ -54,7 +55,7 @@ void Controller::features_page(std::vector<Item>& items) {
 
     heading(L"h.parts", "features_parts");
     for (const FeatureInfo& info : all_features()) {
-        if (info.group == FeatureGroup::application && (!info.parent || has(*info.parent))) items.push_back(row(info));
+        if (info.group == FeatureGroup::application && (!info.parent || has(*info.parent)) && feature_possible(info.feature)) items.push_back(row(info));
     }
     comfort_rows(items);
     idle_rows(items);
@@ -75,6 +76,9 @@ void Controller::features_changed() {
         cancel_ramp();
         paused_ = false;
     }
+    if (!has(Feature::battery) && battery_profile_) restore_held();
+    use_battery_profile();
+    watch_room_light();
     apply_key_settings();
     watch_programs();
     run_schedule();

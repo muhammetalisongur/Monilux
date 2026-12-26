@@ -19,6 +19,7 @@ void remove_profile(Settings& settings, int id);
 struct ProfileMonitor {
     bool off = false;
     std::optional<int> level, contrast, volume, input;
+    std::optional<int> shade;  // extra dimming, only with a level of 0 %
     bool touches() const { return off || level || contrast || volume || input; }
 };
 
@@ -61,5 +62,8 @@ void add_profile_app(Settings& settings, int id, std::string_view program);
 void remove_profile_app(Settings& settings, int id, std::string_view program);
 std::optional<int> profile_for_app(const Settings& settings, std::string_view program);
 bool any_profile_apps(const Settings& settings);
+// Brought up by a program, it changes only the screen the program is on.
+bool profile_here_only(const Settings& settings, int id);
+bool any_profile_here_only(const Settings& settings);
 
 }  // namespace monilux

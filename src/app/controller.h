@@ -10,6 +10,7 @@
 #include "app/monitor_service.h"
 #include "app/tray.h"
 #include "app/tray_icons.h"
+#include "core/command.h"
 #include "core/features.h"
 #include "core/monitor_prefs.h"
 #include "core/profiles.h"
@@ -31,10 +32,13 @@ namespace monilux {
 inline constexpr UINT kSearchMessage = WM_APP + 13;
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
 inline constexpr UINT kUpdateMessage = WM_APP + 16;
-inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8, kBreakTimer = 9;
+inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8, kBreakTimer = 9, kLightTimer = 10;
+inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
 inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
+inline constexpr UINT kTransferMessage = WM_APP + 21;  // WPARAM: 0 save the settings to a file, 1 read them
+inline constexpr UINT kLightMessage = WM_APP + 22;  // WPARAM: tenths of a lux
 inline constexpr UINT kFactoryMessage = WM_APP + 20;  // a monitor was given its factory values
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
@@ -69,6 +73,8 @@ private:
     // Darkening below 0 %, controller_dimming.cpp.
     int shade_of(const MonitorState& monitor) const;
     void set_shade(const std::wstring& id, int shade);  // by hand; its brightness goes to 0 %
+    void set_level(MonitorState& monitor, int at);  // on the scale that goes on below 0 %, and written
+    std::wstring level_text(int percent, int shade) const;
     void step_monitor(MonitorState& monitor, int change);  // on below 0 %, and written
     void sync_shades();  // the layers follow the levels
     void take_software_monitors();  // of a fresh reading: those that stay, with their levels
@@ -131,11 +137,29 @@ private:
     void on_update(std::unique_ptr<std::string> found);
     void ask_reset();
     void reset_settings();
+    void replace_settings(const Settings& next);  // the old file is kept as a backup
+    // controller_transfer.cpp
+    void transfer_rows(std::vector<Item>& items);
+    void transfer(bool import);
+    void ask_import(Settings next);
+    // controller_commands.cpp
+    bool on_command(HWND from, const COPYDATASTRUCT& data);
+    CommandResult run_command(const std::vector<std::string>& arguments, std::string& answer);
 
     // controller_features.cpp
     bool has(Feature feature) const { return feature_on(settings_, feature); }
     void features_page(std::vector<Item>& items);
     void features_changed();  // stops or starts what depends on them
+    // controller_ambient.cpp
+    bool feature_possible(Feature feature) const;  // this computer has what it needs
+    bool light_on() const;
+    void watch_room_light();
+    void on_light(double lux);
+    void apply_light();
+    void light_rows(std::vector<Item>& items);
+    void on_power();
+    void use_battery_profile();
+    void battery_row(std::vector<Item>& items);
     // controller_factory.cpp
     void factory_rows(std::vector<Item>& items, const MonitorState& monitor);
     void ask_factory_reset(const std::wstring& id);
@@ -157,6 +181,8 @@ private:
     void day_night_rows(std::vector<Item>& items);
     void appearance_again();
     // controller_profiles.cpp
+    std::wstring input_label(const std::wstring& monitor, std::uint8_t input) const;  // its own name first
+    std::vector<std::uint8_t> panel_inputs(const MonitorDetails& details) const;
     std::wstring profile_name(int id) const;
     bool profile_saved(int id) const;
     void capture_profile(int id);
@@ -172,7 +198,8 @@ private:
     void shut_down();  // what Monilux changed for now is given back
     // What a monitor shows apart from idle dimming and focus mode.
     int resting_level(const MonitorState& monitor) const;
-    void changed_by_hand(const std::vector<std::wstring>& ids);    void forget_held();
+    void changed_by_hand(const std::vector<std::wstring>& ids);
+    void forget_held();
     void watch_programs();
     // controller_focus.cpp
     void set_focus_mode(bool on);
@@ -292,7 +319,7 @@ private:
         int from = 0, to = 0;
     };
     std::vector<Ramp> ramp_;     // a gradual change under way
-    int ramp_step_ = 0, ramp_common_ = 0;
+    int ramp_step_ = 0, ramp_common_ = 0;  // common: for the panel, -1 to leave it
     std::set<std::wstring> open_;  // sections that are unfolded
     std::jthread locating_;
     std::jthread checking_thread_;
@@ -304,11 +331,20 @@ private:
     struct Held {
         std::vector<std::pair<std::wstring, ProfileMonitor>> monitors;
         std::optional<bool> night, light;
+        bool here_only = false;  // of one screen: the common level was not touched
     };
     std::optional<Held> held_;
     std::vector<std::wstring> profile_off_;  // monitors a profile switched off
     int active_profile_ = 0;                 // 0 after any change by hand or by the schedule
     int app_profile_ = 0;                    // brought up by the program in front
+    std::vector<std::wstring> app_screens_;  // it changes only these; empty: all
+    bool on_battery_ = false, battery_wanted_ = false;  // wanted: until something else is chosen by hand
+    int battery_profile_ = 0;                // in force, or on its way, because of the battery
+    double light_lux_ = 0;
+    int light_level_ = -1, light_target_ = -1;  // last set by the room's light, and what it asks for
+    bool transferring_ = false;              // a file dialog is open
+    std::wstring transfer_row_;              // where the last one reported to
+    std::string transfer_status_;            // a string key
     int pending_profile_ = 0;                // waiting for fresh values before it is applied
     bool pending_hold_ = false;
     bool focus_after_unlock_ = false;

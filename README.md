@@ -10,9 +10,12 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
 - Darker than the monitor goes by itself, and dimming for monitors without DDC/CI.
 - Back to a monitor's factory values, after showing what will change.
 - Every feature, and every part of the panel and the menu, can be turned off.
-- Schedule by the sun or the clock, idle dimming, night light and light / dark theme.
+- Schedule by the sun or the clock, or the light in the room where the computer has a sensor;
+  idle dimming, night light and light / dark theme.
 - Profiles: per monitor brightness, contrast, volume, input or off; for a while, or while a
-  chosen program is in front; from the flyout or a key.
+  chosen program is in front (all screens, or only the one it is on), or on battery; from the
+  flyout or a key.
+- Inputs with names of your own, settings to a file and back, and a command line.
 - Focus mode, which keeps only the screen in use bright, and a break reminder.
 - Selected monitors off on lock and back on unlock.
 - Keyboard and screen reader access; English, Turkish, German, French, Spanish, Portuguese
@@ -20,6 +23,20 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
 
 Monitors are found at run time. Some need DDC/CI switched on in their own menu, and some
 docks and adapters do not pass it through.
+
+## Command line
+
+Hands a command to the running Monilux, for scripts and button decks.
+
+```
+Monilux.exe --set 40
+Monilux.exe --monitor "BenQ" --dim 30
+Monilux.exe --profile Film
+Monilux.exe --list
+```
+
+`--help` lists everything. Exit codes: 0 done, 1 wrong usage, 2 not running, 3 no such monitor
+or profile, 4 refused (locked, or the feature is turned off).
 
 ## Build
 

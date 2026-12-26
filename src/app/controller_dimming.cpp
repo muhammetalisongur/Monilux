@@ -51,11 +51,21 @@ void Controller::set_shade(const std::wstring& id, int shade) {
 }
 
 void Controller::step_monitor(MonitorState& monitor, int change) {
-    const Level to = step_level({monitor.percent, shade_of(monitor)}, change, has(Feature::dimming) && !monitor.software);
+    set_level(monitor, on_scale({monitor.percent, shade_of(monitor)}) + change);
+}
+
+void Controller::set_level(MonitorState& monitor, int at) {
+    const Level to = from_scale(has(Feature::dimming) && !monitor.software ? at : std::max(at, 0));
     monitor.percent = to.percent;
     if (to.shade > 0) shades_[monitor.id] = to.shade;
     else shades_.erase(monitor.id);
     write(monitor);
+}
+
+std::wstring Controller::level_text(int percent, int shade) const {
+    std::wstring text = std::to_wstring(percent) + L"%";
+    if (percent == 0 && shade > 0 && has(Feature::dimming)) text += L" + " + tr("dimming_short") + L" " + std::to_wstring(shade) + L"%";
+    return text;
 }
 
 // A monitor that has ever answered over DDC/CI is only asleep or switched off now: it is not

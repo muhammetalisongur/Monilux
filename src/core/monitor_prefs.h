@@ -21,7 +21,9 @@ std::string monitor_model(std::string_view id);
 
 // Name of an input source value (VCP 0x60).
 std::wstring input_name(std::uint8_t code);
-// The inputs worth offering at a glance: those with a name, and only where there is a choice.
-std::vector<std::uint8_t> named_inputs(const std::vector<std::uint8_t>& inputs);
+bool has_input_name(std::uint8_t code);  // else only its number is known
+// The inputs worth offering at a glance: those with a name, theirs or the user's (`own`),
+// and only where there is a choice.
+std::vector<std::uint8_t> named_inputs(const std::vector<std::uint8_t>& inputs, const std::vector<std::uint8_t>& own = {});
 
 }  // namespace monilux

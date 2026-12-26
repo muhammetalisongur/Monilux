@@ -89,6 +89,7 @@ public:
     void ask(Question question);
     void captured_key(unsigned key, unsigned modifiers);  // ignored unless a key is being chosen
     void close();
+    HWND handle() const { return window_; }
 
 private:
     struct Placed {

@@ -46,10 +46,12 @@ std::wstring input_name(std::uint8_t code) {
     }
 }
 
-std::vector<std::uint8_t> named_inputs(const std::vector<std::uint8_t>& inputs) {
+bool has_input_name(std::uint8_t code) { return !input_name(code).starts_with(L"0x"); }
+
+std::vector<std::uint8_t> named_inputs(const std::vector<std::uint8_t>& inputs, const std::vector<std::uint8_t>& own) {
     std::vector<std::uint8_t> named;
     for (const std::uint8_t input : inputs) {
-        if (!input_name(input).starts_with(L"0x")) named.push_back(input);
+        if (has_input_name(input) || std::find(own.begin(), own.end(), input) != own.end()) named.push_back(input);
     }
     if (named.size() < 2) named.clear();
     return named;

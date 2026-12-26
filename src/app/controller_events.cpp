@@ -11,6 +11,7 @@
 
 #include "app/language.h"
 #include "core/profiles.h"
+#include "platform/light_sensor.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -52,13 +53,16 @@ void Controller::start_events() {
     apply_key_settings();
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);
     run_schedule();
+    watch_room_light();
+    on_power();
 }
 
 void Controller::stop_events() {
+    watch_light(false, window_, kLightMessage);
     WTSUnRegisterSessionNotification(window_);
     keys_.reset();
     end_idle();
-    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer}) KillTimer(window_, timer);
+    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer, kLightTimer}) KillTimer(window_, timer);
 }
 
 // With a panel in use Windows moves it itself and its events bring the others along.
@@ -128,6 +132,7 @@ void Controller::on_lock(bool locked) {
     if (!locked) {
         arm_break();  // the time away was the break
         run_schedule();
+        use_battery_profile();
         if (std::exchange(focus_after_unlock_, false)) set_focus_mode(true);
     }
 }
@@ -223,6 +228,7 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         return false;
     case WM_POWERBROADCAST:
         if (wparam == PBT_APMRESUMEAUTOMATIC) run_schedule();
+        if (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMPOWERSTATUSCHANGE) on_power();
         return false;
     case WM_TIMER:
         if (wparam == kIdleTimer) {
@@ -234,6 +240,8 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
             on_break_timer();
         } else if (wparam == kProfileTimer) {
             restore_held();
+        } else if (wparam == kLightTimer) {
+            apply_light();
         } else if (wparam == kRampTimer) {
             step_ramp();
         } else if (wparam == kSunTimer) {
@@ -257,6 +265,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         // already know is not news.
         if (message == kPanelEvent && state_.panel == static_cast<int>(wparam)) return true;
         on_panel_level(static_cast<int>(wparam));
+        return true;
+    case kLightMessage:
+        on_light(static_cast<double>(wparam) / 10);
         return true;
     case kUpdateMessage:
         on_update(std::unique_ptr<std::string>(reinterpret_cast<std::string*>(lparam)));

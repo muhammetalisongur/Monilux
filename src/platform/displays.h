@@ -1,5 +1,7 @@
 #pragma once
 
+#include <windows.h>
+
 #include <string>
 #include <vector>
 
@@ -15,5 +17,7 @@ struct Display {
 
 // Active display paths only.
 std::vector<Display> active_displays();
+// Ids of the monitors that show the screen a window is mostly on: several when they are clones.
+std::vector<std::wstring> monitors_of(HWND window);
 
 }  // namespace monilux
