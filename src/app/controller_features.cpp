@@ -70,6 +70,7 @@ void Controller::features_changed() {
     if (!has(Feature::dimming)) shades_.clear();
     refresh();  // monitors that are only darkened come or go
     sync_shades();
+    if (!has(Feature::present)) set_presenting(false);
     if (!has(Feature::schedule)) {
         cancel_ramp();
         end_hold();

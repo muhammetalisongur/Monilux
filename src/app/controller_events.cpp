@@ -170,7 +170,7 @@ void Controller::run_schedule() {
     // Nothing changes under a game or a film. Looked at again a minute later, only then.
     const bool paused = settings_.get_int("general", "pause_fullscreen", 1) != 0 && full_screen_in_front();
     // A profile that is only for a while is not overwritten by the schedule meanwhile.
-    const std::int64_t wait = paused || dimmed_ || held_ || focus_ ? 60 : std::min(apply_brightness(), apply_appearance());
+    const std::int64_t wait = paused || dimmed_ || held_ || focus_ || presenting_ ? 60 : std::min(apply_brightness(), apply_appearance());
     SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
                         nullptr, 1000);
 }

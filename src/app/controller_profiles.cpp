@@ -362,7 +362,7 @@ void Controller::on_foreground(HWND window) {
     if (focus_) {  // the window that came to the front takes the light with it
         if (!locked_ && !dimmed_) follow_focus(window);
     }
-    if (!has(Feature::profiles)) return;
+    if (!has(Feature::profiles) || presenting_) return;
     const std::wstring program = program_of(window);
     wchar_t window_class[64]{};
     GetClassNameW(window, window_class, 64);

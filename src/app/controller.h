@@ -87,6 +87,11 @@ private:
     void pair_monitor(const std::wstring& id);  // its button in the panel
     FlyoutRow group_row(const std::vector<const MonitorState*>& members) const;
     void group_rows(std::vector<Item>& items);
+    // controller_present.cpp
+    int present_level() const;
+    void set_presenting(bool on);
+    void apply_present_level();
+    void present_rows(std::vector<Item>& items);
     // controller_match.cpp
     bool can_match() const;
     bool matched() const;
@@ -382,6 +387,8 @@ private:
         int from = 0, to = 0, last = 0;
     };
     std::vector<Slow> slow_;  // a change of the schedule that takes minutes
+    std::vector<Slow> present_levels_;  // from: to give back, last: what it was raised to
+    bool presenting_ = false, focus_after_present_ = false;
     std::int64_t slow_start_ = 0, slow_end_ = 0;
     int slow_common_ = -1;
     bool schedule_at_once_ = false;  // its settings were just changed: seen without waiting

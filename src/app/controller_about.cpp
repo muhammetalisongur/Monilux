@@ -73,6 +73,7 @@ void Controller::reset_settings() {
 void Controller::replace_settings(const Settings& next) {
     end_idle();
     // Whatever a feature is holding is given back first.
+    set_presenting(false);
     if (focus_) set_focus_mode(false);
     battery_wanted_ = false;
     restore_held();

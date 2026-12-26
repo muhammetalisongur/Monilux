@@ -30,6 +30,7 @@ constexpr UINT kCommandExit = 2;
 constexpr UINT kCommandSettings = 3;
 constexpr UINT kCommandSkipNight = 4;
 constexpr UINT kCommandFocus = 5;
+constexpr UINT kCommandPresent = 6;
 constexpr UINT kCommandHold = 80;      // plus the choice
 constexpr UINT kCommandAwake = 50;     // plus the choice
 constexpr UINT kCommandProfile = 100;  // plus the profile id
@@ -155,6 +156,8 @@ void Controller::shut_down() {
     battery_wanted_ = false;
     cancel_pending();
     end_idle();
+    focus_after_present_ = false;
+    set_presenting(false);
     if (focus_) set_focus_mode(false);  // the dimmed screens get their levels back
     restore_held();
     // Nobody is left to wake them later.
@@ -614,6 +617,7 @@ void Controller::show_menu(POINT at) {
         if (HMENU hold = hold_menu(kCommandHold)) AppendMenuW(menu, MF_POPUP | (paused_ ? MF_CHECKED : 0u), reinterpret_cast<UINT_PTR>(hold), label.c_str());
     }
     if (has(Feature::menu_focus) && state_.monitors.size() > 1) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
+    if (has(Feature::menu_present)) AppendMenuW(menu, MF_STRING | (presenting_ ? MF_CHECKED : 0u), kCommandPresent, tr("present").c_str());
     if (has(Feature::menu_awake)) awake_menu(menu, kCommandAwake);
     // Saved profiles are one click away.
     bool separated = false;
@@ -715,6 +719,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandExit) DestroyWindow(window_);
         if (LOWORD(wparam) == kCommandSettings) open_settings();
         if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
+        if (LOWORD(wparam) == kCommandPresent) set_presenting(!presenting_);
         if (LOWORD(wparam) == kCommandFocus) set_focus_mode(!focus_);
         if (LOWORD(wparam) >= kCommandHold && LOWORD(wparam) < kCommandProfile) hold_schedule(LOWORD(wparam) - kCommandHold);
         if (LOWORD(wparam) >= kCommandAwake && LOWORD(wparam) < kCommandHold) on_awake_menu(LOWORD(wparam) - kCommandAwake);

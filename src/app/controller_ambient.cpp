@@ -47,7 +47,7 @@ void Controller::apply_light() {
     KillTimer(window_, kLightTimer);
     if (!light_on() || light_target_ < 0) return;
     const bool full = settings_.get_int("general", "pause_fullscreen", 1) != 0 && full_screen_in_front();
-    if (full || locked_ || dimmed_ || held_ || focus_ || state_.monitors.empty()) {
+    if (full || locked_ || dimmed_ || held_ || focus_ || presenting_ || state_.monitors.empty()) {
         SetCoalescableTimer(window_, kLightTimer, kBlockedMs, nullptr, 5000);
         return;
     }
@@ -114,7 +114,7 @@ void Controller::on_power() {
 
 void Controller::use_battery_profile() {
     const int id = settings_.get_int("battery", "profile", 0);
-    if (!battery_wanted_ || battery_profile_ || app_profile_ || locked_ || !has(Feature::battery) || id <= 0) return;
+    if (!battery_wanted_ || battery_profile_ || app_profile_ || locked_ || presenting_ || !has(Feature::battery) || id <= 0) return;
     if (!has(Feature::profiles) || !profile_saved(id)) return;
     battery_profile_ = id;
     apply_profile(id, true);

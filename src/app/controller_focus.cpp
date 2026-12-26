@@ -23,6 +23,10 @@ std::wstring monitor_of(HWND window) {
 
 void Controller::set_focus_mode(bool on) {
     if (on == focus_ || locked_) return;
+    if (on) {
+        focus_after_present_ = false;
+        set_presenting(false);  // the opposite of it
+    }
     focus_ = on;
     watch_programs();
     if (on) {
@@ -81,7 +85,7 @@ void Controller::arm_break() {
 
 void Controller::on_break_timer() {
     // Somebody who has been away has had their break; a full screen is not interrupted.
-    if (!locked_ && idle_milliseconds() < kRestedMs && !full_screen_in_front()) tray_.notify(tr("break_text"));
+    if (!locked_ && !presenting_ && idle_milliseconds() < kRestedMs && !full_screen_in_front()) tray_.notify(tr("break_text"));
     arm_break();
 }
 
@@ -112,6 +116,8 @@ void Controller::comfort_rows(std::vector<Item>& items) {
         level.changed = [this](int value) { store("focus", "level", std::to_string(value)); };
         items.push_back(level);
     }
+
+    present_rows(items);
 
     Item reminder = toggle(L"break.enabled", "break_reminder", "break", "enabled", false, [this] { arm_break(); });
     reminder.detail = tr("break_detail");

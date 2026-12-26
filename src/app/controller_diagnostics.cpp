@@ -88,7 +88,7 @@ std::string Controller::diagnostics() const {
     }
     text += "battery=" + yes(has_battery()) + "\nlight_sensor=" + yes(has_light_sensor()) + "\n";
     text += "panel=" + value_or_none(state_.panel) + "\n";
-    text += "active_profile=" + std::to_string(active_profile_) + "\nheld=" + yes(held_.has_value()) + "\nfocus=" + yes(focus_) +
+    text += "active_profile=" + std::to_string(active_profile_) + "\nheld=" + yes(held_.has_value()) + "\nfocus=" + yes(focus_) + "\npresenting=" + yes(presenting_) +
             "\nidle_dimmed=" + yes(dimmed_) + "\nschedule_paused=" + yes(paused_) + "\n";
 
     for (const MonitorState& monitor : state_.monitors) {

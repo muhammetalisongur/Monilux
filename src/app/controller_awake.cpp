@@ -44,7 +44,7 @@ void Controller::update_awake() {
     if (wanted.mode == AwakeMode::timed) {
         SetTimer(window_, kAwakeTimer, static_cast<UINT>(std::min(wanted.until - now, kLongestWait) * 1000 + 500), nullptr);
     }
-    const bool hold = (wanted.mode != AwakeMode::off || !running_programs().empty()) && !locked_;  // the lock screen may go dark
+    const bool hold = (wanted.mode != AwakeMode::off || !running_programs().empty() || presenting_) && !locked_;  // the lock screen may go dark
     if (hold != awake_) {
         awake_ = hold;
         keep_display_on(hold);
