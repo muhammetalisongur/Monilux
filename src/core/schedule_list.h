@@ -10,6 +10,9 @@
 
 namespace monilux {
 
+enum class Days { all, workdays, weekend };  // the weekend is Saturday and Sunday
+bool on_day(Days days, int weekday);        // 0 is Sunday
+
 // The user's list of brightness changes: each at a clock time or at a moment of the sun.
 struct ScheduleEntry {
     int id = 0;
@@ -17,6 +20,7 @@ struct ScheduleEntry {
     int minute = 12 * 60;           // local time, minutes after midnight
     int level = 50;                 // percent, for monitors without their own
     int shade = 0;                  // extra dimming, only at 0 %
+    Days days = Days::all;
 };
 
 std::string entry_section(int id);  // its section in the settings file
@@ -46,8 +50,8 @@ struct SchedulePlace {
     SunOffsets offsets;
 };
 
-// `second_of_day` is local time. Sun entries are left out without a place.
+// `second_of_day` and `weekday` are local. Sun entries are left out without a place.
 std::optional<ScheduleNow> schedule_now(const std::vector<ScheduleEntry>& entries, std::int64_t now, int second_of_day,
-                                        std::optional<SchedulePlace> place);
+                                        std::optional<SchedulePlace> place, int weekday = 0);
 
 }  // namespace monilux

@@ -118,3 +118,35 @@ TEST_CASE("extra dimming belongs to 0 %, for all monitors or for one") {
     save_entry(settings, entry);
     CHECK(schedule_entries(settings)[0].shade == 0);
 }
+
+TEST_CASE("times for workdays and for the weekend") {
+    CHECK(on_day(Days::weekend, 6));
+    CHECK(on_day(Days::weekend, 0));
+    CHECK(on_day(Days::weekend, -1));  // the day before Sunday
+    CHECK_FALSE(on_day(Days::weekend, 1));
+    CHECK(on_day(Days::workdays, 5));
+    CHECK_FALSE(on_day(Days::workdays, 7));
+    const std::vector<ScheduleEntry> entries{{1, std::nullopt, 7 * 60, 60, 0, Days::workdays}, {2, std::nullopt, 10 * 60, 40, 0, Days::weekend}};
+    const auto at = [&](int weekday, int hour) { return schedule_now(entries, kNoon + (hour - 12) * 3600, hour * 3600, std::nullopt, weekday); };
+    CHECK(at(1, 8)->id == 1);   // Monday morning
+    CHECK(at(6, 8)->id == 1);   // Saturday, not ten yet
+    CHECK(at(6, 11)->id == 2);
+    CHECK(at(1, 6)->id == 2);   // Monday before seven: still Sunday's
+    CHECK(at(5, 8)->wait_seconds == 26 * 3600);  // Friday at eight: until Saturday at ten
+    // Alone on the list it is remembered through the days it is not for.
+    const auto only = schedule_now({entries[1]}, kNoon, 12 * 3600, std::nullopt, 5);
+    CHECK(only->since == kNoon - 5 * 24 * 3600 - 2 * 3600);
+    CHECK(only->wait_seconds == 22 * 3600);
+}
+
+TEST_CASE("the days of an entry are kept") {
+    Settings settings;
+    const int id = add_entry(settings, 420, 60);
+    auto entry = schedule_entries(settings).front();
+    CHECK(entry.days == Days::all);
+    entry.days = Days::weekend;
+    save_entry(settings, entry);
+    CHECK(schedule_entries(settings).front().days == Days::weekend);
+    remove_entry(settings, id);
+    CHECK(settings.get(entry_section(id), "days").empty());
+}

@@ -35,6 +35,11 @@ std::vector<int> entry_ids(const Settings& settings) { return numbers(settings.g
 
 }  // namespace
 
+bool on_day(Days days, int weekday) {
+    const int day = (weekday % 7 + 7) % 7;
+    return days == Days::all || (day == 0 || day == 6) == (days == Days::weekend);
+}
+
 std::string entry_section(int id) { return "entry:" + std::to_string(id); }
 
 std::vector<ScheduleEntry> schedule_entries(const Settings& settings) {
@@ -50,6 +55,8 @@ std::vector<ScheduleEntry> schedule_entries(const Settings& settings) {
         entry.minute = parse_time(settings.get(section, "time")).value_or(12 * 60);
         entry.level = std::clamp(settings.get_int(section, "level", 50), 0, 100);
         entry.shade = entry.level > 0 ? 0 : std::clamp(settings.get_int(section, "shade", 0), 0, 100);
+        const std::string days = settings.get(section, "days");
+        entry.days = days == "workdays" ? Days::workdays : days == "weekend" ? Days::weekend : Days::all;
         entries.push_back(entry);
     }
     return entries;
@@ -59,6 +66,7 @@ void save_entry(Settings& settings, const ScheduleEntry& entry) {
     const std::string section = entry_section(entry.id);
     settings.set(section, "when", entry.event ? kEventNames[static_cast<int>(*entry.event)] : "clock");
     settings.set(section, "time", format_time(entry.minute));
+    settings.set(section, "days", entry.days == Days::workdays ? "workdays" : entry.days == Days::weekend ? "weekend" : "");
     settings.set(section, "level", std::to_string(entry.level));
     settings.set(section, "shade", entry.level == 0 && entry.shade > 0 ? std::to_string(entry.shade) : "");
 }
@@ -79,7 +87,7 @@ void remove_entry(Settings& settings, int id) {
     std::erase(ids, id);
     store_ids(settings, ids);
     // Its section is left empty; ids are never used again.
-    for (const char* key : {"when", "time", "level", "shade"}) settings.set(entry_section(id), key, "");
+    for (const char* key : {"when", "time", "days", "level", "shade"}) settings.set(entry_section(id), key, "");
 }
 
 int entry_level(const Settings& settings, const ScheduleEntry& entry, const std::string& monitor) {
@@ -140,7 +148,7 @@ void migrate_schedule(Settings& settings, const std::vector<std::string>& monito
 }
 
 std::optional<ScheduleNow> schedule_now(const std::vector<ScheduleEntry>& entries, std::int64_t now, int second_of_day,
-                                        std::optional<SchedulePlace> place) {
+                                        std::optional<SchedulePlace> place, int weekday) {
     std::optional<ScheduleNow> result;
     std::optional<std::int64_t> next;
     const auto consider = [&](int id, std::int64_t start) {
@@ -150,18 +158,24 @@ std::optional<ScheduleNow> schedule_now(const std::vector<ScheduleEntry>& entrie
             next = start;
         }
     };
+    const std::int64_t midnight = now - second_of_day;
     for (const ScheduleEntry& entry : entries) {
+        // One that is not for every day may have started, or start next, days away.
+        const int reach = entry.days == Days::all ? 2 : 8;
         if (!entry.event) {
             const std::int64_t today = now - second_of_day + entry.minute * 60;
-            for (int day = -1; day <= 1; ++day) consider(entry.id, today + day * kDay);
+            for (int day = -reach; day <= reach; ++day) {
+                if (on_day(entry.days, weekday + day)) consider(entry.id, today + day * kDay);
+            }
             continue;
         }
         if (!place) continue;
-        for (int day = -2; day <= 2; ++day) {
+        for (int day = -reach; day <= reach; ++day) {
             if (auto start = sun_event(*entry.event, now + day * kDay, place->latitude, place->longitude)) {
                 if (*entry.event <= SunEvent::sunrise) *start += place->offsets.sunrise * 60;
                 else if (*entry.event >= SunEvent::golden_hour) *start += place->offsets.sunset * 60;
-                consider(entry.id, *start);
+                const auto away = static_cast<int>((*start - midnight + 100 * kDay) / kDay - 100);  // rounded down
+                if (on_day(entry.days, weekday + away)) consider(entry.id, *start);
             }
         }
     }

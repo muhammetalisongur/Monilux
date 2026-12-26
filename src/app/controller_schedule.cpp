@@ -72,7 +72,7 @@ std::int64_t Controller::apply_brightness() {
     GetLocalTime(&local);
     const auto entries = schedule_entries(settings_);
     const auto state =
-        schedule_now(entries, unix_now(), local.wHour * 3600 + local.wMinute * 60 + local.wSecond, schedule_place());
+        schedule_now(entries, unix_now(), local.wHour * 3600 + local.wMinute * 60 + local.wSecond, schedule_place(), local.wDayOfWeek);
     if (!state) return wait;
     wait = std::min(wait, state->wait_seconds);
     const std::int64_t applied = std::strtoll(settings_.get("schedule", "applied", "0").c_str(), nullptr, 10);
@@ -393,6 +393,7 @@ void Controller::entry_rows(std::vector<Item>& items) {
         } else {
             levels = level_text(entry.level, entry.shade);
         }
+        if (entry.days != Days::all) summary += L"  ·  " + tr(entry.days == Days::workdays ? "days_work" : "days_weekend");
         summary += L"  ·  " + levels;
         if (entry.event && !place) summary = tr("needs_location");
         if (!section(items, L"entry" + suffix, minute < 24 * 60 ? clock_text(minute) : L"--:--", summary, entry.event ? L'\uE706' : L'\uE823')) continue;
@@ -428,6 +429,16 @@ void Controller::entry_rows(std::vector<Item>& items) {
             };
             items.push_back(time);
         }
+        Item days = make(Item::Kind::choice, L"entry.days" + suffix, tr("days"));
+        days.joined = true;
+        days.options = {tr("days_all"), tr("days_work"), tr("days_weekend")};
+        days.selected = static_cast<int>(entry.days);
+        days.changed = [this, entry = entry](int chosen) mutable {
+            entry.days = static_cast<Days>(std::clamp(chosen, 0, 2));
+            save_entry(settings_, entry);
+            reapply_schedule();
+        };
+        items.push_back(days);
 
         if (!own) {
             Item level = make(Item::Kind::slider, L"entry.level" + suffix, tr("brightness"));
