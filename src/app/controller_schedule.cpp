@@ -16,6 +16,7 @@ namespace monilux {
 namespace {
 
 constexpr int kRampSteps = 20;  // three seconds
+constexpr int kGradual[] = {0, 1, 15, 30, 60};  // off, some seconds, minutes
 constexpr const char* kEventLabels[kSunEvents] = {"dawn",         "sunrise", "solar_noon", "golden_hour",
                                                   "sunset_start", "sunset",  "dusk",       "night"};
 
@@ -56,6 +57,7 @@ std::int64_t Controller::apply_brightness() {
     std::int64_t wait = kLongest;
     // With the schedule off the timer still runs, for the day and night icon.
     if (const auto sun = current_sun(); sun && sun->next) wait = *sun->next - unix_now() + 2;
+    if (!schedule_on()) stop_slow();
     if (!schedule_on() || paused_) return wait;
 
     SYSTEMTIME local;
@@ -67,26 +69,46 @@ std::int64_t Controller::apply_brightness() {
     wait = std::min(wait, state->wait_seconds);
     const std::int64_t applied = std::strtoll(settings_.get("schedule", "applied", "0").c_str(), nullptr, 10);
     if (!state_.monitors.empty() && preset_due(state->since, applied, locked_)) {
+        settings_.set("schedule", "gliding", "");
         for (const ScheduleEntry& entry : entries) {
-            if (entry.id == state->id) apply_entry(entry);
+            if (entry.id == state->id) apply_entry(entry, state->since);
         }
         settings_.set("schedule", "applied", std::to_string(state->since));
+        settings_.set("schedule", "gliding", slow_.empty() ? "" : std::to_string(state->since));
         save_settings(settings_);
+    } else if (!state_.monitors.empty() && !locked_ && slow_.empty() && !settings_.get("schedule", "gliding").empty()) {
+        // Monilux was closed on the way: on from here, in the time that is left.
+        for (const ScheduleEntry& entry : entries) {
+            if (entry.id == state->id) apply_entry(entry, state->since);
+        }
+        if (slow_.empty()) stop_slow();
     }
+    if (!slow_.empty() && !locked_) wait = std::min(wait, step_slow());
     return wait;
 }
 
-void Controller::apply_entry(const ScheduleEntry& entry) {
+void Controller::apply_entry(const ScheduleEntry& entry, std::int64_t since) {
     log_event("schedule: " + std::to_string(entry.level) + " %, dimming " + std::to_string(entry.shade));
     active_profile_ = 0;
     const bool own = settings_.get_int("schedule", "per_monitor", 0) != 0;
     cancel_ramp();
+    slow_.clear();
     gate_.changed();
     for (const MonitorState& monitor : state_.monitors) {
         const std::string id = narrow(monitor.id);
+        // Changed by hand on the way, before Monilux was closed.
+        if (const std::string way = settings_.get("schedule", "gliding"); !way.empty() && settings_.get(monitor_section(monitor.id), "kept") == way) continue;
         const Level level = own ? Level{entry_level(settings_, entry, id), entry_shade(settings_, entry, id)} : Level{entry.level, entry.shade};
         const int target = on_scale(level), now = on_scale({monitor.percent, shade_of(monitor)});
         if (target != now) ramp_.push_back({monitor.id, now, target});
+    }
+    slow_start_ = unix_now();
+    slow_end_ = since + gradual_minutes() * 60;
+    if (!schedule_at_once_ && !ramp_.empty() && slow_end_ > slow_start_) {
+        for (const Ramp& way : ramp_) slow_.push_back({way.id, way.from, way.to, way.from});
+        slow_common_ = entry.level;
+        ramp_.clear();
+        return;
     }
     ramp_step_ = 0;
     ramp_common_ = entry.level;
@@ -118,6 +140,56 @@ void Controller::step_ramp() {
     settings_window_.refresh();
 }
 
+int Controller::gradual_minutes() const {
+    const int value = settings_.get_int("schedule", "gradual", 0);
+    return value > 1 ? std::min(value, 180) : 0;
+}
+
+// A monitor whose level was changed by anything else keeps it. What only borrows the levels, like
+// dimming when idle, has given them back before the schedule runs again.
+std::int64_t Controller::step_slow() {
+    const std::int64_t now = unix_now();
+    std::int64_t wait = std::max<std::int64_t>(1, slow_end_ - now);
+    bool moved = false;
+    const std::size_t before = slow_.size();
+    std::erase_if(slow_, [&](Slow& way) {
+        const auto monitor = std::find_if(state_.monitors.begin(), state_.monitors.end(), [&](const auto& found) { return found.id == way.id; });
+        if (monitor == state_.monitors.end()) return false;  // may come back
+        if (on_scale({monitor->percent, shade_of(*monitor)}) != way.last) {
+            settings_.set(monitor_section(way.id), "kept", settings_.get("schedule", "gliding"));
+            return true;
+        }
+        const int level = glide_level(way.from, way.to, slow_start_, slow_end_, now);
+        if (level != way.last) {
+            gate_.changed();
+            set_level(*monitor, level);
+            way.last = on_scale({monitor->percent, shade_of(*monitor)});
+            moved = true;
+        }
+        wait = std::min(wait, glide_wait(way.from, way.to, slow_start_, slow_end_, now));
+        return false;
+    });
+    if (slow_.size() != before) {
+        slow_common_ = -1;
+        save_settings(settings_);
+    }
+    if (now >= slow_end_ && slow_common_ >= 0) move_panel(slow_common_);
+    if (now >= slow_end_ || slow_.empty()) stop_slow();
+    if (moved) {
+        update_icon();
+        flyout_.update(rows(), linked_);
+        settings_window_.refresh();
+    }
+    return wait;
+}
+
+void Controller::stop_slow() {
+    slow_.clear();
+    if (settings_.get("schedule", "gliding").empty()) return;
+    settings_.set("schedule", "gliding", "");
+    save_settings(settings_);
+}
+
 // A change by hand ends a gradual one where it is.
 void Controller::cancel_ramp() {
     KillTimer(window_, kRampTimer);
@@ -126,7 +198,9 @@ void Controller::cancel_ramp() {
 
 void Controller::reapply_schedule() {
     store("schedule", "applied", "0");
+    schedule_at_once_ = true;
     run_schedule();
+    schedule_at_once_ = false;
 }
 
 void Controller::pause_schedule(bool paused) {
@@ -176,8 +250,17 @@ void Controller::sun_page(std::vector<Item>& items) {
             items.push_back(toggle(L"schedule.per_monitor", "per_monitor", "schedule", "per_monitor", false,
                                    [this] { reapply_schedule(); }));
         }
-        Item gradual = toggle(L"schedule.gradual", "gradual", "schedule", "gradual", false);
+        Item gradual = make(Item::Kind::choice, L"schedule.gradual", tr("gradual"));
         gradual.detail = tr("gradual_detail");
+        const int value = settings_.get_int("schedule", "gradual", 0);
+        for (const int known : kGradual) {
+            if (value >= known) gradual.selected = static_cast<int>(gradual.options.size());
+            gradual.options.push_back(known == 0 ? tr("state_off") : known == 1 ? tr("gradual_seconds") : duration_text(known));
+        }
+        gradual.changed = [this](int chosen) {
+            store("schedule", "gradual", std::to_string(kGradual[std::clamp(chosen, 0, static_cast<int>(std::size(kGradual)) - 1)]));
+            if (!slow_.empty()) reapply_schedule();
+        };
         items.push_back(gradual);
         Item full = toggle(L"pause", "pause_fullscreen", "general", "pause_fullscreen", true, [this] { run_schedule(); });
         full.detail = tr("pause_fullscreen_detail");

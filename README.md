@@ -18,6 +18,7 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
   flyout or a key.
 - Inputs with names of your own, settings to a file and back, a command line, and a
   diagnostic file for problem reports.
+- Changes of the schedule spread over up to an hour, too slow to notice.
 - Chosen monitors under one slider while the others keep their own.
 - Different monitors matched by eye, so that the same percent looks equally bright.
 - The screen kept on for a while, always, while a chosen program runs or something is in full screen.

@@ -288,8 +288,11 @@ private:
     // controller_schedule.cpp
     bool schedule_on() const;
     std::optional<SchedulePlace> schedule_place() const;
-    void apply_entry(const ScheduleEntry& entry);
+    void apply_entry(const ScheduleEntry& entry, std::int64_t since);
     void step_ramp();
+    std::int64_t step_slow();  // returns the seconds until the next step
+    void stop_slow();
+    int gradual_minutes() const;  // 0: at once or within seconds
     void cancel_ramp();
     void reapply_schedule();  // the one in force, at once
     void pause_schedule(bool paused);
@@ -358,6 +361,14 @@ private:
         int from = 0, to = 0;
     };
     std::vector<Ramp> ramp_;     // a gradual change under way
+    struct Slow {
+        std::wstring id;
+        int from = 0, to = 0, last = 0;
+    };
+    std::vector<Slow> slow_;  // a change of the schedule that takes minutes
+    std::int64_t slow_start_ = 0, slow_end_ = 0;
+    int slow_common_ = -1;
+    bool schedule_at_once_ = false;  // its settings were just changed: seen without waiting
     int ramp_step_ = 0, ramp_common_ = 0;  // common: for the panel, -1 to leave it
     std::set<std::wstring> open_;  // sections that are unfolded
     std::jthread locating_;
