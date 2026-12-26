@@ -46,20 +46,33 @@ void Controller::open_settings() {
     refresh();
 }
 
-std::vector<std::wstring> Controller::page_names() const {
-    return {tr("page_general"), tr("page_monitors"), tr("page_sun"), tr("page_theme"), tr("page_profiles"), tr("page_keys"),
-            tr("page_about")};
+namespace {
+enum PageId { kGeneral, kFeatures, kMonitors, kSchedule, kTheme, kProfiles, kKeys, kAbout };
+}
+
+// A page whose features are all off is not there.
+std::vector<SettingsPage> Controller::pages() const {
+    std::vector<SettingsPage> pages{{kGeneral, L'\uE713', tr("page_general")},
+                                    {kFeatures, L'\uE71D', tr("page_features")},
+                                    {kMonitors, L'\uE7F4', tr("page_monitors")}};
+    if (has(Feature::schedule)) pages.push_back({kSchedule, L'\uE706', tr("page_sun")});
+    if (has(Feature::theme) || has(Feature::night_light)) pages.push_back({kTheme, L'\uE771', tr("page_theme")});
+    if (has(Feature::profiles)) pages.push_back({kProfiles, L'\uE734', tr("page_profiles")});
+    pages.push_back({kKeys, L'\uE765', tr("page_keys")});
+    pages.push_back({kAbout, L'\uE946', tr("page_about")});
+    return pages;
 }
 
 std::vector<Item> Controller::page_items(int page) {
     std::vector<Item> items;
     switch (page) {
-    case 0: general_page(items); break;
-    case 1: monitors_page(items); break;
-    case 2: sun_page(items); break;
-    case 3: theme_page(items); break;
-    case 4: profiles_page(items); break;
-    case 5: keys_page(items); break;
+    case kGeneral: general_page(items); break;
+    case kFeatures: features_page(items); break;
+    case kMonitors: monitors_page(items); break;
+    case kSchedule: sun_page(items); break;
+    case kTheme: theme_page(items); break;
+    case kProfiles: profiles_page(items); break;
+    case kKeys: keys_page(items); break;
     default: about_page(items); break;
     }
     return items;
@@ -121,27 +134,19 @@ void Controller::general_page(std::vector<Item>& items) {
         store("tray", "style", std::string(to_string(static_cast<TrayStyle>(index))));
         update_icon();
     };
-    // How the icon answers a change of brightness. Monilux's own icon has a knob that can
-    // stay, move or glide; the Windows ones stay or move.
-    const bool own = style == TrayStyle::monilux;
-    const bool knob = settings_.get_int("tray", "knob", 1) != 0;
-    const bool animate = settings_.get_int("tray", "animate", 0) != 0;
-    Item motion = make(Item::Kind::choice, L"tray.motion", tr("icon_motion"));
-    if (own) motion.options = {tr("motion_still"), tr("motion_jump"), tr("motion_glide")};
-    else motion.options = {tr("motion_still"), tr(style == TrayStyle::sun ? "motion_spin" : "motion_pulse")};
-    motion.selected = own ? (!knob ? 0 : animate ? 2 : 1) : (animate ? 1 : 0);
-    motion.changed = [this, own](int index) {
-        if (own) store("tray", "knob", index ? "1" : "0");
-        store("tray", "animate", index == (own ? 2 : 1) ? "1" : "0");
+    Item moves = make(Item::Kind::toggle, L"tray.moves", tr("tray_moves"));
+    moves.detail = tr(style == TrayStyle::monilux ? "tray_moves_knob" : style == TrayStyle::sun ? "tray_moves_sun" : "tray_moves_monitor");
+    moves.on = tray_moves(settings_);
+    moves.toggled = [this](bool on) {
+        store("tray", "moves", on ? "1" : "0");
         update_icon();
     };
-    if (section(items, L"fold.tray", tr("tray_icon"), icon.options[icon.selected] + L"  \u00B7  " + motion.options[motion.selected], L'\uE706')) {
+    if (section(items, L"fold.tray", tr("tray_icon"), icon.options[icon.selected] + (moves.on ? L"  \u00B7  " + tr("tray_moves") : L""), L'\uE706')) {
         const std::size_t from = items.size();
         items.push_back(icon);
-        items.push_back(motion);
+        items.push_back(moves);
         join(items, from);
     }
-    comfort_rows(items);
 }
 
 void Controller::monitors_page(std::vector<Item>& items) {
@@ -204,6 +209,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     };
     items.push_back(level);
     if (!monitor.internal) detail_rows(items, monitor);
+    factory_rows(items, monitor);
     if (can_power(monitor)) {
         Item power = row(Item::Kind::toggle, L"power", "power_lock");
         power.detail = tr("power_lock_detail");
@@ -271,7 +277,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         limit(L"min", "lowest", "min", range.low);
         limit(L"max", "highest", "max", range.high);
         items.push_back(row(Item::Kind::note, L"range.note", "range_detail"));
-        full_off_rows(items, monitor);
+        if (has(Feature::power)) full_off_rows(items, monitor);
     }
 }
 
@@ -303,7 +309,7 @@ void Controller::full_off_rows(std::vector<Item>& items, const MonitorState& mon
 }
 
 bool Controller::can_power(const MonitorState& monitor) const {
-    return !monitor.internal && can_switch_off(settings_.get(monitor_section(monitor.id), "powers"));
+    return has(Feature::power) && !monitor.internal && can_switch_off(settings_.get(monitor_section(monitor.id), "powers"));
 }
 
 void Controller::on_full_off_trial(FullOffTrial result) {
@@ -346,9 +352,9 @@ void Controller::detail_rows(std::vector<Item>& items, const MonitorState& monit
             };
             items.push_back(item);
         };
-        slider(L"contrast", "contrast", vcp::kContrast, &MonitorDetails::contrast);
-        slider(L"volume", "volume", vcp::kVolume, &MonitorDetails::volume);
-        if (details->muted) {
+        if (has(Feature::contrast)) slider(L"contrast", "contrast", vcp::kContrast, &MonitorDetails::contrast);
+        if (has(Feature::volume)) slider(L"volume", "volume", vcp::kVolume, &MonitorDetails::volume);
+        if (has(Feature::volume) && details->muted) {
             Item mute = row(Item::Kind::toggle, L"mute", "mute");
             mute.on = *details->muted;
             mute.toggled = [this, id](bool on) {
@@ -359,7 +365,7 @@ void Controller::detail_rows(std::vector<Item>& items, const MonitorState& monit
             };
             items.push_back(mute);
         }
-        if (!details->inputs.empty()) {
+        if (has(Feature::input) && !details->inputs.empty()) {
             Item input = row(Item::Kind::choice, L"input", "input");
             input.detail = tr("input_detail");
             for (std::size_t i = 0; i < details->inputs.size(); ++i) {

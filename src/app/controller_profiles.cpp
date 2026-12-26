@@ -33,6 +33,7 @@ std::wstring Controller::profile_name(int id) const {
 bool Controller::profile_saved(int id) const { return profile_has_content(settings_, id); }
 
 std::vector<int> Controller::saved_profiles() const {
+    if (!has(Feature::profiles)) return {};
     std::vector<int> ids = profile_ids(settings_);
     std::erase_if(ids, [this](int id) { return !profile_saved(id); });
     return ids;
@@ -85,13 +86,15 @@ void Controller::set_values(MonitorState& monitor, const ProfileMonitor& values)
     for (MonitorDetails& found : details_) {
         if (found.id == monitor.id) details = &found;
     }
-    if (values.contrast) monitors_.set_feature(monitor.id, vcp::kContrast, *values.contrast);
-    if (values.volume) monitors_.set_feature(monitor.id, vcp::kVolume, *values.volume);
-    if (values.input) monitors_.set_raw(monitor.id, vcp::kInput, static_cast<std::uint32_t>(*values.input));
+    const bool contrast = values.contrast && has(Feature::contrast), volume = values.volume && has(Feature::volume);
+    const bool input = values.input && has(Feature::input);
+    if (contrast) monitors_.set_feature(monitor.id, vcp::kContrast, *values.contrast);
+    if (volume) monitors_.set_feature(monitor.id, vcp::kVolume, *values.volume);
+    if (input) monitors_.set_raw(monitor.id, vcp::kInput, static_cast<std::uint32_t>(*values.input));
     if (!details) return;
-    if (values.contrast) details->contrast = values.contrast;
-    if (values.volume) details->volume = values.volume;
-    if (values.input) details->input = values.input;
+    if (contrast) details->contrast = values.contrast;
+    if (volume) details->volume = values.volume;
+    if (input) details->input = values.input;
 }
 
 void Controller::choose_profile(int id) {
@@ -103,7 +106,7 @@ void Controller::apply_profile(int id) { apply_profile(id, settings_.get_int(pro
 
 // A temporary profile has to know what to give back, so the monitors are read first.
 void Controller::apply_profile(int id, bool hold) {
-    if (locked_ || !profile_saved(id)) return;
+    if (!has(Feature::profiles) || locked_ || !profile_saved(id)) return;
     cancel_pending();
     if (!hold) {
         apply_now(id, false);
@@ -136,7 +139,7 @@ void Controller::apply_now(int id, bool hold) {
     std::vector<bool> off;
     for (const MonitorState& monitor : state_.monitors) {
         connected.push_back(monitor.id);
-        off.push_back(!monitor.internal && profile_monitor(settings_, id, narrow(monitor.id)).off);
+        off.push_back(has(Feature::power) && !monitor.internal && profile_monitor(settings_, id, narrow(monitor.id)).off);
     }
     off = keep_one_on(std::move(off));
     for (std::size_t i = 0; i < off.size(); ++i) {
@@ -149,8 +152,8 @@ void Controller::apply_now(int id, bool hold) {
         }
     }
 
-    const std::string night = settings_.get(section, "night");
-    const std::string theme = settings_.get(section, "theme");
+    const std::string night = has(Feature::night_light) ? settings_.get(section, "night") : "";
+    const std::string theme = has(Feature::theme) ? settings_.get(section, "theme") : "";
     if (hold) {
         if (!held_) held_.emplace();
         for (const MonitorState& monitor : state_.monitors) {
@@ -206,6 +209,11 @@ void Controller::changed_by_hand(const std::vector<std::wstring>& ids) {
     active_profile_ = 0;
 }
 
+void Controller::wake_profile_screens() {
+    if (!profile_off_.empty()) monitors_.set_profile_power(profile_off_, {});
+    profile_off_.clear();
+}
+
 void Controller::forget_held() {
     held_.reset();
     app_profile_ = 0;
@@ -230,8 +238,7 @@ void Controller::restore_held() {
     active_profile_ = 0;
     cancel_ramp();
     gate_.changed();
-    if (!profile_off_.empty()) monitors_.set_profile_power(profile_off_, {});
-    profile_off_.clear();
+    wake_profile_screens();
     bool levels = false;
     for (const auto& [id, values] : held.monitors) {
         for (MonitorState& monitor : state_.monitors) {
@@ -256,8 +263,7 @@ void Controller::restore_held() {
 void Controller::delete_profile(int id) {
     if (app_profile_ == id || (active_profile_ == id && held_) || pending_profile_ == id) restore_held();
     if (active_profile_ == id) {  // nothing is left to switch its screens back on with
-        if (!profile_off_.empty()) monitors_.set_profile_power(profile_off_, {});
-        profile_off_.clear();
+        wake_profile_screens();
         active_profile_ = 0;
     }
     remove_profile(settings_, id);
@@ -268,7 +274,7 @@ void Controller::delete_profile(int id) {
 }
 
 void Controller::watch_programs() {
-    watch_foreground(focus_ || any_profile_apps(settings_), window_, kForegroundMessage);
+    watch_foreground(focus_ || (has(Feature::profiles) && any_profile_apps(settings_)), window_, kForegroundMessage);
     // The program that brought the profile up may just have been taken out of it.
     if (app_profile_ && profile_apps(settings_, app_profile_).empty()) restore_held();
 }
@@ -281,6 +287,7 @@ void Controller::on_foreground(HWND window) {
     if (focus_) {  // the window that came to the front takes the light with it
         if (!locked_ && !dimmed_) follow_focus(window);
     }
+    if (!has(Feature::profiles)) return;
     const std::wstring program = program_of(window);
     wchar_t window_class[64]{};
     GetClassNameW(window, window_class, 64);
@@ -376,7 +383,7 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
         items.push_back(apply);
     }
 
-    items.push_back(key_row(L"profile.key" + suffix, tr("shortcut"), section_name, "key"));
+    if (has(Feature::shortcuts)) items.push_back(key_row(L"profile.key" + suffix, tr("shortcut"), section_name, "key"));
 
     for (const MonitorState& monitor : state_.monitors) profile_monitor_rows(items, id, monitor);
     std::vector<bool> off;
@@ -401,12 +408,15 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
         items.push_back(item);
     };
     const std::string night = settings_.get(section_name, "night"), theme = settings_.get(section_name, "theme");
-    std::wstring colours = tr("night_light") + L": " + tr(night == "on" ? "turn_on" : night == "off" ? "turn_off" : "leave") +
-                           L"  ·  " + tr("theme") + L": " +
-                           tr(theme == "light" ? "theme_light" : theme == "dark" ? "theme_dark" : "leave");
-    if (section(items, L"fold.colours" + suffix, tr("page_theme"), colours)) {
-        segments(L"profile.night", "night_light", "night", "on", "off", "turn_on", "turn_off");
-        segments(L"profile.theme", "theme", "theme", "light", "dark", "theme_light", "theme_dark");
+    const bool nights = has(Feature::night_light), themes = has(Feature::theme);
+    std::wstring colours = !nights ? L"" : tr("night_light") + L": " + tr(night == "on" ? "turn_on" : night == "off" ? "turn_off" : "leave");
+    if (themes) {
+        colours += (nights ? L"  ·  " : L"") + tr("theme") + L": " +
+                   tr(theme == "light" ? "theme_light" : theme == "dark" ? "theme_dark" : "leave");
+    }
+    if ((nights || themes) && section(items, L"fold.colours" + suffix, tr("page_theme"), colours)) {
+        if (nights) segments(L"profile.night", "night_light", "night", "on", "off", "turn_on", "turn_off");
+        if (themes) segments(L"profile.theme", "theme", "theme", "light", "dark", "theme_light", "theme_dark");
     }
 
     const int minutes = settings_.get_int(section_name, "minutes", 0);
@@ -464,11 +474,11 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
         items.push_back(item);
     };
     slider(L"profile.level", "brightness", &ProfileMonitor::level);
-    slider(L"profile.contrast", "contrast", &ProfileMonitor::contrast);
-    slider(L"profile.volume", "volume", &ProfileMonitor::volume);
+    if (has(Feature::contrast)) slider(L"profile.contrast", "contrast", &ProfileMonitor::contrast);
+    if (has(Feature::volume)) slider(L"profile.volume", "volume", &ProfileMonitor::volume);
 
     for (const MonitorDetails& details : details_) {
-        if (details.id != monitor.id || details.inputs.empty()) continue;
+        if (!has(Feature::input) || details.id != monitor.id || details.inputs.empty()) continue;
         Item input = make(Item::Kind::choice, L"profile.input" + suffix, tr("input"));
         input.joined = true;
         input.options.push_back(tr("leave"));

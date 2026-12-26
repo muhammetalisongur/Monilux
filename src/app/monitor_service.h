@@ -31,6 +31,14 @@ struct MonitorDetails {
     std::optional<int> input;
     std::vector<std::uint8_t> inputs;
     std::string power;  // power_support()
+    std::uint8_t reset = 0;  // factory_reset_code(), 0 when it has none
+};
+
+// What a monitor shows after it was given its factory values; percent of the hardware range.
+struct FactoryResult {
+    std::wstring id;
+    bool accepted = false;
+    std::optional<int> brightness, contrast, volume;
 };
 
 enum class FullOffTrial { woke, stuck, stayed_on };
@@ -59,6 +67,8 @@ public:
     void set_off_values(const std::map<std::wstring, std::uint32_t>& values);
     // Fully off and on again after some seconds; posts `message` with a FullOffTrial in WPARAM.
     void try_full_off(const std::wstring& id, UINT message);
+    // Posts `message` with a FactoryResult* in LPARAM once the monitor answers again.
+    void factory_reset(const std::wstring& id, std::uint8_t code, UINT message);
     void displays_changed();
     void release_panel();
     void set_power(const std::vector<std::wstring>& ids, bool on, DWORD delay_ms);

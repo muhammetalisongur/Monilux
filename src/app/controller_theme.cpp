@@ -51,7 +51,7 @@ std::int64_t Controller::apply_appearance() {
     if (!locked_) {
         const std::string phase = now->night ? "night" : "day";
         if (!now->night && settings_.get_int("night", "skip", 0)) store("night", "skip", "0");
-        if (settings_.get_int("night", "follow", 0) && settings_.get("night", "applied") != phase) {
+        if (night_follows() && settings_.get("night", "applied") != phase) {
             if (set_night_light(now->night && !settings_.get_int("night", "skip", 0))) store("night", "applied", phase);
         }
     }
@@ -60,7 +60,7 @@ std::int64_t Controller::apply_appearance() {
 }
 
 void Controller::apply_theme(std::optional<bool> night) {
-    if (locked_) return;
+    if (locked_ || !has(Feature::theme)) return;
     const std::string mode = settings_.get("theme", "mode", "leave");
     std::optional<bool> light;
     if (mode == "light") light = true;
@@ -78,6 +78,7 @@ void Controller::show_theme(bool light) {
     set_light_theme(light);
     update_icon();
     flyout_.theme_changed();
+    if (!has(Feature::wallpaper)) return;
     const std::string wallpaper = settings_.get("wallpaper", "mode", "leave");
     if (wallpaper == "windows") set_wallpaper(windows_wallpaper(light));
     else if (wallpaper == "own") set_wallpaper(widen(settings_.get("wallpaper", light ? "light" : "dark")));
@@ -85,7 +86,7 @@ void Controller::show_theme(bool light) {
 
 void Controller::toggle_theme() { show_theme(!light_theme()); }
 
-bool Controller::night_follows() const { return settings_.get_int("night", "follow", 0) != 0; }
+bool Controller::night_follows() const { return has(Feature::night_light) && settings_.get_int("night", "follow", 0) != 0; }
 
 void Controller::skip_tonight() {
     const bool skip = settings_.get_int("night", "skip", 0) == 0;
@@ -149,10 +150,14 @@ void Controller::theme_page(std::vector<Item>& items) {
         store("theme", "mode", names[index]);
         again();
     };
-    items.push_back(theme);
-    if (mode != "leave") wallpaper_rows(items);
+    if (has(Feature::theme)) {
+        items.push_back(theme);
+        if (mode != "leave" && has(Feature::wallpaper)) wallpaper_rows(items);
+    }
 
-    if (!night_light()) {
+    if (!has(Feature::night_light)) {
+        // not asked for
+    } else if (!night_light()) {
         items.push_back(make(Item::Kind::note, L"night.unknown", tr("night_unknown")));
     } else {
         Item follow = make(Item::Kind::toggle, L"night.follow", tr("night_light"));
@@ -174,7 +179,7 @@ void Controller::theme_page(std::vector<Item>& items) {
         }
     }
 
-    if (mode == "auto" || night_follows()) day_night_rows(items);
+    if ((has(Feature::theme) && mode == "auto") || night_follows()) day_night_rows(items);
 }
 
 void Controller::wallpaper_rows(std::vector<Item>& items) {

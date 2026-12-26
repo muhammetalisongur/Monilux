@@ -37,6 +37,11 @@ bool can_switch_off(std::string_view support);  // also true while nothing is kn
 bool can_full_off(std::string_view support);
 std::uint32_t power_off_value(std::string_view support, bool full);  // only a value the monitor has
 
+// The code that gives a monitor its own values back: brightness and contrast only where it can,
+// otherwise everything at once. nullopt when it offers neither.
+inline constexpr std::uint8_t kResetAll = 0x04, kResetLevels = 0x05;
+std::optional<std::uint8_t> factory_reset_code(const Capabilities& capabilities);
+
 // The codes that put a monitor back to its factory settings, whatever the value.
 bool restores_factory(int code);
 

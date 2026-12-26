@@ -41,3 +41,23 @@ TEST_CASE("aiming at the same target does not restart") {
     t.aim(10, 90, 100);
     CHECK(t.done(100));
 }
+
+TEST_CASE("the panel curves are those of Windows") {
+    using monilux::Ease;
+    // cubic-bezier(0, 0, 0, 1): fast, then a long settling. Measured on Quick Settings.
+    Tween open;
+    open.set(1);
+    open.aim(0, 0, 250, Ease::arrive);
+    CHECK(open.at(0) == doctest::Approx(1));
+    CHECK(open.at(57) == doctest::Approx(0.34f).epsilon(0.03));
+    CHECK(open.at(121) == doctest::Approx(0.117f).epsilon(0.05));
+    CHECK(open.at(250) == doctest::Approx(0));
+    // cubic-bezier(1, 0, 1, 1): the same the other way round.
+    Tween close;
+    close.set(0);
+    close.aim(1, 0, 167, Ease::leave);
+    CHECK(close.at(0) == doctest::Approx(0));
+    CHECK(close.at(83) < 0.12f);
+    CHECK(close.at(150) > 0.5f);
+    CHECK(close.at(167) == doctest::Approx(1));
+}

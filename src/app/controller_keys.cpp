@@ -40,14 +40,15 @@ std::wstring hex_byte(int value) {
 
 void Controller::apply_key_settings() {
     if (!keys_) return;
-    const auto job = [this](const std::string& section, const char* key, bool repeats) {
-        return KeyJob{parse_binding(settings_.get(section, key)), repeats};
+    // A key without its feature keeps its place in the list, but is not taken from Windows.
+    const auto job = [this, on = has(Feature::shortcuts)](const std::string& section, const char* key, bool repeats, bool wanted = true) {
+        return KeyJob{on && wanted ? parse_binding(settings_.get(section, key)) : std::nullopt, repeats};
     };
     std::vector<KeyJob> jobs{job("keys", "up", true), job("keys", "down", true), job("keys", "toggle", false),
                              job("keys", "focus", false)};
-    for (const int id : profile_ids(settings_)) jobs.push_back(job(profile_section(id), "key", false));
+    for (const int id : profile_ids(settings_)) jobs.push_back(job(profile_section(id), "key", false, has(Feature::profiles)));
     for (const Shortcut& shortcut : shortcuts(settings_)) {
-        jobs.push_back({parse_binding(shortcut.key), shortcut.repeats()});
+        jobs.push_back(job(shortcut_section(shortcut.id), "key", shortcut.repeats()));
     }
     keys_->apply(settings_.get_int("keys", "brightness", 1) != 0, jobs);
 }
@@ -73,6 +74,7 @@ void Controller::on_key(int job) {
 
 // The off key for the chosen monitors.
 void Controller::toggle_screens() {
+    if (!has(Feature::power)) return;
     if (settings_.get("keys", "off") == "windows") return screens_off();
     if (const auto targets = power_targets(); !targets.empty()) switched_ = targets;
     toggle_power(switched_);
@@ -104,10 +106,26 @@ void Controller::run_shortcut(const Shortcut& shortcut) {
     if (levels) peek_flyout();
 }
 
+// Steps of a feature that is off do nothing and are not offered.
+bool Controller::step_available(ShortcutStep::Action action) const {
+    using Action = ShortcutStep::Action;
+    switch (action) {
+    case Action::off: return has(Feature::power);
+    case Action::contrast: return has(Feature::contrast);
+    case Action::volume: return has(Feature::volume);
+    case Action::input: return has(Feature::input);
+    case Action::night: return has(Feature::night_light);
+    case Action::theme: return has(Feature::theme);
+    case Action::profile: return has(Feature::profiles);
+    default: return true;
+    }
+}
+
 bool Controller::run_step(const ShortcutStep& step) {
     using Action = ShortcutStep::Action;
     const std::wstring wanted = widen(step.monitor);
     if (needs_monitor(step.action) && wanted.empty()) return false;
+    if (!step_available(step.action)) return false;
     switch (step.action) {
     case Action::off:
         // One that is off can be missing from the list: a chosen one is asked by its id.
@@ -258,6 +276,11 @@ Item Controller::key_row(const std::wstring& id, std::wstring label, const std::
 }
 
 void Controller::keys_page(std::vector<Item>& items) {
+    if (has(Feature::shortcuts)) assigned_key_rows(items);
+    key_option_rows(items);
+}
+
+void Controller::assigned_key_rows(std::vector<Item>& items) {
     items.push_back(make(Item::Kind::heading, L"h.keys", tr("shortcuts")));
     const struct { const wchar_t* id; const char* label; const char* key; wchar_t icon; } fixed[] = {
         {L"keys.up", "key_up", "up", L'\uE706'}, {L"keys.down", "key_down", "down", L'\uEC8A'},
@@ -268,7 +291,9 @@ void Controller::keys_page(std::vector<Item>& items) {
         items.push_back(item);
     }
     shortcut_rows(items);
+}
 
+void Controller::key_option_rows(std::vector<Item>& items) {
     items.push_back(make(Item::Kind::heading, L"h.keys.how", tr("options")));
     Item brightness = toggle(L"keys.brightness", "brightness_keys", "keys", "brightness", true, [this] { apply_key_settings(); });
     brightness.detail = tr("brightness_keys_detail");
@@ -296,7 +321,7 @@ void Controller::keys_page(std::vector<Item>& items) {
     off.options = {tr("off_monitors"), tr("off_windows")};
     off.selected = settings_.get("keys", "off") == "windows" ? 1 : 0;
     off.changed = [this](int index) { store("keys", "off", index ? "windows" : "monitors"); };
-    items.push_back(off);
+    if (has(Feature::shortcuts)) items.push_back(off);
 
     Item wheel = toggle(L"wheel.enabled", "wheel", "wheel", "enabled", true);
     wheel.detail = tr("wheel_on");
@@ -398,10 +423,17 @@ void Controller::step_rows(std::vector<Item>& items, const Shortcut& shortcut, s
         if (!monitor.internal) external.push_back(narrow(monitor.id));
     }
     Item action = make(Item::Kind::choice, L"shortcut.action" + suffix, tr("action"));
-    for (const char* label : kActionLabels) action.options.push_back(tr(label));
-    action.selected = static_cast<int>(step.action);
-    action.changed = [change, external, saved = saved_profiles()](int picked) {
-        const auto wanted = static_cast<Action>(std::clamp(picked, 0, static_cast<int>(std::size(kActionLabels)) - 1));
+    std::vector<Action> offered;
+    for (int i = 0; i < static_cast<int>(std::size(kActionLabels)); ++i) {
+        const auto each = static_cast<Action>(i);
+        if (!step_available(each) && each != step.action) continue;
+        if (each == step.action) action.selected = static_cast<int>(offered.size());
+        offered.push_back(each);
+        action.options.push_back(tr(kActionLabels[i]));
+    }
+    action.changed = [change, external, offered, saved = saved_profiles()](int picked) {
+        if (picked < 0 || picked >= static_cast<int>(offered.size())) return;
+        const Action wanted = offered[picked];
         change([&](ShortcutStep& found) {
             if (wanted == found.action) return;
             const bool steps = found.action == Action::up || found.action == Action::down;

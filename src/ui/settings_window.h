@@ -50,9 +50,26 @@ struct SettingsText {
     std::wstring title, press_a_key, numbers_only, reserved, needs_modifier, cancel, remove, hex_only;
 };
 
+struct SettingsPage {
+    int id = 0;  // stays the same while other pages come and go
+    wchar_t icon = 0;
+    std::wstring name;
+};
+
+// A question over the window: what will change, from what to what, before it does.
+struct Question {
+    struct Line {
+        std::wstring label, before, after;
+    };
+    std::wstring title, text;
+    std::vector<Line> lines;
+    std::wstring note, confirm;
+    std::function<void()> confirmed;
+};
+
 struct SettingsModel {
-    std::function<std::vector<std::wstring>()> pages;
-    std::function<std::vector<Item>(int page)> items;
+    std::function<std::vector<SettingsPage>()> pages;
+    std::function<std::vector<Item>(int page_id)> items;
     std::function<SettingsText()> text;
     std::function<bool()> rtl;
     std::function<void(bool)> capturing;  // assigned keys must be released meanwhile
@@ -69,6 +86,7 @@ public:
     void open();  // or bring to the front
     void refresh();  // the model changed
     void hint(const std::wstring& id, const std::wstring& text) { show_hint(id, text); }  // beside a row, for a moment
+    void ask(Question question);
     void captured_key(unsigned key, unsigned modifiers);  // ignored unless a key is being chosen
     void close();
 
@@ -91,6 +109,16 @@ private:
     std::optional<std::size_t> popup() const;  // the open list or picker that floats over the page
     void reveal(const std::wstring& id);       // scrolls so that an opened card can be seen
     void draw();
+    // settings_question.cpp
+    struct QuestionShape {
+        D2D1_RECT_F card{}, title{}, text{}, lines{}, note{}, buttons[2]{};  // cancel, confirm
+    };
+    QuestionShape question_shape() const;
+    void draw_question(std::uint64_t now);
+    void answer(bool yes);
+    void question_key(int key);
+    int question_button_at(D2D1_POINT_2F at) const;  // -1 none
+    std::vector<AccessNode> question_nodes() const;
     // What a screen reader sees, and what it can do.
     std::vector<AccessNode> access_nodes() const;
     void access_invoke(const std::wstring& id);
@@ -155,7 +183,12 @@ private:
     bool light_ = false, backdrop_ = false, animations_ = true, rtl_ = false;
     SettingsText text_;
 
-    std::vector<std::wstring> pages_;
+    std::vector<SettingsPage> pages_;
+    int page_id_ = 0;
+    Question question_;
+    bool asking_ = false;
+    Tween question_in_;
+    int question_focus_ = 0, question_hover_ = -1;
     std::vector<Item> items_;
     std::vector<Placed> placed_;
     int page_ = 0;

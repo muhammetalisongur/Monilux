@@ -41,7 +41,7 @@ std::optional<int> local_minute(std::int64_t when) {
 
 }  // namespace
 
-bool Controller::schedule_on() const { return settings_.get_int("schedule", "enabled", 0) != 0; }
+bool Controller::schedule_on() const { return has(Feature::schedule) && settings_.get_int("schedule", "enabled", 0) != 0; }
 
 std::optional<SchedulePlace> Controller::schedule_place() const {
     const auto at = position();
@@ -146,7 +146,7 @@ void Controller::sun_page(std::vector<Item>& items) {
         reapply_schedule();
     };
     items.push_back(enabled);
-    if (!enabled.on) return idle_rows(items);
+    if (!enabled.on) return;
 
     Item pause = make(Item::Kind::toggle, L"schedule.pause", tr("pause_schedule"));
     pause.detail = tr("pause_schedule_detail");
@@ -193,7 +193,6 @@ void Controller::sun_page(std::vector<Item>& items) {
         }
         join(items, from);
     }
-    idle_rows(items);
 }
 
 // The options that are on, in a line.

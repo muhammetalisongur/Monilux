@@ -56,8 +56,9 @@ TEST_CASE("pointer position and thumb are inverse and clamped, in both shapes") 
 TEST_CASE("footer buttons and profiles sit under the cards and do not overlap") {
     const RowShapes rows{{monitor}, {monitor}};
     for (int count = 1; count <= flyout::kMostProfiles; ++count) {
-        const Rect first = footer_button_rect(rows, count, 0), second = footer_button_rect(rows, count, 1);
-        CHECK(second.right <= first.left);
+        const Rect first = footer_button_rect(rows, count, 0, false), second = footer_button_rect(rows, count, 1, false);
+        CHECK(first.right <= second.left);
+        CHECK(footer_button_rect(rows, count, 3, false).right <= footer_button_rect(rows, count, 0, true).left);
         CHECK(first.bottom <= flyout_height(rows, count));
         for (int i = 0; i < count; ++i) {
             const Rect r = profile_rect(rows, count, i);
@@ -67,6 +68,30 @@ TEST_CASE("footer buttons and profiles sit under the cards and do not overlap") 
             if (i) CHECK(r.left > profile_rect(rows, count, i - 1).right);
         }
     }
+}
+
+TEST_CASE("without footer buttons there is no footer") {
+    CHECK(flyout_height({{monitor}}, 0) - flyout_height({{monitor}}, 0, false) == flyout::kFooterHeight);
+}
+
+TEST_CASE("the panel comes out from behind the taskbar and never lies over it") {
+    // Rests at 500 .. 900, the taskbar starts at 912.
+    for (float hidden = 1; hidden >= 0; hidden -= 0.05f) {
+        const Emerging at = emerge(500, 400, 912, true, hidden);
+        CHECK(at.top + at.height <= 913);
+        CHECK(at.height >= 1);
+        CHECK(at.shift == 0);
+    }
+    CHECK(emerge(500, 400, 912, true, 1).top == 912);
+    CHECK(emerge(500, 400, 912, true, 0).top == 500);
+    CHECK(emerge(500, 400, 912, true, 0).height == 400);
+    // A taskbar at the top, down to 48: the contents move, the edge stays.
+    const Emerging half = emerge(60, 400, 48, false, 0.5f);
+    CHECK(half.top == 48);
+    CHECK(half.height == 206);
+    CHECK(half.shift == -194);
+    CHECK(emerge(60, 400, 48, false, 0).top == 60);
+    CHECK(emerge(60, 400, 48, false, 0).shift == 0);
 }
 
 TEST_CASE("tray icon index covers theme, day or night and eleven knob positions") {

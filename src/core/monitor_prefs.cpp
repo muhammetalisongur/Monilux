@@ -20,6 +20,12 @@ int from_hardware(int level, const LevelRange& range) {
     return ((std::clamp(level, range.low, range.high) - range.low) * 100 + span / 2) / span;
 }
 
+std::string monitor_model(std::string_view id) {
+    const std::size_t from = id.find('#');
+    if (from == std::string_view::npos) return std::string(id);
+    return std::string(id.substr(from + 1, id.find('#', from + 1) - from - 1));
+}
+
 std::wstring input_name(std::uint8_t code) {
     switch (code) {
     case 0x01: return L"VGA 1";

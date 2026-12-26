@@ -99,6 +99,7 @@ bool Canvas::create() {
 }
 
 void Canvas::release() {
+    picture_.reset();
     for (auto& format : formats_) format.Reset();
     solid_.Reset();
     round_.Reset();
@@ -107,40 +108,63 @@ void Canvas::release() {
     factory_.Reset();
 }
 
+Canvas::Picture::Picture(HDC screen, SIZE pixels) : size(pixels) {
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(info.bmiHeader), pixels.cx, -pixels.cy, 1, 32, BI_RGB};
+    void* bits = nullptr;
+    dc = CreateCompatibleDC(screen);
+    bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (dc && bitmap) previous = SelectObject(dc, bitmap);
+}
+
+Canvas::Picture::~Picture() {
+    if (previous) SelectObject(dc, previous);
+    if (bitmap) DeleteObject(bitmap);
+    if (dc) DeleteDC(dc);
+}
+
+void Canvas::render(const Picture& picture, UINT dpi, float width, bool rtl, const std::function<void()>& draw) {
+    const RECT area{0, 0, picture.size.cx, picture.size.cy};
+    if (!picture.previous || !target_ || FAILED(target_->BindDC(picture.dc, &area))) return;
+    target_->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
+    rtl_ = rtl;
+    opacity_ = 1;
+    width_ = width;
+    mirror_ = rtl ? D2D1::Matrix3x2F::Scale(-1, 1) * D2D1::Matrix3x2F::Translation(width, 0) : D2D1::Matrix3x2F::Identity();
+    for (auto& format : formats_) {
+        format->SetReadingDirection(rtl ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+    }
+    target_->BeginDraw();
+    target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    target_->SetTransform(mirror_);
+    draw();
+    target_->EndDraw();
+}
+
 void Canvas::paint(HWND window, UINT dpi, float width, bool rtl, const std::function<void()>& draw) {
     PAINTSTRUCT paint_struct;
     const HDC screen = BeginPaint(window, &paint_struct);
     RECT client;
     GetClientRect(window, &client);
-
-    BITMAPINFO info{};
-    info.bmiHeader = {sizeof(info.bmiHeader), client.right, -client.bottom, 1, 32, BI_RGB};
-    void* bits = nullptr;
-    const HDC memory = CreateCompatibleDC(screen);
-    const HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (memory && bitmap && target_) {
-        const HGDIOBJ previous = SelectObject(memory, bitmap);
-        if (SUCCEEDED(target_->BindDC(memory, &client))) {
-            target_->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
-            rtl_ = rtl;
-            opacity_ = 1;
-            width_ = width;
-            mirror_ = rtl ? D2D1::Matrix3x2F::Scale(-1, 1) * D2D1::Matrix3x2F::Translation(width, 0)
-                          : D2D1::Matrix3x2F::Identity();
-            for (auto& format : formats_) {
-                format->SetReadingDirection(rtl ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
-            }
-            target_->BeginDraw();
-            target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            target_->SetTransform(mirror_);
-            draw();
-            target_->EndDraw();
-        }
-        BitBlt(screen, 0, 0, client.right, client.bottom, memory, 0, 0, SRCCOPY);
-        SelectObject(memory, previous);
+    {
+        const Picture picture(screen, {client.right, client.bottom});
+        render(picture, dpi, width, rtl, draw);
+        if (picture.previous) BitBlt(screen, 0, 0, client.right, client.bottom, picture.dc, 0, 0, SRCCOPY);
     }
-    if (bitmap) DeleteObject(bitmap);
-    if (memory) DeleteDC(memory);
+    EndPaint(window, &paint_struct);
+}
+
+void Canvas::take_picture(SIZE pixels, UINT dpi, float width, bool rtl, const std::function<void()>& draw) {
+    const HDC screen = GetDC(nullptr);
+    picture_ = std::make_unique<Picture>(screen, pixels);
+    ReleaseDC(nullptr, screen);
+    render(*picture_, dpi, width, rtl, draw);
+}
+
+void Canvas::show_picture(HWND window, int shift) {
+    PAINTSTRUCT paint_struct;
+    const HDC screen = BeginPaint(window, &paint_struct);
+    if (picture_ && picture_->previous) BitBlt(screen, 0, 0, picture_->size.cx, picture_->size.cy + shift, picture_->dc, 0, -shift, SRCCOPY);
     EndPaint(window, &paint_struct);
 }
 

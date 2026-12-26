@@ -45,10 +45,17 @@ Controller::Controller(HINSTANCE instance, HWND window)
       flyout_({
           [this] {
               FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("one_slider"), tr("each_monitor"), tr("read_again"),
-                              tr("settings"), tr("toggle_theme"), tr("contrast"), tr("volume"), tr("screens_off"), tr("open"), rtl_language(), {}};
-              for (const int id : saved_profiles()) {
-                  text.profiles.push_back({profile_glyph(profile_icon(settings_, id)), profile_name(id), id == active_profile_});
+                              tr("settings"), tr("toggle_theme"), tr("screens_off"), rtl_language(), {}};
+              if (has(Feature::panel_profiles)) {
+                  for (const int id : saved_profiles()) {
+                      text.profiles.push_back({profile_glyph(profile_icon(settings_, id)), profile_name(id), id == active_profile_});
+                  }
               }
+              text.show_settings = has(Feature::panel_settings);
+              text.show_link = has(Feature::panel_link);
+              text.show_refresh = has(Feature::panel_refresh);
+              text.show_theme = has(Feature::panel_theme);
+              text.show_screens_off = has(Feature::panel_screens_off);
               return text;
           },
           [this] { open_settings(); },
@@ -81,7 +88,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this](const std::wstring& id, int choice) { choose_in_card(id, choice); },
       }),
       settings_window_({
-          [this] { return page_names(); },
+          [this] { return pages(); },
           [this](int page) { return page_items(page); },
           [this] {
               return SettingsText{L"Monilux - " + tr("settings"), tr("key_press"), tr("numbers_only"), tr("key_reserved"),
@@ -160,14 +167,14 @@ void Controller::update_icon() {
     look.angle = 0;
 
     const int level = state_.monitors.empty() ? -1 : linked_level();
-    look.bright = bright_sun(level);
-    const bool follows = settings_.get_int("tray", "knob", 1) != 0;
+    const bool follows = tray_moves(settings_);
+    look.bright = !follows || bright_sun(level);
     target_step_ = follows && level >= 0 ? (level + 5) / 10 : kRestStep;
 
     BOOL motion = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &motion, 0);
     const bool changed = shown_level_ >= 0 && level >= 0 && level != shown_level_;
-    const bool animate = motion && changed && settings_.get_int("tray", "animate", 0) != 0;
+    const bool animate = motion && changed && follows;
     shown_level_ = level;
 
     if (animate && look.style == TrayStyle::monilux) {
@@ -239,24 +246,27 @@ int Controller::linked_level() const {
 std::vector<FlyoutRow> Controller::rows() const {
     if (linked_ && !state_.monitors.empty()) return {{tr("all_monitors"), linked_level()}};
     std::vector<FlyoutRow> result;
+    const bool contrasts = has(Feature::panel_contrast), volumes = has(Feature::panel_volume);
+    const bool inputs = has(Feature::panel_input), power = has(Feature::panel_power);
     for (const auto& monitor : state_.monitors) {
         if (monitor.hidden) continue;
         const MonitorDetails* details = nullptr;
         for (const auto& found : details_) {
-            if (found.id == monitor.id && (found.contrast || found.volume || !named_inputs(found.inputs).empty())) details = &found;
+            if (found.id == monitor.id && ((contrasts && found.contrast) || (volumes && found.volume) ||
+                                           (inputs && !named_inputs(found.inputs).empty()))) details = &found;
         }
-        const bool more = details || can_power(monitor);
+        const bool more = details || (power && can_power(monitor));
         const bool open = more && std::find(expanded_.begin(), expanded_.end(), monitor.id) != expanded_.end();
         result.push_back({monitor.label, monitor.percent, monitor.id, FlyoutRow::Kind::brightness, more, open});
         if (!open) continue;
-        if (details && details->contrast) result.push_back({tr("contrast"), *details->contrast, monitor.id, FlyoutRow::Kind::contrast});
-        if (details && details->volume) result.push_back({tr("volume_short"), *details->volume, monitor.id, FlyoutRow::Kind::volume});
+        if (details && contrasts && details->contrast) result.push_back({tr("contrast"), *details->contrast, monitor.id, FlyoutRow::Kind::contrast});
+        if (details && volumes && details->volume) result.push_back({tr("volume_short"), *details->volume, monitor.id, FlyoutRow::Kind::volume});
         // Its inputs, then the button that turns it off.
         FlyoutRow choices{monitor.label, 0, monitor.id, FlyoutRow::Kind::choices};
-        if (details) {
+        if (details && inputs) {
             for (const std::uint8_t input : named_inputs(details->inputs)) choices.choices.push_back({L'\uE7F4', input_name(input), details->input == input});
         }
-        if (can_power(monitor)) choices.choices.push_back({L'\uE7E8', tr("turn_off") + L" / " + tr("turn_on")});
+        if (power && can_power(monitor)) choices.choices.push_back({L'\uE7E8', tr("turn_off") + L" / " + tr("turn_on")});
         if (!choices.choices.empty()) result.push_back(std::move(choices));
     }
     return result;
@@ -273,7 +283,7 @@ void Controller::expand_row(const std::wstring& id) {
 void Controller::choose_in_card(const std::wstring& id, int choice) {
     for (MonitorDetails& details : details_) {
         if (details.id != id) continue;
-        const auto inputs = named_inputs(details.inputs);
+        const auto inputs = has(Feature::panel_input) ? named_inputs(details.inputs) : std::vector<std::uint8_t>{};
         if (choice < static_cast<int>(inputs.size())) {
             const int input = inputs[static_cast<std::size_t>(choice)];
             if (details.input == input) return;
@@ -291,6 +301,14 @@ void Controller::load_details() {
     if (details_requested_) return;
     details_requested_ = true;
     monitors_.read_details(kDetailsMessage);
+}
+
+// Some monitors do not answer the first time, for example while they wake up.
+bool Controller::details_missing() const {
+    return std::any_of(state_.monitors.begin(), state_.monitors.end(), [this](const MonitorState& monitor) {
+        return !monitor.internal && std::none_of(details_.begin(), details_.end(),
+                                                 [&](const MonitorDetails& found) { return found.id == monitor.id; });
+    });
 }
 
 void Controller::refresh() {
@@ -331,6 +349,8 @@ void Controller::apply_monitor_settings() {
 void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details) {
     details_ = std::move(*details);
     details_ready_ = true;
+    constexpr int kMostReads = 4;  // then it has nothing to say
+    if (++details_reads_ < kMostReads && details_missing()) details_requested_ = false;  // asked again when next needed
     bool learned = false;  // kept: the lock key has no time to ask
     for (const MonitorDetails& found : details_) {
         const std::string section = monitor_section(found.id);
@@ -459,16 +479,15 @@ void Controller::show_menu(POINT at) {
     if (!menu) return;
     AppendMenuW(menu, MF_STRING, kCommandOpen, tr("open").c_str());
     AppendMenuW(menu, MF_STRING, kCommandSettings, tr("settings").c_str());
-    if (night_follows()) {
+    if (has(Feature::menu_night) && night_follows()) {
         const UINT checked = settings_.get_int("night", "skip", 0) ? MF_CHECKED : MF_UNCHECKED;
         AppendMenuW(menu, MF_STRING | checked, kCommandSkipNight, tr("not_tonight").c_str());
     }
-    if (schedule_on()) AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0u), kCommandPause, tr("pause_schedule").c_str());
-    if (state_.monitors.size() > 1) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
+    if (has(Feature::menu_pause) && schedule_on()) AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0u), kCommandPause, tr("pause_schedule").c_str());
+    if (has(Feature::menu_focus) && state_.monitors.size() > 1) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
     // Saved profiles are one click away.
     bool separated = false;
-    for (const int id : profile_ids(settings_)) {
-        if (!profile_saved(id)) continue;
+    for (const int id : has(Feature::menu_profiles) ? saved_profiles() : std::vector<int>{}) {
         if (!separated) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         separated = true;
         std::wstring name = profile_name(id);
@@ -535,6 +554,9 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kCodeMessage:
         on_code_sent(wparam != 0, static_cast<int>(lparam));
         return true;
+    case kFactoryMessage:
+        on_factory_reset(std::unique_ptr<FactoryResult>(reinterpret_cast<FactoryResult*>(lparam)));
+        return true;
     case kTrialMessage:
         on_full_off_trial(static_cast<FullOffTrial>(wparam));
         return true;
@@ -565,6 +587,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         details_.clear();
         details_requested_ = false;
         details_ready_ = false;
+        details_reads_ = 0;
         cancel_ramp();
         gate_.changed();
         synced_at_ = 0;

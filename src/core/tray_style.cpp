@@ -16,6 +16,10 @@ std::string_view to_string(TrayStyle style) {
     }
 }
 
+bool tray_moves(const Settings& settings) {
+    return settings.get_int("tray", "moves", settings.get_int("tray", "knob", 1)) != 0;  // knob: its earlier name
+}
+
 int approach(int current, int target) {
     return current < target ? current + 1 : current > target ? current - 1 : current;
 }

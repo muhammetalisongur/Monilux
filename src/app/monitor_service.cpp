@@ -63,6 +63,7 @@ void MonitorService::read_details(UINT message) {
                 if (const auto value = ddc_.get(display.id, vcp::kMute)) details.muted = (value->current & 0xFF) == 1;
             }
             details.power = power_support(supports);
+            details.reset = factory_reset_code(supports).value_or(0);
             if (supports.inputs.size() > 1) {
                 if (const auto value = ddc_.get(display.id, vcp::kInput)) {
                     details.input = static_cast<int>(value->current & 0xFF);
@@ -134,6 +135,30 @@ void MonitorService::try_full_off(const std::wstring& id, UINT message) {
             }
         }
         PostMessageW(window_, message, static_cast<WPARAM>(result), 0);
+    });
+}
+
+void MonitorService::factory_reset(const std::wstring& id, std::uint8_t code, UINT message) {
+    worker_.post("factory", [this, id, code, message] {
+        open_ddc();
+        auto result = std::make_unique<FactoryResult>();
+        result->id = id;
+        result->accepted = ddc_.set(id, code, 1);
+        if (result->accepted) {
+            // It is busy for a moment; a full reset may even leave Windows' list and come back.
+            Sleep(code == kResetAll ? 6000 : 2000);
+            if (code == kResetAll) ddc_.open(active_displays());
+            const auto percent = [&](std::uint8_t feature) -> std::optional<int> {
+                const auto known = capabilities_.find(id);
+                if (known != capabilities_.end() && !known->second.supports(feature)) return std::nullopt;
+                const auto value = ddc_.get(id, feature);
+                return value && value->maximum ? std::optional(to_percent(value->current, value->maximum)) : std::nullopt;
+            };
+            result->brightness = percent(vcp::kBrightness);
+            result->contrast = percent(vcp::kContrast);
+            result->volume = percent(vcp::kVolume);
+        }
+        if (PostMessageW(window_, message, 0, reinterpret_cast<LPARAM>(result.get()))) result.release();
     });
 }
 

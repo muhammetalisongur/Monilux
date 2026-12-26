@@ -37,15 +37,23 @@ struct RowShape {
 };
 using RowShapes = std::vector<RowShape>;
 
-int flyout_height(const RowShapes& rows, int profiles);
+int flyout_height(const RowShapes& rows, int profiles, bool footer = true);
 Rect row_rect(const RowShapes& rows, int row);
 Rect card_rect(const RowShapes& rows, int row);       // of the monitor in `row`, with what is open under it
 Rect slider_rect(const RowShapes& rows, int row);     // the area that reacts to the pointer; empty for choices
 Rect header_rect(const RowShapes& rows, int row);     // opens a monitor's card
 Rect choice_rect(const RowShapes& rows, int row, int choice);
-Rect footer_button_rect(const RowShapes& rows, int profiles, int from_right);
+// The settings stand at the end of the footer, the other buttons side by side at its start.
+Rect footer_button_rect(const RowShapes& rows, int profiles, int slot, bool at_end);
 Rect profile_rect(const RowShapes& rows, int profiles, int index);
 int row_at(const RowShapes& rows, int y);             // -1 outside every row
+// Where the window is while it comes out from behind the edge of the taskbar, or goes back:
+// `hidden` runs from 1 to 0. Only what is past the edge is there, so nothing ever lies over the
+// taskbar or on a monitor below. `shift` is what the contents are moved by inside it.
+struct Emerging {
+    int top = 0, height = 0, shift = 0;
+};
+Emerging emerge(int top, int height, int edge, bool below, float hidden);
 int percent_at(int x, bool compact);                  // slider position of a pointer, 0..100
 int thumb_x(int percent, bool compact);
 

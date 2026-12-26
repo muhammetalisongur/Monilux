@@ -37,3 +37,12 @@ TEST_CASE("the sun glyph follows the level") {
     CHECK(bright_sun(50));
     CHECK(bright_sun(-1));
 }
+
+TEST_CASE("the icon moves unless told not to, also by the earlier setting") {
+    Settings settings;
+    CHECK(tray_moves(settings));
+    settings.set("tray", "knob", "0");
+    CHECK_FALSE(tray_moves(settings));
+    settings.set("tray", "moves", "1");
+    CHECK(tray_moves(settings));
+}

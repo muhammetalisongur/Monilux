@@ -2,6 +2,8 @@
 
 #include <string_view>
 
+#include "core/settings.h"
+
 namespace monilux {
 
 // Where the knob of the tray icon rests when it does not follow the brightness (0 .. 10):
@@ -12,6 +14,9 @@ enum class TrayStyle { monilux, sun, monitor };
 
 TrayStyle parse_tray_style(std::string_view text);  // unknown text: monilux
 std::string_view to_string(TrayStyle style);
+
+// Whether the icon answers a change of brightness, by whatever its style can do.
+bool tray_moves(const Settings& settings);
 
 // One animation frame of the knob: a step closer to the target.
 int approach(int current, int target);

@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <functional>
+#include <memory>
 #include <string>
 
 namespace monilux {
@@ -31,6 +32,11 @@ public:
     void release();
     // Paints the window through a 32 bit bitmap whose alpha lets a backdrop through.
     void paint(HWND window, UINT dpi, float width, bool rtl, const std::function<void()>& draw);
+    // For a window on the move: drawn once, then only copied, moved by `shift` pixels.
+    void take_picture(SIZE pixels, UINT dpi, float width, bool rtl, const std::function<void()>& draw);
+    void show_picture(HWND window, int shift);
+    void drop_picture() { picture_.reset(); }
+    bool has_picture() const { return picture_ != nullptr; }
 
     enum class Font { text, strong, title, caption, icon };
     enum class Align { leading, trailing, center };
@@ -64,6 +70,17 @@ public:
     bool rtl() const { return rtl_; }
 
 private:
+    struct Picture {
+        Picture(HDC screen, SIZE pixels);
+        Picture(const Picture&) = delete;
+        Picture& operator=(const Picture&) = delete;
+        ~Picture();
+        SIZE size{};
+        HDC dc = nullptr;
+        HBITMAP bitmap = nullptr;
+        HGDIOBJ previous = nullptr;  // set when everything above is there
+    };
+    void render(const Picture& picture, UINT dpi, float width, bool rtl, const std::function<void()>& draw);
     ID2D1SolidColorBrush* brush(const D2D1_COLOR_F& color);
     IDWriteTextFormat* format(Font font) const;
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout(const std::wstring& value, float width, Font font, bool wrap) const;
@@ -72,6 +89,7 @@ private:
     float opacity_ = 1;
     D2D1_MATRIX_3X2_F mirror_{};
     float width_ = 0;
+    std::unique_ptr<Picture> picture_;
     Microsoft::WRL::ComPtr<ID2D1Factory> factory_;
     Microsoft::WRL::ComPtr<ID2D1DCRenderTarget> target_;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> solid_;

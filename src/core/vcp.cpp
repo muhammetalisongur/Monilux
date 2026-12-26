@@ -97,6 +97,13 @@ std::uint32_t power_off_value(std::string_view support, bool full) {
     return vcp::kPowerSleep;
 }
 
+std::optional<std::uint8_t> factory_reset_code(const Capabilities& capabilities) {
+    for (const std::uint8_t code : {kResetLevels, kResetAll}) {
+        if (capabilities.supports(code)) return code;
+    }
+    return std::nullopt;
+}
+
 bool restores_factory(int code) { return code == 0x04 || code == 0x05 || code == 0x06 || code == 0x08 || code == 0x0A; }
 
 int to_percent(std::uint32_t value, std::uint32_t maximum) {

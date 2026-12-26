@@ -22,13 +22,15 @@ constexpr UINT kPeekMs = 1800;
 constexpr UINT kFrameMs = 10;
 constexpr std::uint32_t kValueMs = 260;
 constexpr std::uint32_t kHoverMs = 120;
-constexpr std::uint32_t kOpenMs = 220;
-constexpr std::uint32_t kCloseMs = 110;
+// As measured on the Quick Settings of Windows 11; the same on Windows 10.
+constexpr std::uint32_t kOpenMs = 250;
+constexpr std::uint32_t kCloseMs = 167;
+constexpr UINT kSlideMessage = WM_APP + 1;
 constexpr std::uint32_t kTurnMs = 600;
 constexpr std::uint32_t kMinBusyMs = kTurnMs;      // one whole turn
 constexpr std::uint32_t kDoneMs = 1200;
 constexpr int kWheelStep = 5;
-constexpr int kSlide = 18;  // distance of the open and close motion
+constexpr int kEdgeGap = 12;  // to the taskbar and the side of the screen, as in Windows
 constexpr wchar_t kLinkGlyph[] = L"\uE71B";
 constexpr wchar_t kRefreshGlyph[] = L"\uE72C";
 constexpr wchar_t kSettingsGlyph[] = L"\uE713";
@@ -36,6 +38,40 @@ constexpr wchar_t kSettingsGlyph[] = L"\uE713";
 D2D1_RECT_F to_d2d(const Rect& r) {
     return D2D1::RectF(static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right),
                        static_cast<float>(r.bottom));
+}
+
+// GetTickCount64 moves in steps of 16 ms, too coarse for a slide that follows the screen.
+std::uint64_t ticks() {
+    static const std::int64_t frequency = [] {
+        LARGE_INTEGER value;
+        QueryPerformanceFrequency(&value);
+        return value.QuadPart;
+    }();
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return static_cast<std::uint64_t>(now.QuadPart / frequency * 1000 + now.QuadPart % frequency * 1000 / frequency);
+}
+
+// The taskbar at that edge of a monitor, if the window can slide out from behind it: with a
+// monitor on the other side it would be seen there. nullptr otherwise.
+HWND taskbar_to_hide_behind(HMONITOR monitor, const RECT& home, bool below) {
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    const LONG tall = home.bottom - home.top;
+    const RECT beyond = below ? RECT{home.left, info.rcMonitor.bottom, home.right, info.rcMonitor.bottom + tall}
+                              : RECT{home.left, info.rcMonitor.top - tall, home.right, info.rcMonitor.top};
+    if (MonitorFromRect(&beyond, MONITOR_DEFAULTTONULL)) return nullptr;
+    const auto fits = [&](HWND bar) {
+        RECT r{};
+        if (!bar || !IsWindowVisible(bar) || !GetWindowRect(bar, &r) || MonitorFromWindow(bar, MONITOR_DEFAULTTONULL) != monitor) return false;
+        const LONG edge = below ? info.rcWork.bottom : info.rcWork.top;
+        return r.left <= home.left && r.right >= home.right && std::abs((below ? r.top : r.bottom) - edge) <= 2;
+    };
+    if (const HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr); fits(bar)) return bar;
+    for (HWND bar = nullptr; (bar = FindWindowExW(nullptr, bar, L"Shell_SecondaryTrayWnd", nullptr)) != nullptr;) {
+        if (fits(bar)) return bar;
+    }
+    return nullptr;
 }
 
 }  // namespace
@@ -71,15 +107,27 @@ void Flyout::appear(const std::vector<FlyoutRow>& rows, bool linked, POINT ancho
         return;
     }
     update(rows, linked);
-    if (opening) {
-        const auto now = GetTickCount64();
-        slide_.set(animations_ ? 1.0f : 0.0f);
-        slide_.aim(0, now, ms(kOpenMs));
-        place();
-        ShowWindow(window_, activate ? SW_SHOW : SW_SHOWNOACTIVATE);
-        animate();
+    if (!opening) {
+        if (activate) SetForegroundWindow(window_);
+        return;
     }
+    slide_.set(animations_ ? 1.0f : 0.0f);
+    place();
+    take_picture();
+    // Kept from the screen until it is painted and behind the taskbar: being shown and activated
+    // puts it in front for a moment.
+    const auto cloak = [this](BOOL on) { DwmSetWindowAttribute(window_, DWMWA_CLOAK, &on, sizeof(on)); };
+    cloak(TRUE);
+    ShowWindow(window_, activate ? SW_SHOW : SW_SHOWNOACTIVATE);
     if (activate) SetForegroundWindow(window_);
+    if (!window_) return;
+    place();
+    InvalidateRect(window_, nullptr, FALSE);
+    UpdateWindow(window_);
+    DwmFlush();
+    cloak(FALSE);
+    slide_.aim(0, ticks(), ms(kOpenMs), Ease::arrive);
+    animate();
 }
 
 void Flyout::show(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor) {
@@ -98,10 +146,11 @@ void Flyout::peek(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor)
 
 void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
     if (!window_) return;
-    const auto now = GetTickCount64();
+    const auto now = ticks();
     const int chips_before = chips();
+    const bool footer_before = footer();
     strings_ = callbacks_.text();
-    bool relayout = rows.size() != rows_.size() || linked != linked_ || chips() != chips_before;
+    bool relayout = rows.size() != rows_.size() || footer() != footer_before || linked != linked_ || chips() != chips_before;
     for (std::size_t i = 0; !relayout && i < rows.size(); ++i) {
         relayout = rows[i].id != rows_[i].data.id || rows[i].kind != rows_[i].data.kind ||
                    rows[i].choices.size() != rows_[i].data.choices.size();
@@ -148,7 +197,7 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         if (focus_ >= header_control(0) && focus_ < header_control(static_cast<int>(rows_.size()))) focused = rows_[focus_ - header_control(0)].data.id;
         rows_ = std::move(next);
         const auto height = static_cast<float>(full_height());
-        if (first) height_.set(height);
+        if (first || !slide_.done(now)) height_.set(height);
         else height_.aim(height, now, ms(kValueMs));
         hovered_ = pressed_ = dragging_ = -1;
         // The keyboard stays with the monitor whose card has just opened or closed.
@@ -164,13 +213,14 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         if (static_cast<int>(i) != dragging_) set_percent(static_cast<int>(i), rows[i].percent, ms(kValueMs));
     }
     place();
+    if (canvas_.has_picture()) take_picture();
     animate();
 }
 
 void Flyout::set_busy(bool busy) {
     if (!window_ || busy == busy_) return;
     busy_ = busy;
-    const auto now = GetTickCount64();
+    const auto now = ticks();
     if (busy) {
         busy_since_ = now;
         done_until_ = 0;
@@ -183,7 +233,7 @@ void Flyout::set_busy(bool busy) {
 
 void Flyout::set_percent(int row, int percent, std::uint32_t duration) {
     rows_[row].percent = percent;
-    if (duration) rows_[row].shown.aim(static_cast<float>(percent), GetTickCount64(), duration);
+    if (duration) rows_[row].shown.aim(static_cast<float>(percent), ticks(), duration);
     else rows_[row].shown.set(static_cast<float>(percent));
 }
 
@@ -195,17 +245,70 @@ void Flyout::place() {
     MONITORINFO info{sizeof(info)};
     GetMonitorInfoW(monitor, &info);
 
-    const auto now = GetTickCount64();
+    const auto now = ticks();
     const int width = MulDiv(flyout::kWidth, dpi_, 96);
     const int height = MulDiv(static_cast<int>(std::lround(height_.at(now))), dpi_, 96);
-    const int gap = MulDiv(12, dpi_, 96);
+    const int gap = MulDiv(kEdgeGap, dpi_, 96);
+    // In the corner by the clock, where Windows opens its own panels; at the other end of the
+    // taskbar when the icon is there (right-to-left Windows).
     const RECT& work = info.rcWork;
-    const int left = std::clamp<int>(anchor_.x - width / 2, work.left + gap, std::max<int>(work.left + gap, work.right - width - gap));
+    const bool at_right = anchor_.x >= (work.left + work.right) / 2;
+    const int left = at_right ? std::max<int>(work.left + gap, work.right - width - gap) : work.left + gap;
     below_ = anchor_.y > (work.top + work.bottom) / 2;
     const int top = below_ ? work.bottom - height - gap : work.top + gap;
     home_ = {left, top, left + width, top + height};
-    const int offset = static_cast<int>(std::lround(slide_.at(now) * MulDiv(kSlide, dpi_, 96)));
-    SetWindowPos(window_, HWND_TOPMOST, left, top + (below_ ? offset : -offset), width, height, SWP_NOACTIVATE);
+    const float hidden = slide_.at(now);
+    if (const HWND bar = hidden > 0 ? taskbar_to_hide_behind(monitor, home_, below_) : nullptr) {
+        const int moved = static_cast<int>(std::lround(hidden * static_cast<float>(height + gap)));
+        shift_ = 0;
+        SetWindowPos(window_, bar, left, below_ ? top + moved : top - moved, width, height, SWP_NOACTIVATE);
+        return;
+    }
+    // Otherwise only the part past the edge exists.
+    const Emerging at = emerge(top, height, below_ ? work.bottom : work.top, below_, hidden);
+    shift_ = at.shift;
+    SetWindowPos(window_, HWND_TOPMOST, left, at.top, width, at.height, SWP_NOACTIVATE);
+}
+
+void Flyout::frame() {
+    const auto now = ticks();
+    if (closing_ && slide_.done(now)) {
+        destroy();
+        return;
+    }
+    const bool sliding = !slide_.done(now);
+    if (!sliding) canvas_.drop_picture();
+    if (sliding || !height_.done(now)) place();
+    else if (RECT at{}; GetWindowRect(window_, &at) && !EqualRect(&at, &home_) && !closing_) place();
+    InvalidateRect(window_, nullptr, FALSE);
+    if (sliding) {
+        UpdateWindow(window_);  // drawn at the size it has just been given
+        pace();
+    } else if (!moving(now)) {
+        KillTimer(window_, kFrameTimer);  // one last frame, then silence
+    } else {
+        SetTimer(window_, kFrameTimer, kFrameMs, nullptr);
+    }
+}
+
+// A timer is too uneven for a whole window on the move: the slide goes from one screen refresh
+// to the next.
+void Flyout::pace() {
+    if (pacing_) return;
+    pacing_ = PostMessageW(window_, kSlideMessage, 0, 0) != FALSE;
+}
+
+bool Flyout::shown(int button) const {
+    const bool wanted[kButtons] = {strings_.show_settings, strings_.show_link, strings_.show_refresh, strings_.show_theme,
+                                   strings_.show_screens_off};
+    return button < 0 || button >= kButtons || wanted[button];
+}
+
+bool Flyout::footer() const {
+    for (int i = 0; i < kButtons; ++i) {
+        if (shown(i)) return true;
+    }
+    return false;
 }
 
 bool Flyout::moving(std::uint64_t now) const {
@@ -224,13 +327,16 @@ void Flyout::animate() {
     if (!window_) return;
     InvalidateRect(window_, nullptr, FALSE);
     UpdateWindow(window_);
-    if (moving(GetTickCount64())) SetTimer(window_, kFrameTimer, kFrameMs, nullptr);
+    const auto now = ticks();
+    if (!slide_.done(now)) pace();
+    else if (moving(now)) SetTimer(window_, kFrameTimer, kFrameMs, nullptr);
 }
 
 void Flyout::theme_changed() {
     if (!window_) return;
     light_ = light_theme();
     backdrop_ = style_window(window_, light_, DWMSBT_TRANSIENTWINDOW);
+    if (canvas_.has_picture()) take_picture();
     InvalidateRect(window_, nullptr, FALSE);
 }
 
@@ -243,7 +349,8 @@ void Flyout::close() {
         destroy();
         return;
     }
-    slide_.aim(1, GetTickCount64(), kCloseMs);
+    take_picture();
+    slide_.aim(1, ticks(), kCloseMs, Ease::leave);
     animate();
 }
 
@@ -259,18 +366,25 @@ void Flyout::destroy() {
     canvas_.release();
     for (Tween& tween : button_hover_) tween.set(0);
     hovered_ = pressed_ = dragging_ = focus_ = -1;
-    busy_ = closing_ = tracking_ = peeking_ = false;
+    busy_ = closing_ = tracking_ = peeking_ = pacing_ = false;
     done_until_ = 0;
     wheel_rest_ = 0;
 }
 
+void Flyout::take_picture() {
+    if (!animations_) return;
+    canvas_.take_picture({home_.right - home_.left, home_.bottom - home_.top}, dpi_, static_cast<float>(flyout::kWidth), strings_.rtl,
+                         [this] { draw(); });
+}
+
 void Flyout::paint() {
+    if (canvas_.has_picture()) return canvas_.show_picture(window_, shift_);
     canvas_.paint(window_, dpi_, static_cast<float>(flyout::kWidth), strings_.rtl, [this] { draw(); });
 }
 
 void Flyout::draw() {
     canvas_.clear(palette(light_, backdrop_).background);
-    const auto now = GetTickCount64();
+    const auto now = ticks();
     for (int i = 0; i < rows(); ++i) {
         if (shapes_[i].kind == RowShape::Kind::monitor) draw_card(i, now);
     }
@@ -407,19 +521,19 @@ void Flyout::draw_footer(std::uint64_t now) {
         return r;
     };
 
-    // The strip of the footer, with a title at its start.
-    const float width = static_cast<float>(flyout::kWidth), strip = button_rect(0).top - (flyout::kFooterHeight - flyout::kButtonSize) / 2.0f;
-    // Longer than it is: while the window grows it may be a frame ahead of its contents.
-    canvas_.fill(D2D1::RectF(0, strip, width, strip + 2 * flyout::kFooterHeight), 0, D2D1::ColorF(0x000000, light_ ? 0.04f : 0.2f));
-    canvas_.text(strings_.title, D2D1::RectF(flyout::kPadding, strip, button_rect(kButtons - 1).left - 8.0f, strip + flyout::kFooterHeight),
-                 Canvas::Font::strong, colors.secondary);
+    if (footer()) {
+        const float strip = static_cast<float>(full_height() - flyout::kFooterHeight - lift);
+        // Longer than it is: while the window grows it may be a frame ahead of its contents.
+        canvas_.fill(D2D1::RectF(0, strip, static_cast<float>(flyout::kWidth), strip + 2 * flyout::kFooterHeight), 0,
+                     D2D1::ColorF(0x000000, light_ ? 0.04f : 0.2f));
+    }
 
     // Saved profiles above it, by name: the one in use is filled.
     for (int i = 0; i < chips(); ++i) {
         const FlyoutChip& chip = strings_.profiles[i];
         const Rect r = button_rect(kButtons + i);
         const float hover = button_hover_[kButtons + i].at(now);
-        const float shrink = pressed_ == rows() + kButtons + i ? 2.0f : 0.0f;
+        const float shrink = pressed_ == rows() + kButtons + i && hovered_ == pressed_ ? 2.0f : 0.0f;
         const auto shape = D2D1::RectF(r.left + shrink, r.top + shrink, r.right - shrink, r.bottom - shrink);
         const float round = 8;
         auto back = colors.hover;
@@ -433,13 +547,14 @@ void Flyout::draw_footer(std::uint64_t now) {
         if (focus_ == rows() + kButtons + i) canvas_.outline(shape, round, colors.text);
     }
 
-    // Buttons from the end of the row: settings, link, refresh, theme, screens off.
+    // The settings at the end of the footer, the others at its start.
     const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph};
     for (int i = 0; i < kButtons; ++i) {
+        if (!shown(i)) continue;
         const Rect r = button_rect(i);
         const float hover = button_hover_[i].at(now);
         const bool active = i == 1 && linked_;
-        const float shrink = pressed_ == rows() + i ? 2.0f : 0.0f;
+        const float shrink = pressed_ == rows() + i && hovered_ == pressed_ ? 2.0f : 0.0f;
         const auto shape = D2D1::RectF(r.left + shrink, r.top + shrink, r.right - shrink, r.bottom - shrink);
         auto back = colors.hover;
         back.a *= 1.0f + 1.4f * hover;
@@ -459,8 +574,9 @@ void Flyout::draw_footer(std::uint64_t now) {
     int button = is_button(hovered_) ? hovered_ - rows() : is_button(focus_) ? focus_ - rows() : -1;
     if (button >= kButtons) button = -1;  // a profile shows its name itself
     // A refresh and its result come before the description of the pointed button.
-    if (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs)) draw_hint(2, strings_.refreshing);
-    else if (done_until_ && now < done_until_) draw_hint(2, strings_.up_to_date);
+    const bool reading = shown(2);
+    if (reading && (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs))) draw_hint(2, strings_.refreshing);
+    else if (reading && done_until_ && now < done_until_) draw_hint(2, strings_.up_to_date);
     else if (button >= 0) draw_hint(button, button_name(button));
 
 }
@@ -513,6 +629,7 @@ std::vector<AccessNode> Flyout::access_nodes() const {
         nodes.push_back(std::move(more));
     }
     for (int i = 0; i < buttons(); ++i) {
+        if (!shown(i)) continue;
         AccessNode button{L"button:" + std::to_wstring(i), button_name(i), UIA_ButtonControlTypeId, pixels(button_bounds(i))};
         button.invokable = true;
         button.focused = focus_ == rows() + i;
@@ -532,7 +649,7 @@ void Flyout::access_invoke(const std::wstring& id) {
 void Flyout::draw_hint(int button, const std::wstring& hint) {
     const Palette colors = palette(light_, backdrop_);
     const Rect r = button_bounds(button);
-    const float lift = static_cast<float>(full_height()) - height_.at(GetTickCount64());
+    const float lift = static_cast<float>(full_height()) - height_.at(ticks());
     const float width = std::min(canvas_.text_width(hint, Canvas::Font::caption) + 18.0f, flyout::kWidth - 16.0f);
     const float left = std::clamp((r.left + r.right) / 2.0f - width / 2, 8.0f, flyout::kWidth - 8.0f - width);
     const float bottom = r.top - 3 - lift;
@@ -543,7 +660,12 @@ void Flyout::draw_hint(int button, const std::wstring& hint) {
 }
 
 Rect Flyout::button_bounds(int button) const {
-    return button < kButtons ? footer_button_rect(shapes_, chips(), button) : profile_rect(shapes_, chips(), button - kButtons);
+    if (button >= kButtons) return profile_rect(shapes_, chips(), button - kButtons);
+    if (!shown(button)) return {};
+    if (button == 0) return footer_button_rect(shapes_, chips(), 0, true);
+    int slot = 0;  // from the start: screens off, theme, refresh, link
+    for (int before = kButtons - 1; before > button; --before) slot += shown(before);
+    return footer_button_rect(shapes_, chips(), slot, false);
 }
 
 POINT Flyout::to_dips(LPARAM lparam) const {
@@ -570,7 +692,7 @@ int Flyout::control_at(POINT p) const {
 
 void Flyout::hover(int control) {
     if (control == hovered_) return;
-    const auto now = GetTickCount64();
+    const auto now = ticks();
     const auto aim = [&](int which, float value) {
         if (which >= 0 && which < rows()) rows_[which].hover.aim(value, now, ms(kHoverMs));
         else if (which >= rows() && which < rows() + buttons()) button_hover_[which - rows()].aim(value, now, ms(kHoverMs));
@@ -580,6 +702,17 @@ void Flyout::hover(int control) {
     hovered_ = control;
     aim(hovered_, 1);
     animate();
+}
+
+// While a button is held only that one answers to the pointer.
+void Flyout::point_at(POINT p) {
+    const int control = control_at(p);
+    hover(pressed_ >= 0 && control != pressed_ ? -1 : control);
+}
+
+void Flyout::track_pointer() {
+    TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
+    tracking_ = TrackMouseEvent(&track) != FALSE;
 }
 
 void Flyout::move_slider(int row, int percent, std::uint32_t duration) {
@@ -599,7 +732,10 @@ std::vector<int> Flyout::tab_order() const {
         order.push_back(i);
         if (rows_[i].data.expandable) order.push_back(header_control(i));
     }
-    for (int i = 0; i < buttons(); ++i) order.push_back(rows() + i);
+    for (int i = kButtons; i < buttons(); ++i) order.push_back(rows() + i);
+    for (int i = kButtons - 1; i >= 0; --i) {
+        if (shown(i)) order.push_back(rows() + i);
+    }
     return order;
 }
 
@@ -657,7 +793,6 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_NCCALCSIZE:
         return 0;
     case WM_TIMER: {
-        const auto now = GetTickCount64();
         if (wparam == kStatusTimer) {
             KillTimer(window_, kStatusTimer);
             done_until_ = 0;
@@ -669,16 +804,14 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             if (peeking_) close();
             return 0;
         }
-        if (closing_ && slide_.done(now)) {
-            destroy();
-            return 0;
-        }
-        if (!slide_.done(now) || !height_.done(now)) place();
-        else if (RECT at{}; GetWindowRect(window_, &at) && !EqualRect(&at, &home_) && !closing_) place();
-        InvalidateRect(window_, nullptr, FALSE);
-        if (!moving(now)) KillTimer(window_, kFrameTimer);  // one last frame, then silence
+        frame();
         return 0;
     }
+    case kSlideMessage:
+        pacing_ = false;
+        if (FAILED(DwmFlush())) Sleep(kFrameMs);
+        frame();
+        return 0;
     case WM_ACTIVATE:
         // Destroying a window inside its own activation change is unsafe: close afterwards.
         if (LOWORD(wparam) == WA_INACTIVE) PostMessageW(window_, WM_CLOSE, 0, 0);
@@ -691,9 +824,9 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (closing_) return 0;
         const POINT p = to_dips(lparam);
         pressed_ = control_at(p);
+        SetCapture(window_);  // the release is wanted wherever it happens
         if (pressed_ >= 0 && pressed_ < rows()) {
             dragging_ = pressed_;
-            SetCapture(window_);
             move_slider(dragging_, percent_at(p.x, shapes_[dragging_].kind == RowShape::Kind::slider), ms(kHoverMs));  // glide to a clicked position
         }
         animate();
@@ -703,12 +836,9 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (closing_) return 0;
         const POINT p = to_dips(lparam);
         if (peeking_) SetTimer(window_, kPeekTimer, kPeekMs, nullptr);  // not from under the pointer
-        if (!tracking_) {
-            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
-            tracking_ = TrackMouseEvent(&track) != FALSE;
-        }
+        if (!tracking_) track_pointer();
         if (dragging_ >= 0) move_slider(dragging_, percent_at(p.x, shapes_[dragging_].kind == RowShape::Kind::slider), 0);  // stays under the pointer
-        else hover(control_at(p));
+        else point_at(p);
         return 0;
     }
     case WM_MOUSELEAVE:
@@ -717,14 +847,18 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
     case WM_LBUTTONUP: {
         const int pressed = pressed_;
-        pressed_ = -1;
-        if (dragging_ >= 0) ReleaseCapture();
-        else if (pressed >= rows() && !closing_ && control_at(to_dips(lparam)) == pressed) press(pressed - rows());
+        const POINT p = to_dips(lparam);
+        if (GetCapture() == window_) ReleaseCapture();
+        if (closing_) return 0;
+        point_at(p);
+        track_pointer();  // says at once if the pointer is no longer over the window
+        if (pressed >= rows() && control_at(p) == pressed) press(pressed - rows());
         animate();
         return 0;
     }
     case WM_CAPTURECHANGED:
-        dragging_ = -1;
+        dragging_ = pressed_ = -1;
+        animate();
         return 0;
     case WM_MOUSEWHEEL: {
         POINT p{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
@@ -747,6 +881,7 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             const bool back = key == VK_UP || (key == VK_TAB && GetKeyState(VK_SHIFT) < 0);
             const std::vector<int> order = tab_order();
             const int count = static_cast<int>(order.size());
+            if (!count) return 0;
             const auto at = std::find(order.begin(), order.end(), focus_);
             focus_ = at == order.end() ? order[0] : order[(static_cast<int>(at - order.begin()) + (back ? count - 1 : 1)) % count];
         } else if (focus_ >= 0 && focus_ < rows()) {

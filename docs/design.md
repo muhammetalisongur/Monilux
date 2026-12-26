@@ -86,10 +86,10 @@ night. These icons are drawn ahead of time and embedded.
 
 The settings window offers two other icons, the Windows sun and the Windows monitor glyph,
 drawn from the installed icon font. The sun has long rays from 50 % up and short ones below,
-and becomes a crescent at night. The knob movement can be turned off (the knob then rests
-where the application icon has it). An optional short animation plays when the brightness
-changes, never while idle: the knob glides, the sun turns by one ray, the monitor grows.
-The tray menu has Open, Settings, Exit and, when night light follows day and night, Not
+and becomes a crescent at night. One switch decides whether the icon moves with the brightness:
+the knob glides, the sun turns by one ray, the monitor grows, never while idle. Turned off, the
+knob rests where the application icon has it.
+The tray menu has Open the panel, Settings, Exit and, when night light follows day and night, Not
 tonight.
 
 Monitors are read once at start, so the first open shows real values.
@@ -98,7 +98,8 @@ Left click opens the flyout: a card per monitor with its brightness, or one link
 click on a card opens it: contrast, speaker volume, the inputs that have a name and, where the
 monitor supports it, a button that turns it off. One card is open at a time. Saved profiles
 are buttons with their names under the cards; the footer turns the screens off, switches the
-theme, reads again, links the sliders and opens the settings. The mouse wheel
+theme, reads again and links the sliders, with the settings at its far end. The flyout opens in
+the corner by the clock, like Quick Settings. The mouse wheel
 works on a slider row and on the tray icon. A slider moves immediately; the monitor write follows on the monitor thread.
 
 ### Brightness keys
@@ -196,6 +197,21 @@ The monitor's capabilities decide what is offered. Without VCP `0xD6` there is n
 it has is used. Some monitors do not wake from full off, so it can be tried first: Monilux switches
 it off, back on after some seconds, and returns to sleep if it did not answer.
 
+### Features
+Every part of Monilux can be turned off on the Features page: schedule, theme, wallpaper, night
+light, profiles, shortcuts, turning monitors off, contrast, volume, input. What is off leaves the
+settings, the flyout, the tray menu and the list of key actions, lets go of what it holds and does
+nothing in the background; its settings are kept. The parts of the flyout and of the tray menu
+have switches of their own, shown while the feature they belong to is on. `core/features` lists
+them all; the settings file has them under `[features]`, on unless it says 0.
+
+### Factory values
+A monitor's card has a button that gives its factory values back. VCP 0x05 (brightness and
+contrast only) is preferred; a monitor that only has 0x04 resets everything, and the question says
+so. A window shows every value now and after. A monitor cannot be asked for its factory values, so
+they are read after the first reset of a model, kept under `[factory:<model>]` and shown from then
+on. The values before can be brought back until Monilux ends.
+
 ### Settings pages
 What is used daily comes first and the rest sits in closed sections with a one-line summary. A
 question is asked only when its answer matters: the location when something follows the sun, the
@@ -215,8 +231,9 @@ that no timer runs, and every resource of the window is released when it closes.
 
 ### Updates and reset
 Looking for a newer release asks the GitHub releases API, on request or, if turned on, once
-a day. It only offers a link: nothing is downloaded or run. Resetting asks twice and keeps
-the old settings file as `settings.bak.ini`.
+a day. It only offers a link: nothing is downloaded or run. Resetting asks in a window that
+lists what will change, and keeps the old settings file as `settings.bak.ini`.
+
 ## 5. User interface
 
 - Flyout and settings are drawn with Direct2D and DirectWrite using a **software** render
@@ -245,7 +262,12 @@ the old settings file as `settings.bak.ini`.
 
 ### Motion
 
-The flyout slides in and out, a settings page comes in row by row, cards grow and
+The flyout slides out from behind the taskbar with the timing measured on Quick Settings: 250 ms
+`cubic-bezier(0,0,0,1)` in, 167 ms `cubic-bezier(1,0,1,1)` out. Monilux draws this itself, so it is
+the same on Windows 10. The contents are drawn once and only copied while it moves. Where another
+monitor lies beyond the taskbar, the window grows from the edge instead.
+
+A settings page comes in row by row, cards grow and
 shrink while the ones below glide along, the chosen segment and sliders glide to a changed value, controls react to the pointer
 and the refresh icon turns while monitors are read. All of it is off when Windows
 "Animation effects" is off, and the backdrop is solid when "Transparency effects" is off.

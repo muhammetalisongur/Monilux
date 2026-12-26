@@ -36,9 +36,11 @@ struct FlyoutChip {
 };
 
 struct FlyoutText {
-    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme, contrast, volume, screens_off, title;
+    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme, screens_off;
     bool rtl = false;
     std::vector<FlyoutChip> profiles;  // saved ones
+    // Which footer buttons the user wants to see.
+    bool show_settings = true, show_link = true, show_refresh = true, show_theme = true, show_screens_off = true;
 };
 
 struct FlyoutCallbacks {
@@ -72,8 +74,8 @@ public:
     void update(const std::vector<FlyoutRow>& rows, bool linked);
     // Values are being read again: the refresh button turns until this is cleared.
     void set_busy(bool busy);
-    void close();
-    void theme_changed();  // light or dark switched while open  // animated
+    void close();  // animated
+    void theme_changed();  // light or dark switched while open
 
 private:
     static constexpr int kMostChoices = 16;
@@ -83,10 +85,13 @@ private:
     bool create();
     void destroy();
     void place();
+    void frame();  // one step of the motion
+    void pace();   // the next one, with the screen while the window slides
     void appear(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor, bool activate);
     void animate();  // repaint now and keep the timer while anything moves
     bool moving(std::uint64_t now) const;
     void paint();
+    void take_picture();  // what is seen while the window slides
     void draw();
     void draw_row(int index, std::uint64_t now);
     void draw_footer(std::uint64_t now);
@@ -105,10 +110,14 @@ private:
     void set_percent(int row, int percent, std::uint32_t duration);
     void move_slider(int row, int percent, std::uint32_t duration);
     void hover(int control);
+    void point_at(POINT p);
+    void track_pointer();
     void press(int button);
     int chips() const { return std::min(static_cast<int>(strings_.profiles.size()), flyout::kMostProfiles); }
     int buttons() const { return kButtons + chips(); }  // footer buttons, then profiles
-    int full_height() const { return flyout_height(shapes_, chips()); }
+    bool shown(int button) const;  // a footer button
+    bool footer() const;           // any of them
+    int full_height() const { return flyout_height(shapes_, chips(), footer()); }
     Rect button_bounds(int button) const;
     int rows() const { return static_cast<int>(rows_.size()); }
     int control_at(POINT dips) const;
@@ -142,6 +151,8 @@ private:
     HWND window_ = nullptr;
     POINT anchor_{};
     RECT home_{};  // where the window rests
+    int shift_ = 0;  // pixels, of the contents, while it slides out from under a taskbar at the top
+    bool pacing_ = false;
     bool below_ = true;
     UINT dpi_ = 96;
     bool light_ = false;

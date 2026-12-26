@@ -9,6 +9,7 @@ add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     "$<$<COMPILE_LANGUAGE:CXX>:MONILUX_VERSION_W=L\"${PROJECT_VERSION}\">")
 
 add_library(monilux_core STATIC
+    src/core/features.cpp
     src/core/flyout_layout.cpp
     src/core/i18n.cpp
     src/core/key_binding.cpp
@@ -63,6 +64,8 @@ add_executable(Monilux WIN32
     src/app/controller_about.cpp
     src/app/controller_idle.cpp
     src/app/controller_focus.cpp
+    src/app/controller_features.cpp
+    src/app/controller_factory.cpp
     src/app/controller_keys.cpp
     src/platform/appearance.cpp
     src/platform/programs.cpp
@@ -74,6 +77,7 @@ add_executable(Monilux WIN32
     src/ui/canvas.cpp
     src/ui/accessibility.cpp
     src/ui/settings_access.cpp
+    src/ui/settings_question.cpp
     src/ui/settings_window.cpp
     ${GENERATED_DIR}/languages.rc
     src/app/keys.cpp
@@ -100,6 +104,7 @@ target_link_options(Monilux PRIVATE "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
 enable_testing()
 add_executable(monilux_tests
     tests/test_main.cpp
+    tests/test_features.cpp
     tests/test_flyout_layout.cpp
     tests/test_i18n.cpp
     tests/test_text_edit.cpp

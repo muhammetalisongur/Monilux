@@ -1,0 +1,81 @@
+// The Features page: every part of Monilux, of its panel and of its menu can be turned off.
+#include "app/controller.h"
+
+#include "app/language.h"
+#include "platform/system.h"
+
+namespace monilux {
+
+void Controller::features_page(std::vector<Item>& items) {
+    const auto row = [this](const FeatureInfo& info) {
+        Item item;
+        item.kind = Item::Kind::toggle;
+        item.id = L"feature." + widen(info.key);
+        item.label = tr(info.label);
+        item.icon = info.icon;
+        item.on = has(info.feature);
+        item.toggled = [this, feature = info.feature](bool on) {
+            set_feature_on(settings_, feature, on);
+            save_settings(settings_);
+            features_changed();
+        };
+        return item;
+    };
+    Item note;
+    note.id = L"features.note";
+    note.label = tr("features_note");
+    items.push_back(note);
+    const auto heading = [&](const wchar_t* id, const char* label) {
+        Item item;
+        item.kind = Item::Kind::heading;
+        item.id = id;
+        item.label = tr(label);
+        items.push_back(item);
+    };
+
+    // What can be seen where: a card for each, with how many of its parts are on.
+    const auto parts = [&](FeatureGroup group, const wchar_t* id, const char* label, wchar_t icon) {
+        int all = 0, on = 0;
+        for (const FeatureInfo& info : all_features()) {
+            if (info.group != group || (info.parent && !has(*info.parent))) continue;
+            ++all;
+            on += has(info.feature);
+        }
+        if (!section(items, id, tr(label), std::to_wstring(on) + L" / " + std::to_wstring(all), icon)) return;
+        const std::size_t from = items.size();
+        for (const FeatureInfo& info : all_features()) {
+            if (info.group == group && (!info.parent || has(*info.parent))) items.push_back(row(info));
+        }
+        join(items, from);
+    };
+    heading(L"h.visible", "features_visible");
+    parts(FeatureGroup::panel, L"fold.panel", "panel_parts", L'\uE7F4');
+    parts(FeatureGroup::menu, L"fold.menu", "menu_parts", L'\uE700');
+
+    heading(L"h.parts", "features_parts");
+    for (const FeatureInfo& info : all_features()) {
+        if (info.group == FeatureGroup::application && (!info.parent || has(*info.parent))) items.push_back(row(info));
+    }
+    comfort_rows(items);
+    idle_rows(items);
+}
+
+// What was turned off lets go of everything it holds; what was turned on starts at once.
+void Controller::features_changed() {
+    if (!has(Feature::profiles)) {
+        restore_held();
+        wake_profile_screens();
+        active_profile_ = 0;
+    }
+    if (!has(Feature::power)) wake_profile_screens();
+    if (!has(Feature::schedule)) {
+        cancel_ramp();
+        paused_ = false;
+    }
+    apply_key_settings();
+    watch_programs();
+    run_schedule();
+    flyout_.update(rows(), linked_);
+}
+
+}  // namespace monilux

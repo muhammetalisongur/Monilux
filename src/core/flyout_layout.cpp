@@ -1,6 +1,7 @@
 #include "core/flyout_layout.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace monilux {
 
@@ -34,7 +35,9 @@ int body_height(const RowShapes& rows) { return top_of(rows, static_cast<int>(ro
 int footer_top(const RowShapes& rows, int profiles) { return body_height(rows) + (profiles > 0 ? kProfilesHeight : 0); }
 }
 
-int flyout_height(const RowShapes& rows, int profiles) { return footer_top(rows, profiles) + kFooterHeight; }
+int flyout_height(const RowShapes& rows, int profiles, bool footer) {
+    return footer_top(rows, profiles) + (footer ? kFooterHeight : 0);
+}
 
 Rect row_rect(const RowShapes& rows, int row) {
     const int top = top_of(rows, row);
@@ -71,10 +74,10 @@ Rect choice_rect(const RowShapes& rows, int row, int choice) {
     return {left, top, left + width, top + kChoiceHeight};
 }
 
-Rect footer_button_rect(const RowShapes& rows, int profiles, int from_right) {
+Rect footer_button_rect(const RowShapes& rows, int profiles, int slot, bool at_end) {
     const int top = footer_top(rows, profiles) + (kFooterHeight - kButtonSize) / 2;
-    const int right = kWidth - kMargin - from_right * (kButtonSize + 4);
-    return {right - kButtonSize, top, right, top + kButtonSize};
+    const int left = at_end ? kWidth - kMargin - kButtonSize - slot * (kButtonSize + 4) : kMargin + slot * (kButtonSize + 4);
+    return {left, top, left + kButtonSize, top + kButtonSize};
 }
 
 // The profiles share the width.
@@ -90,6 +93,14 @@ int row_at(const RowShapes& rows, int y) {
         if (y >= r.top && y < r.bottom) return i;
     }
     return -1;
+}
+
+Emerging emerge(int top, int height, int edge, bool below, float hidden) {
+    const int gap = below ? edge - top - height : top - edge;
+    const int moved = static_cast<int>(std::lround(std::clamp(hidden, 0.0f, 1.0f) * static_cast<float>(height + gap)));
+    if (below) return {top + moved, std::max(1, std::min(height, edge - top - moved)), 0};
+    const int from = top - moved;
+    return {std::max(from, edge), std::max(1, std::min(height, from + height - edge)), std::min(0, from - edge)};
 }
 
 int percent_at(int x, bool compact) {

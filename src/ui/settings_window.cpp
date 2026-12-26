@@ -32,7 +32,6 @@ constexpr float kTile = 38, kTileGap = 6;  // the options under an open choice
 constexpr float kInset = 52;               // words beside an icon
 constexpr float kRemove = 30;  // the cross in a key's chip
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
-constexpr wchar_t kPageGlyphs[] = {L'\uE713', L'\uE7F4', L'\uE706', L'\uE771', L'\uE734', L'\uE765', L'\uE946'};  // gear, monitor, sun, brush, star, keyboard, info
 
 D2D1_RECT_F rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, r, b); }
 bool inside(const D2D1_RECT_F& r, D2D1_POINT_2F p) { return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom; }
@@ -108,7 +107,7 @@ void SettingsWindow::open() {
     light_ = apps_are_light();
     animations_ = animations_enabled();
     backdrop_ = style_window(window_, light_, DWMSBT_MAINWINDOW);
-    page_ = 0;
+    page_ = page_id_ = 0;
     selection_.set(0);
     entered_ = GetTickCount64();
     picks_.clear();
@@ -132,8 +131,18 @@ void SettingsWindow::refresh() {
     rtl_ = model_.rtl();
     SetWindowTextW(window_, text_.title.c_str());
     pages_ = model_.pages();
+    // Pages before this one may have come or gone.
+    int place = 0;
+    for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
+        if (pages_[i].id == page_id_) place = i;
+    }
+    if (!pages_.empty()) page_id_ = pages_[place].id;
+    if (place != page_) {
+        page_ = place;
+        selection_.set(static_cast<float>(place));
+    }
     std::vector<Item> before = std::move(items_);
-    items_ = model_.items(page_);
+    items_ = model_.items(page_id_);
     for (const Item& item : items_) {
         const bool known = std::any_of(before.begin(), before.end(), [&](const Item& old) { return old.id == item.id; });
         if (!before.empty() && !known) {
@@ -334,7 +343,7 @@ void SettingsWindow::scroll_to(float target) {
 
 bool SettingsWindow::moving(std::uint64_t now) const {
     if (now - entered_ < kRowDelay * kStaggered + kRowMs && animations_) return true;
-    if (!scroll_.done(now) || !selection_.done(now) || !list_.done(now)) return true;
+    if (!scroll_.done(now) || !selection_.done(now) || !list_.done(now) || !question_in_.done(now)) return true;
     for (const auto* tweens : {&picks_, &levels_, &appear_, &tops_, &depths_}) {
         for (const auto& [id, tween] : *tweens) {
             if (!tween.done(now)) return true;
@@ -367,10 +376,10 @@ void SettingsWindow::draw() {
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         const D2D1_RECT_F r = page_rect(i);
         if (hovered_page_ == i && i != page_) canvas_.fill(r, 8, colors.hover);
-        canvas_.text(std::wstring(1, kPageGlyphs[i % std::size(kPageGlyphs)]), rect(r.left + 12, r.top, r.left + 36, r.bottom), Canvas::Font::icon,
+        canvas_.text(std::wstring(1, pages_[i].icon), rect(r.left + 12, r.top, r.left + 36, r.bottom), Canvas::Font::icon,
                      i == page_ ? colors.high : colors.secondary, Canvas::Align::center);
         if (!compact()) {
-            canvas_.text(pages_[i], rect(r.left + 46, r.top, r.right - 6, r.bottom),
+            canvas_.text(pages_[i].name, rect(r.left + 46, r.top, r.right - 6, r.bottom),
                          i == page_ ? Canvas::Font::strong : Canvas::Font::text, colors.text);
         }
     }
@@ -389,11 +398,12 @@ void SettingsWindow::draw() {
     if (page_ < static_cast<int>(pages_.size())) {
         const float in = entrance(0, now);
         canvas_.fade(in);
-        canvas_.text(pages_[page_], rect(left_, 14 + (1 - in) * 14, right_, 56 + (1 - in) * 14), Canvas::Font::title, colors.text);
+        canvas_.text(pages_[page_].name, rect(left_, 14 + (1 - in) * 14, right_, 56 + (1 - in) * 14), Canvas::Font::title, colors.text);
         canvas_.fade(1);
     }
     draw_bar(Bar::page);
     draw_list();
+    draw_question(now);
 }
 
 D2D1_RECT_F SettingsWindow::list_rect(std::size_t index) const {
@@ -955,6 +965,7 @@ void SettingsWindow::select_page(int page) {
     leave_field();
     stop_capture();
     page_ = page;
+    page_id_ = pages_[page].id;
     expanded_.clear();
     offered_.clear();
     hovers_.clear();
@@ -1119,6 +1130,10 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
 }
 
 void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
+    if (asking_) {
+        if (const int button = question_button_at(at); button >= 0) answer(button == 1);
+        return;
+    }
     if (const Bar bar = bar_at(at); bar != Bar::none) {
         press_bar(bar, at);
         animate();
@@ -1210,6 +1225,7 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
 }
 
 void SettingsWindow::key_down(int key) {
+    if (asking_) return question_key(key);
     const bool control = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0;
     if (!capturing_.empty()) {
         captured_key(static_cast<unsigned>(key), held_modifiers());
@@ -1367,6 +1383,13 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_MOUSEMOVE: {
         const D2D1_POINT_2F at = point(lparam);
         pointer_ = at;
+        if (asking_) {
+            if (const int button = question_button_at(at); button != question_hover_) {
+                question_hover_ = button;
+                InvalidateRect(window_, nullptr, FALSE);
+            }
+            return 0;
+        }
         if (const auto row = item_at(at); row && items_[*row].kind == Item::Kind::key) InvalidateRect(window_, nullptr, FALSE);
         if (!tracking_) {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
@@ -1454,6 +1477,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         selecting_ = false;
         return 0;
     case WM_MOUSEWHEEL:
+        if (asking_) return 0;
         if (picker_open()) {
             POINT at{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
             ScreenToClient(window_, &at);
@@ -1540,6 +1564,9 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         focus_ = hovered_page_ = -1;
         offered_.clear();
         closing_.clear();
+        asking_ = false;
+        question_ = {};
+        question_in_.set(0);
         scroll_target_ = 0;
         scroll_.set(0);
         tracking_ = selecting_ = false;

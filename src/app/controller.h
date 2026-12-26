@@ -10,6 +10,7 @@
 #include "app/monitor_service.h"
 #include "app/tray.h"
 #include "app/tray_icons.h"
+#include "core/features.h"
 #include "core/monitor_prefs.h"
 #include "core/profiles.h"
 #include "core/refresh_gate.h"
@@ -32,6 +33,7 @@ inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, k
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
 inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
+inline constexpr UINT kFactoryMessage = WM_APP + 20;  // a monitor was given its factory values
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
 // Which half of the day it is, and the seconds until that may change.
@@ -56,6 +58,7 @@ private:
     void expand_row(const std::wstring& id);
     void choose_in_card(const std::wstring& id, int choice);
     void load_details();  // contrast, volume and inputs, once
+    bool details_missing() const;
     void set_all(int percent);
     void move_panel(int percent);
     std::vector<int> saved_profiles() const;
@@ -79,7 +82,7 @@ private:
 
     // settings_pages.cpp
     void open_settings();
-    std::vector<std::wstring> page_names() const;
+    std::vector<SettingsPage> pages() const;
     std::vector<Item> page_items(int page);
     void general_page(std::vector<Item>& items);
     void monitors_page(std::vector<Item>& items);
@@ -88,6 +91,9 @@ private:
     void sun_page(std::vector<Item>& items);
     // controller_keys.cpp
     void keys_page(std::vector<Item>& items);
+    void assigned_key_rows(std::vector<Item>& items);
+    void key_option_rows(std::vector<Item>& items);
+    bool step_available(ShortcutStep::Action action) const;
     void shortcut_rows(std::vector<Item>& items);
     Item key_row(const std::wstring& id, std::wstring label, const std::string& section, const std::string& key);
     std::wstring shortcut_name(const Shortcut& shortcut) const;
@@ -114,7 +120,19 @@ private:
     void check_updates();
     void daily_update_check();
     void on_update(std::unique_ptr<std::string> found);
+    void ask_reset();
     void reset_settings();
+
+    // controller_features.cpp
+    bool has(Feature feature) const { return feature_on(settings_, feature); }
+    void features_page(std::vector<Item>& items);
+    void features_changed();  // stops or starts what depends on them
+    // controller_factory.cpp
+    void factory_rows(std::vector<Item>& items, const MonitorState& monitor);
+    void ask_factory_reset(const std::wstring& id);
+    void factory_reset(const std::wstring& id);
+    void undo_factory_reset();
+    void on_factory_reset(std::unique_ptr<FactoryResult> result);
 
     // controller_idle.cpp
     void arm_idle();
@@ -139,6 +157,7 @@ private:
     void apply_now(int id, bool hold);
     void choose_profile(int id);  // chip, menu or key: again on a temporary one goes back
     void cancel_pending();
+    void wake_profile_screens();
     void delete_profile(int id);
     void restore_held();
     void shut_down();  // what Monilux changed for now is given back
@@ -248,6 +267,13 @@ private:
     std::vector<std::wstring> expanded_;  // monitors with their further sliders in the flyout
     bool details_requested_ = false;
     bool details_ready_ = false;  // the answer is in, even if it is empty
+    int details_reads_ = 0;       // some monitors only answer the second time
+    // The last reset to factory values: what it is about, what became of it, what was there.
+    std::wstring factory_monitor_;
+    std::string factory_status_;  // a string key, empty when there is nothing to say
+    bool factory_busy_ = false;
+    std::optional<ProfileMonitor> before_factory_;
+    LevelRange before_factory_range_;
     bool single_opened_ = false;  // the only monitor's card was opened for the user once
     struct Ramp {
         std::wstring id;
@@ -258,7 +284,7 @@ private:
     std::set<std::wstring> open_;  // sections that are unfolded
     std::jthread locating_;
     std::jthread checking_thread_;
-    bool checking_ = false, reset_asked_ = false, dimmed_ = false;
+    bool checking_ = false, dimmed_ = false;
     std::string update_status_;  // a string key, empty when there is nothing to say
     std::string newer_;          // version of a newer release
     std::vector<std::pair<std::wstring, int>> before_idle_;

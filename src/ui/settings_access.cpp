@@ -22,6 +22,7 @@ std::pair<int, std::wstring> split(const std::wstring& id) {
 std::vector<AccessNode> SettingsWindow::access_nodes() const {
     std::vector<AccessNode> nodes;
     if (!window_) return nodes;
+    if (asking_) return question_nodes();  // nothing else can be reached meanwhile
     const float scale = dpi_ / 96.0f, scroll = page_scroll();
     // Layout coordinates are unmirrored; a mirrored window is drawn the other way round.
     const auto pixels = [&](D2D1_RECT_F r, float lift) {
@@ -30,7 +31,7 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
                     std::lround((r.bottom - lift) * scale)};
     };
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
-        AccessNode node{kPage + std::to_wstring(i), pages_[i], UIA_TabItemControlTypeId, pixels(page_rect(i), 0)};
+        AccessNode node{kPage + std::to_wstring(i), pages_[i].name, UIA_TabItemControlTypeId, pixels(page_rect(i), 0)};
         node.selected = i == page_;
         node.invokable = true;
         nodes.push_back(std::move(node));
@@ -131,6 +132,10 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
 }
 
 void SettingsWindow::access_invoke(const std::wstring& id) {
+    if (asking_) {
+        if (id == L"question.confirm" || id == L"question.cancel") answer(id == L"question.confirm");
+        return;
+    }
     if (id.starts_with(kPage)) {
         select_page(static_cast<int>(std::wcstol(id.c_str() + std::size(kPage) - 1, nullptr, 10)));
     } else if (id.starts_with(kOption)) {

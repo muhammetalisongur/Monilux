@@ -64,3 +64,10 @@ TEST_CASE("a monitor is only switched off in a way it says it has") {
     CHECK(power_off_value("1,2,3", true) == 3);
     CHECK(power_off_value("", true) == 4);
 }
+
+TEST_CASE("the mildest reset a monitor offers is used") {
+    const auto code = [](const char* text) { return factory_reset_code(*parse_capabilities(text)); };
+    CHECK(code("vcp(02 04 05 08 10 12)") == kResetLevels);
+    CHECK(code("vcp(02 04 08 10 12)") == kResetAll);
+    CHECK_FALSE(code("vcp(02 08 10 12 14(04 05))").has_value());
+}

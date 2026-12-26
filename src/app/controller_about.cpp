@@ -6,6 +6,7 @@
 #include <chrono>
 
 #include "app/language.h"
+#include "core/profiles.h"
 #include "core/version.h"
 #include "platform/http.h"
 #include "platform/system.h"
@@ -61,6 +62,10 @@ void Controller::on_update(std::unique_ptr<std::string> found) {
 
 // The old file is kept beside the new one.
 void Controller::reset_settings() {
+    // Whatever a feature is holding is given back first.
+    if (focus_) set_focus_mode(false);
+    restore_held();
+    wake_profile_screens();
     backup_settings();
     settings_ = Settings{};
     settings_.set("general", "welcomed", "1");
@@ -71,9 +76,13 @@ void Controller::reset_settings() {
     apply_language();
     apply_key_settings();
     apply_monitor_settings();
+    watch_programs();
+    arm_break();
     arm_idle();
     update_icon();
     refresh();
+    details_requested_ = false;  // what the monitors can do was forgotten too
+    load_details();
     run_schedule();
 }
 
@@ -108,17 +117,43 @@ void Controller::about_page(std::vector<Item>& items) {
     welcome.clicked = [this] { show_welcome(); };
     items.push_back(welcome);
 
-    // Asks once more before it does anything.
     Item reset = make(Item::Kind::action, L"about.reset", tr("reset"));
-    reset.detail = tr(reset_asked_ ? "reset_sure" : "reset_detail");
-    reset.button = tr(reset_asked_ ? "reset_yes" : "reset_button");
-    reset.quiet = !reset_asked_;
+    reset.detail = tr("reset_detail");
+    reset.button = tr("reset_button");
+    reset.quiet = true;
     reset.icon = L'\uE777';
-    reset.clicked = [this] {
-        if (reset_asked_) reset_settings();
-        reset_asked_ = !reset_asked_;
-    };
+    reset.clicked = [this] { ask_reset(); };
     items.push_back(reset);
+}
+
+// Says what every part goes back to before it happens.
+void Controller::ask_reset() {
+    const auto count = [](std::size_t number) { return std::to_wstring(number); };
+    std::size_t parts = 0, saved = 0, named = 0;
+    for (const FeatureInfo& info : all_features()) parts += has(info.feature);
+    for (const int id : profile_ids(settings_)) saved += profile_saved(id);
+    for (const MonitorState& monitor : state_.monitors) named += !settings_.get(monitor_section(monitor.id), "name").empty();
+    std::wstring language = tr("language_system");
+    for (const auto& known : languages()) {
+        if (known.tag == settings_.get("general", "language")) language = known.name;
+    }
+    Question question;
+    question.title = tr("reset_ask");
+    question.text = tr("ask_changes");
+    std::size_t keys = shortcuts(settings_).size();
+    for (const char* key : {"up", "down", "toggle", "focus"}) keys += !settings_.get("keys", key).empty();
+    question.lines = {
+        {tr("language"), language, tr("language_system")},
+        {tr("page_features"), count(parts) + L" / " + count(all_features().size()), tr("state_all_on")},
+        {tr("page_sun"), schedule_on() ? count(schedule_entries(settings_).size()) : tr("state_off"), tr("state_off")},
+    };
+    if (saved) question.lines.push_back({tr("page_profiles"), count(saved), tr("state_removed")});
+    if (keys) question.lines.push_back({tr("shortcuts"), count(keys), tr("state_removed")});
+    if (named) question.lines.push_back({tr("page_monitors"), count(named), tr("state_names")});
+    question.note = tr("reset_note");
+    question.confirm = tr("reset_button");
+    question.confirmed = [this] { reset_settings(); };
+    settings_window_.ask(std::move(question));
 }
 
 }  // namespace monilux
