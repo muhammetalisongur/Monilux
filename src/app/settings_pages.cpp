@@ -208,6 +208,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     level.level = monitor.percent;
     level.changed = [this, with_monitor](int percent) {
         with_monitor([&](MonitorState& found) {
+            remember_levels();
             gate_.changed();
             found.percent = percent;
             write(found);

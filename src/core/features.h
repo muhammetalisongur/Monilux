@@ -15,7 +15,7 @@ enum class Feature {
     light_sensor, battery, awake, commands,
     // what the brightness panel shows
     panel_profiles, panel_dimming, panel_contrast, panel_volume, panel_input, panel_power,
-    panel_screens_off, panel_theme, panel_refresh, panel_link, panel_settings, panel_order,
+    panel_screens_off, panel_theme, panel_refresh, panel_link, panel_settings, panel_order, panel_undo,
     // what the tray menu shows; opening, the settings and leaving are always there
     menu_night, menu_pause, menu_focus, menu_awake, menu_profiles,
 };

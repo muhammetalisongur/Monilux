@@ -181,6 +181,7 @@ void Controller::watch_panel() {
 void Controller::on_panel_level(int percent) {
     if (locked_ || GetTickCount64() - panel_written_at_ < kEchoMs) return;
     log_event("panel level " + std::to_string(percent));
+    remember_levels();
     cancel_ramp();
     gate_.changed();
     state_.panel = percent;

@@ -33,6 +33,8 @@ constexpr std::uint32_t kMinBusyMs = kTurnMs;      // one whole turn
 constexpr std::uint32_t kDoneMs = 1200;
 constexpr int kWheelStep = 5;
 constexpr int kEdgeGap = 12;  // to the taskbar and the side of the screen, as in Windows
+// The footer from its start; undo comes and goes, so it stands last and moves nothing.
+constexpr int kFromStart[] = {4, 3, 2, 1, 5};
 constexpr wchar_t kLinkGlyph[] = L"\uE71B";
 constexpr wchar_t kRefreshGlyph[] = L"\uE72C";
 constexpr wchar_t kSettingsGlyph[] = L"\uE713";
@@ -311,7 +313,7 @@ void Flyout::pace() {
 
 bool Flyout::shown(int button) const {
     const bool wanted[kButtons] = {strings_.show_settings, strings_.show_link, strings_.show_refresh, strings_.show_theme,
-                                   strings_.show_screens_off};
+                                   strings_.show_screens_off, strings_.show_undo};
     return button < 0 || button >= kButtons || wanted[button];
 }
 
@@ -606,7 +608,7 @@ void Flyout::draw_footer(std::uint64_t now) {
         const float angle = turning ? static_cast<float>((now - busy_since_) % kTurnMs) * 360.0f / kTurnMs : 0.0f;
         const D2D1_POINT_2F centre{(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f};
         // The theme button shows what is on now: a sun in light mode, a moon in dark mode.
-        const wchar_t* const glyph = i < 3 ? glyphs[i] : i == 4 ? L"\uE7E8" : light_ ? L"\uE706" : L"\uE708";
+        const wchar_t* const glyph = i < 3 ? glyphs[i] : i == 4 ? L"\uE7E8" : i == 5 ? L"\uE7A7" : light_ ? L"\uE706" : L"\uE708";
         canvas_.turned_text(glyph, to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, centre, angle);
         if (focus_ == rows() + i) canvas_.outline(shape, 8, colors.text);
     }
@@ -637,6 +639,7 @@ std::wstring Flyout::button_name(int button) const {
     if (button == 2) return strings_.read_again;
     if (button == 3) return strings_.theme;
     if (button == 4) return strings_.screens_off;
+    if (button == 5) return strings_.undo;
     return strings_.profiles[button - kButtons].name;
 }
 
@@ -718,8 +721,11 @@ Rect Flyout::button_bounds(int button) const {
     if (button >= kButtons) return profile_rect(shapes_, chips(), button - kButtons);
     if (!shown(button)) return {};
     if (button == 0) return footer_button_rect(shapes_, chips(), 0, true);
-    int slot = 0;  // from the start: screens off, theme, refresh, link
-    for (int before = kButtons - 1; before > button; --before) slot += shown(before);
+    int slot = 0;
+    for (const int before : kFromStart) {
+        if (before == button) break;
+        slot += shown(before);
+    }
     return footer_button_rect(shapes_, chips(), slot, false);
 }
 
@@ -893,9 +899,10 @@ std::vector<int> Flyout::tab_order() const {
         if (rows_[i].data.expandable) order.push_back(header_control(i));
     }
     for (int i = kButtons; i < buttons(); ++i) order.push_back(rows() + i);
-    for (int i = kButtons - 1; i >= 0; --i) {
+    for (const int i : kFromStart) {
         if (shown(i)) order.push_back(rows() + i);
     }
+    if (shown(0)) order.push_back(rows());
     return order;
 }
 
@@ -905,6 +912,7 @@ void Flyout::press(int button) {
     if (button == 2 && callbacks_.refresh) callbacks_.refresh();
     if (button == 3 && callbacks_.theme) callbacks_.theme();
     if (button == 4 && callbacks_.screens_off) callbacks_.screens_off();
+    if (button == 5 && callbacks_.undo) callbacks_.undo();
     if (button >= kButtons && button < buttons() && callbacks_.profile) callbacks_.profile(button - kButtons);
     if (const int row = button + rows() - pair_control(0); row >= 0) {
         if (row < rows() && callbacks_.pair) {
@@ -1058,7 +1066,9 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             close();
             return 0;
         }
-        if ((key == VK_UP || key == VK_DOWN) && GetKeyState(VK_CONTROL) < 0) {
+        if (key == 'Z' && GetKeyState(VK_CONTROL) < 0) {
+            if (shown(5)) press(5);
+        } else if ((key == VK_UP || key == VK_DOWN) && GetKeyState(VK_CONTROL) < 0) {
             move_card(key == VK_UP ? -1 : 1);
         } else if (key == VK_TAB || key == VK_UP || key == VK_DOWN) {
             const bool back = key == VK_UP || (key == VK_TAB && GetKeyState(VK_SHIFT) < 0);

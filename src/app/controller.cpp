@@ -49,7 +49,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this] {
               FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("linked"), tr("each_monitor"), tr("read_again"),
                               tr("settings"), tr("toggle_theme"), tr("screens_off"), tr("pair_join"), tr("pair_next"),
-                              tr("pair_split"), rtl_language(), {}};
+                              tr("pair_split"), tr("undo_level"), rtl_language(), {}};
               if (has(Feature::panel_profiles)) {
                   for (const int id : saved_profiles()) {
                       text.profiles.push_back({profile_glyph(profile_icon(settings_, id)), profile_name(id), id == active_profile_});
@@ -60,6 +60,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               text.show_refresh = has(Feature::panel_refresh);
               text.show_theme = has(Feature::panel_theme);
               text.show_screens_off = has(Feature::panel_screens_off);
+              text.show_undo = can_undo();
               text.movable = has(Feature::panel_order);
               return text;
           },
@@ -92,6 +93,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               screens_off();
           },
           [this](const std::wstring& id) { pair_monitor(id); },
+          [this] { undo_levels(); },
           [this](const std::vector<std::wstring>& ids) { order_cards(ids); },
           [this](const std::wstring& id, int choice) { choose_in_card(id, choice); },
       }),
@@ -440,7 +442,6 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
         settings_window_.refresh();
         return;
     }
-    const bool was_active = active_profile_ != 0;
     std::vector<std::wstring> touched;
     for (const auto& monitor : state_.monitors) {
         if (linked_ || monitor.id == row.id || (row.id == kGroupRow && in_group(monitor))) touched.push_back(monitor.id);
@@ -458,8 +459,47 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
             update_icon();
         }
     }
-    // The profile's chip goes out; an open group and its monitors show each other's levels at once.
-    if (was_active || !group().empty()) flyout_.update(rows(), linked_);
+    // The profile's chip goes out, undo comes up, a group and its monitors show each other's levels.
+    flyout_.update(rows(), linked_);
+    settings_window_.refresh();
+}
+
+// Changes that follow each other closely are one: a drag, some notches of the wheel.
+void Controller::remember_levels() {
+    constexpr ULONGLONG kTogetherMs = 3000;
+    const ULONGLONG now = GetTickCount64();
+    if (before_hand_.empty() || now - hand_at_ > kTogetherMs) {
+        before_hand_.clear();
+        for (const MonitorState& monitor : state_.monitors) before_hand_.emplace_back(monitor.id, on_scale({monitor.percent, shade_of(monitor)}));
+    }
+    hand_at_ = now;
+}
+
+bool Controller::can_undo() const {
+    return has(Feature::panel_undo) && std::any_of(before_hand_.begin(), before_hand_.end(), [this](const auto& kept) {
+        const auto monitor = std::find_if(state_.monitors.begin(), state_.monitors.end(), [&](const auto& found) { return found.id == kept.first; });
+        return monitor != state_.monitors.end() && on_scale({monitor->percent, shade_of(*monitor)}) != kept.second;
+    });
+}
+
+void Controller::undo_levels() {
+    if (locked_ || !can_undo()) return;
+    const auto kept = std::exchange(before_hand_, {});
+    hand_at_ = 0;
+    std::vector<std::wstring> ids;
+    for (const auto& level : kept) ids.push_back(level.first);
+    changed_by_hand(ids);  // remembers what is given up
+    hand_at_ = 0;          // the next change is one of its own
+    cancel_ramp();
+    gate_.changed();
+    for (const auto& [id, level] : kept) {
+        for (MonitorState& monitor : state_.monitors) {
+            if (monitor.id == id) set_level(monitor, level);
+        }
+    }
+    move_panel(linked_level());
+    update_icon();
+    flyout_.update(rows(), linked_);
     settings_window_.refresh();
 }
 

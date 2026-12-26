@@ -48,6 +48,7 @@ void Controller::match_monitors() {
     }
     match_failed_ = !possible;
     if (!possible) return;
+    before_hand_.clear();  // these percents mean something else from here on
     gate_.changed();
     next = 0;
     for (MonitorState& monitor : state_.monitors) {
@@ -64,6 +65,7 @@ void Controller::match_monitors() {
 }
 
 void Controller::unmatch_monitors() {
+    before_hand_.clear();
     gate_.changed();
     for (MonitorState& monitor : state_.monitors) {
         const int level = to_hardware(monitor.percent, range_of(monitor));
@@ -104,6 +106,7 @@ void Controller::match_rows(std::vector<Item>& items) {
         level.changed = [this, id = monitor.id](int percent) {
             for (MonitorState& found : state_.monitors) {
                 if (found.id != id) continue;
+                remember_levels();
                 gate_.changed();
                 found.percent = percent;
                 write(found);

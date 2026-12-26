@@ -67,6 +67,9 @@ private:
     int linked_level() const;
     void level_from_user(const FlyoutRow& row, int percent);
     void expand_row(const std::wstring& id);
+    void remember_levels();  // before a change by hand
+    bool can_undo() const;
+    void undo_levels();      // once more brings them back again
     void order_cards(const std::vector<std::wstring>& ids);
     void choose_in_card(const std::wstring& id, int choice);
     void load_details();  // contrast, volume and inputs, once
@@ -388,6 +391,8 @@ private:
     bool blank_ = false;                     // every screen is black or off
     bool awake_ = false;                     // the screens are kept on
     bool screens_on_ = true;
+    std::vector<std::pair<std::wstring, int>> before_hand_;  // the levels undo gives back
+    ULONGLONG hand_at_ = 0;
     std::wstring pair_first_;                // marked in the panel, waits for the second one
     bool match_failed_ = false;              // a slider stood at an end
     std::uint32_t screen_timeout_ = 0;       // seconds; known only while it matters

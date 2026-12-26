@@ -147,6 +147,7 @@ void Controller::apply_now(int id, bool hold) {
     end_idle();
     const std::string section = profile_section(id);
     if (!hold) {
+        remember_levels();
         forget_held();
         battery_profile_ = 0;
     } else if (app_profile_ != id) {  // chosen by hand: the program no longer decides
@@ -232,6 +233,7 @@ void Controller::apply_now(int id, bool hold) {
 
 // A change by hand wins over focus mode and a switched off screen.
 void Controller::changed_by_hand(const std::vector<std::wstring>& ids) {
+    remember_levels();
     std::vector<std::wstring> wake;
     for (const std::wstring& id : ids) {
         std::erase_if(before_focus_, [&](const auto& entry) { return entry.first == id; });
