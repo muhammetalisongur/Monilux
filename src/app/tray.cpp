@@ -31,6 +31,12 @@ void Tray::set_tip(const std::wstring& tip) {
     if (added_) Shell_NotifyIconW(NIM_MODIFY, &data_);
 }
 
+void Tray::show_tip(bool show) {
+    if (show) data_.uFlags |= NIF_SHOWTIP;
+    else data_.uFlags &= ~static_cast<UINT>(NIF_SHOWTIP);
+    if (added_) Shell_NotifyIconW(NIM_MODIFY, &data_);
+}
+
 void Tray::notify(const std::wstring& text) {
     if (!added_) return;
     NOTIFYICONDATAW data = data_;

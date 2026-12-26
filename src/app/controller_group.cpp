@@ -31,7 +31,9 @@ FlyoutRow Controller::group_row(const std::vector<const MonitorState*>& members)
         sum += member->percent;
     }
     const int count = static_cast<int>(members.size());
-    if (names.size() > kFits) names = tr("group") + L" (" + std::to_wstring(count) + L")";
+    const auto shown = std::count_if(state_.monitors.begin(), state_.monitors.end(), [](const auto& monitor) { return !monitor.hidden; });
+    if (count == shown) names = tr("all_monitors");
+    else if (count > 2 && names.size() > kFits) names = tr("page_monitors") + L" (" + std::to_wstring(count) + L")";
     const bool open = std::find(expanded_.begin(), expanded_.end(), kGroupRow) != expanded_.end();
     FlyoutRow row{names, (sum + count / 2) / count, kGroupRow, FlyoutRow::Kind::brightness, true, open};
     row.pair = FlyoutRow::Pair::joined;

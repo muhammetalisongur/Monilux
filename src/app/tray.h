@@ -18,6 +18,7 @@ public:
     bool add(HWND owner, UINT callback_message, HICON icon);
     void set_icon(HICON icon);
     void set_tip(const std::wstring& tip);
+    void show_tip(bool show);  // the words stay for screen readers either way
     bool bounds(RECT& out) const;
     void notify(const std::wstring& text);
     void remove();
