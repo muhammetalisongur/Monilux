@@ -85,6 +85,12 @@ void load_language(const std::string& setting) {
 }
 
 std::wstring tr(const char* key) { return widen(g_catalog.get(key)); }
+
+std::wstring duration_text(int minutes) {
+    const bool hours = minutes >= 60 && minutes % 60 == 0;
+    return std::to_wstring(hours ? minutes / 60 : minutes) + L" " + tr(hours ? "hours_short" : "minutes_short");
+}
+
 bool rtl_language() { return g_current == "ar"; }
 std::string current_language() { return g_current; }
 

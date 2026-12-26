@@ -23,7 +23,7 @@ std::string now() {
 
 bool personal(std::string_view section, std::string_view key) {
     if (section == "sun") return key == "latitude" || key == "longitude" || key == "place";
-    if (section == "wallpaper") return key == "light" || key == "dark";
+    if (section == "wallpaper") return key.starts_with("light") || key.starts_with("dark");
     if (key == "name" || key == "apps") return true;
     return section.starts_with("monitor:") && key.starts_with("input:");  // the user's own names
 }

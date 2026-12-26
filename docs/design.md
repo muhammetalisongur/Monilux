@@ -156,6 +156,9 @@ known structure; otherwise it changes nothing and says so in settings. On at sun
 at sunrise, or at the user's own times. "Not tonight" skips the current night. The written
 form was compared byte for byte with what Windows 11 (build 26100) itself writes.
 
+Its warmth is a slider that writes the value the settings of Windows write (6500 K to 1200 K), under
+the same rule: only when every byte is known.
+
 ### Theme and wallpaper
 Theme: day and night, always light, always dark, or do not touch (the default). A button in
 the flyout switches between light and dark. That button and the tray icon show a moon while
@@ -163,7 +166,8 @@ Windows is in dark mode and a sun in light mode, whoever changed it. The system 
 and broadcast first, then, two seconds later, the app mode, because writing both at once can
 leave the taskbars of other monitors in the old colour. Changes wait until the lock screen is gone.
 
-Wallpaper: Windows default light / dark, two images chosen by the user, or do not touch.
+Wallpaper: Windows default light / dark, two images chosen by the user, a slideshow from a
+folder for each theme (run by Windows, with its interval and random order), or do not touch.
 The default is **do not touch**. A wallpaper the user picked is never replaced unless the
 user chose one of the other options.
 

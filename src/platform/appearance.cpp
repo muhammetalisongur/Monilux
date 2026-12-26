@@ -19,15 +19,27 @@ namespace {
 constexpr wchar_t kNightKey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current\\"
     L"default$windows.data.bluelightreduction.bluelightreductionstate\\windows.data.bluelightreduction.bluelightreductionstate";
+constexpr wchar_t kStrengthKey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current\\"
+    L"default$windows.data.bluelightreduction.settings\\windows.data.bluelightreduction.settings";
 constexpr wchar_t kThemeKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 
-std::vector<std::uint8_t> night_blob() {
+std::vector<std::uint8_t> read_blob(const wchar_t* key) {
     DWORD size = 0;
-    if (RegGetValueW(HKEY_CURRENT_USER, kNightKey, L"Data", RRF_RT_REG_BINARY, nullptr, nullptr, &size) != ERROR_SUCCESS) return {};
+    if (RegGetValueW(HKEY_CURRENT_USER, key, L"Data", RRF_RT_REG_BINARY, nullptr, nullptr, &size) != ERROR_SUCCESS) return {};
     std::vector<std::uint8_t> blob(size);
-    if (RegGetValueW(HKEY_CURRENT_USER, kNightKey, L"Data", RRF_RT_REG_BINARY, nullptr, blob.data(), &size) != ERROR_SUCCESS) return {};
+    if (RegGetValueW(HKEY_CURRENT_USER, key, L"Data", RRF_RT_REG_BINARY, nullptr, blob.data(), &size) != ERROR_SUCCESS) return {};
     blob.resize(size);
     return blob;
+}
+
+bool write_blob(const wchar_t* key, const std::vector<std::uint8_t>& blob) {
+    return RegSetKeyValueW(HKEY_CURRENT_USER, key, L"Data", REG_BINARY, blob.data(), static_cast<DWORD>(blob.size())) == ERROR_SUCCESS;
+}
+
+std::uint64_t unix_now() {
+    const auto now = std::chrono::system_clock::now().time_since_epoch();
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(now).count());
 }
 
 void write_theme(const wchar_t* name, DWORD value) {
@@ -50,20 +62,27 @@ struct Com {
 
 }  // namespace
 
-std::optional<bool> night_light() { return night_light_on(night_blob()); }
+std::optional<bool> night_light() { return night_light_on(read_blob(kNightKey)); }
 
 bool set_night_light(bool on) {
-    const auto blob = night_blob();
+    const auto blob = read_blob(kNightKey);
     const auto state = night_light_on(blob);
     if (!state) return false;
     if (*state == on) return true;
-    const auto now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch());
     FILETIME time{};
     GetSystemTimeAsFileTime(&time);
-    const auto changed = with_night_light(blob, on, static_cast<std::uint64_t>(now.count()),
+    const auto changed = with_night_light(blob, on, unix_now(),
                                           static_cast<std::uint64_t>(time.dwHighDateTime) << 32 | time.dwLowDateTime);
-    return changed && RegSetKeyValueW(HKEY_CURRENT_USER, kNightKey, L"Data", REG_BINARY, changed->data(),
-                                      static_cast<DWORD>(changed->size())) == ERROR_SUCCESS;
+    return changed && write_blob(kNightKey, *changed);
+}
+
+std::optional<int> night_light_strength() { return night_strength(read_blob(kStrengthKey)); }
+
+bool set_night_light_strength(int percent) {
+    const auto blob = read_blob(kStrengthKey);
+    if (night_strength(blob) == percent) return true;
+    const auto changed = with_night_strength(blob, percent, unix_now());
+    return changed && write_blob(kStrengthKey, *changed);
 }
 
 namespace {
@@ -101,18 +120,35 @@ void set_wallpaper(const std::wstring& path) {
     }
 }
 
+void set_wallpaper_slides(const std::wstring& folder, int minutes, bool shuffle) {
+    const DWORD attributes = folder.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(folder.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return;
+    const Com com;
+    ComPtr<IShellItem> item;
+    ComPtr<IShellItemArray> items;
+    ComPtr<IDesktopWallpaper> desktop;
+    if (FAILED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&item))) ||
+        FAILED(SHCreateShellItemArrayFromShellItem(item.Get(), IID_PPV_ARGS(&items))) ||
+        FAILED(CoCreateInstance(__uuidof(DesktopWallpaper), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&desktop)))) return;
+    if (SUCCEEDED(desktop->SetSlideshow(items.Get()))) {
+        desktop->SetSlideshowOptions(shuffle ? DSO_SHUFFLEIMAGES : static_cast<DESKTOP_SLIDESHOW_OPTIONS>(0), minutes * 60'000u);
+    }
+}
+
 std::wstring windows_wallpaper(bool light) {
     wchar_t folder[MAX_PATH];
     if (!GetWindowsDirectoryW(folder, MAX_PATH)) return {};
     return std::wstring(folder) + (light ? L"\\Web\\Wallpaper\\Windows\\img0.jpg" : L"\\Web\\Wallpaper\\Windows\\img19.jpg");
 }
 
-std::wstring choose_picture(HWND owner) {
+namespace {
+std::wstring choose(HWND owner, bool folder) {
     const Com com;
     ComPtr<IFileOpenDialog> dialog;
     if (FAILED(CoCreateInstance(__uuidof(FileOpenDialog), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dialog)))) return {};
     const COMDLG_FILTERSPEC pictures{L"*.jpg;*.jpeg;*.png;*.bmp", L"*.jpg;*.jpeg;*.png;*.bmp"};
-    dialog->SetFileTypes(1, &pictures);
+    if (folder) dialog->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    else dialog->SetFileTypes(1, &pictures);
     if (FAILED(dialog->Show(owner))) return {};
     ComPtr<IShellItem> item;
     PWSTR path = nullptr;
@@ -121,5 +157,9 @@ std::wstring choose_picture(HWND owner) {
     CoTaskMemFree(path);
     return result;
 }
+}  // namespace
+
+std::wstring choose_picture(HWND owner) { return choose(owner, false); }
+std::wstring choose_folder(HWND owner) { return choose(owner, true); }
 
 }  // namespace monilux

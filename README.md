@@ -11,7 +11,8 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
 - Back to a monitor's factory values, after showing what will change.
 - Every feature, and every part of the panel and the menu, can be turned off.
 - Schedule by the sun or the clock, or the light in the room where the computer has a sensor;
-  idle dimming, night light and light / dark theme.
+  idle dimming, night light with its warmth, and light / dark theme
+  with a picture or a slideshow for each.
 - Profiles: per monitor brightness, contrast, volume, input or off; for a while, or while a
   chosen program is in front (all screens, or only the one it is on), or on battery; from the
   flyout or a key.

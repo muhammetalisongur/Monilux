@@ -58,3 +58,41 @@ TEST_CASE("an unknown or damaged blob is left alone") {
     CHECK_FALSE(with_night_light(other, false, 1, 1));
     CHECK_FALSE(night_light_on(Bytes(kOnByWindows.begin(), kOnByWindows.end() - 1)));
 }
+
+namespace {
+// Written by Windows 11 (build 26100): the strength never chosen, then its slider at 0, 25, 60 and 100.
+const Bytes kUsual = hex("43 42 01 00 0A 02 01 00 2A 06 EA 88 A3 D9 06 2A 2B 0E 17 43 42 01 00 02 01 CA 14 0E 15 00 CA 1E 0E 07 00 CA 32 00 CA 3C 00 00 00 00 00");
+const std::pair<int, Bytes> kStrengths[] = {
+    {0, hex("43 42 01 00 0A 02 01 00 2A 06 A3 C7 BF D9 06 2A 2B 0E 1B 43 42 01 00 02 01 CA 14 0E 15 00 CA 1E 0E 07 00 CF 28 C8 65 CA 32 00 CA 3C 00 00 00 00 00")},
+    {25, hex("43 42 01 00 0A 02 01 00 2A 06 A6 C7 BF D9 06 2A 2B 0E 1B 43 42 01 00 02 01 CA 14 0E 15 00 CA 1E 0E 07 00 CF 28 EE 50 CA 32 00 CA 3C 00 00 00 00 00")},
+    {60, hex("43 42 01 00 0A 02 01 00 2A 06 A9 C7 BF D9 06 2A 2B 0E 1B 43 42 01 00 02 01 CA 14 0E 15 00 CA 1E 0E 07 00 CF 28 F0 33 CA 32 00 CA 3C 00 00 00 00 00")},
+    {100, hex("43 42 01 00 0A 02 01 00 2A 06 AC C7 BF D9 06 2A 2B 0E 1B 43 42 01 00 02 01 CA 14 0E 15 00 CA 1E 0E 07 00 CF 28 E0 12 CA 32 00 CA 3C 00 00 00 00 00")},
+};
+}
+
+TEST_CASE("the strength is read and written byte for byte as Windows does") {
+    CHECK(night_strength(kUsual) == 48);
+    for (const auto& [percent, blob] : kStrengths) {
+        CAPTURE(percent);
+        CHECK(night_strength(blob) == percent);
+        CHECK(with_night_strength(kUsual, percent, varint(blob, 10)) == blob);
+        CHECK(with_night_strength(kStrengths[1].second, percent, varint(blob, 10)) == blob);
+    }
+    for (int percent = 0; percent <= 100; ++percent) CHECK(night_strength(*with_night_strength(kUsual, percent, 1)) == percent);
+}
+
+TEST_CASE("own hours and sun times are kept, unknown settings left alone") {
+    const Bytes hours = hex("43 42 01 00 0A 02 01 00 2A 06 01 2A 2B 0E 24 43 42 01 00 02 01 C2 0A 00 CA 14 0E 15 00 CA 1E 0E 07 2E 1E 00 CA 32 0E 10 2E 31 00 CA 3C 0E 08 2E 2F 00 00 00 00 00");
+    REQUIRE(night_strength(hours) == 48);
+    const auto changed = with_night_strength(hours, 70, 1);
+    REQUIRE(changed);
+    CHECK(changed->size() == hours.size() + 4);
+    CHECK(night_strength(*changed) == 70);
+    CHECK(Bytes(changed->end() - 18, changed->end()) == Bytes(hours.end() - 18, hours.end()));
+    Bytes other = kUsual;
+    other[29] = 0xCB;
+    CHECK_FALSE(with_night_strength(other, 50, 1));
+    CHECK_FALSE(night_strength(Bytes(kUsual.begin(), kUsual.end() - 1)));
+    CHECK_FALSE(night_strength(kOnByWindows));
+    CHECK_FALSE(night_strength(Bytes{}));
+}

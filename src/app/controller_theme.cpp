@@ -1,7 +1,9 @@
 // Day and night: night light, light or dark colours, wallpaper, and their page.
 #include "app/controller.h"
 
+#include <algorithm>
 #include <chrono>
+#include <iterator>
 
 #include "app/language.h"
 #include "core/clock_schedule.h"
@@ -82,6 +84,10 @@ void Controller::show_theme(bool light) {
     const std::string wallpaper = settings_.get("wallpaper", "mode", "leave");
     if (wallpaper == "windows") set_wallpaper(windows_wallpaper(light));
     else if (wallpaper == "own") set_wallpaper(widen(settings_.get("wallpaper", light ? "light" : "dark")));
+    else if (wallpaper == "slides") {
+        set_wallpaper_slides(widen(settings_.get("wallpaper", light ? "light_folder" : "dark_folder")),
+                             std::clamp(settings_.get_int("wallpaper", "minutes", 30), 1, 1440), settings_.get_int("wallpaper", "shuffle", 1) != 0);
+    }
 }
 
 void Controller::toggle_theme() { show_theme(!light_theme()); }
@@ -179,6 +185,14 @@ void Controller::theme_page(std::vector<Item>& items) {
         }
     }
 
+    if (const auto strength = night_light_strength(); strength && has(Feature::night_light)) {
+        Item warmth = make(Item::Kind::slider, L"night.strength", tr("night_strength"));
+        warmth.joined = night_light().has_value();
+        warmth.level = *strength;
+        warmth.changed = [](int percent) { set_night_light_strength(percent); };
+        items.push_back(warmth);
+    }
+
     if ((has(Feature::theme) && mode == "auto") || night_follows()) day_night_rows(items);
 }
 
@@ -187,29 +201,50 @@ void Controller::wallpaper_rows(std::vector<Item>& items) {
     const std::string wallpaper = settings_.get("wallpaper", "mode", "leave");
     Item choice = make(Item::Kind::choice, L"wallpaper.mode", tr("wallpaper"));
     choice.icon = L'\uE91B';
-    choice.options = {tr("leave"), tr("wallpaper_windows"), tr("wallpaper_own")};
-    choice.selected = wallpaper == "windows" ? 1 : wallpaper == "own" ? 2 : 0;
+    choice.options = {tr("leave"), tr("wallpaper_windows"), tr("wallpaper_own"), tr("wallpaper_slides")};
+    choice.selected = wallpaper == "windows" ? 1 : wallpaper == "own" ? 2 : wallpaper == "slides" ? 3 : 0;
     choice.changed = [this, again](int index) {
-        constexpr const char* names[] = {"leave", "windows", "own"};
+        constexpr const char* names[] = {"leave", "windows", "own", "slides"};
         store("wallpaper", "mode", names[index]);
         again();
     };
     items.push_back(choice);
-    if (wallpaper != "own") return;
+    const bool slides = wallpaper == "slides";
+    if (wallpaper != "own" && !slides) return;
     const auto picture = [&](const wchar_t* id, const char* label, const char* key) {
         Item item = make(Item::Kind::action, id, tr(label));
         const std::wstring path = widen(settings_.get("wallpaper", key));
         item.detail = path.empty() ? tr("none_chosen") : file_name(path);
         item.button = tr("choose");
         item.joined = true;
-        item.clicked = [this, again, key = std::string(key)] {
-            const std::wstring chosen = choose_picture(GetActiveWindow());
+        item.clicked = [this, again, slides, key = std::string(key)] {
+            const std::wstring chosen = slides ? choose_folder(GetActiveWindow()) : choose_picture(GetActiveWindow());
             if (chosen.empty()) return;
             store("wallpaper", key, narrow(chosen));
             again();
         };
         items.push_back(item);
     };
+    if (slides) {
+        picture(L"wallpaper.light_folder", "folder_light", "light_folder");
+        picture(L"wallpaper.dark_folder", "folder_dark", "dark_folder");
+        static constexpr int kEvery[] = {1, 10, 30, 60, 360, 1440};
+        Item every = make(Item::Kind::choice, L"wallpaper.every", tr("slide_every"));
+        every.joined = true;
+        for (int i = 0; i < static_cast<int>(std::size(kEvery)); ++i) {
+            every.options.push_back(duration_text(kEvery[i]));
+            if (settings_.get_int("wallpaper", "minutes", 30) == kEvery[i]) every.selected = i;
+        }
+        every.changed = [this, again](int index) {
+            store("wallpaper", "minutes", std::to_string(kEvery[index]));
+            again();
+        };
+        items.push_back(every);
+        Item shuffle = toggle(L"wallpaper.shuffle", "slide_shuffle", "wallpaper", "shuffle", true, again);
+        shuffle.joined = true;
+        items.push_back(shuffle);
+        return;
+    }
     picture(L"wallpaper.light", "picture_light", "light");
     picture(L"wallpaper.dark", "picture_dark", "dark");
 }

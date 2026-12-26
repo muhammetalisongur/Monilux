@@ -16,4 +16,11 @@ std::optional<bool> night_light_on(std::span<const std::uint8_t> blob);
 std::optional<std::vector<std::uint8_t>> with_night_light(std::span<const std::uint8_t> blob, bool on,
                                                           std::uint64_t unix_seconds, std::uint64_t file_time);
 
+// How warm the night light is, 0 to 100 as in the settings of Windows. It is in a blob of its own,
+// with the hours Windows would switch at; those are kept as they are. Windows puts an older blob
+// back, so `unix_seconds` has to be now.
+std::optional<int> night_strength(std::span<const std::uint8_t> blob);
+std::optional<std::vector<std::uint8_t>> with_night_strength(std::span<const std::uint8_t> blob, int percent,
+                                                             std::uint64_t unix_seconds);
+
 }  // namespace monilux
