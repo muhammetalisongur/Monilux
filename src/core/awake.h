@@ -1,0 +1,28 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+
+#include "core/settings.h"
+
+namespace monilux {
+
+// Keeping the screen on: not at all, until a moment, or for good. Kept in the settings, so that
+// it survives a restart.
+enum class AwakeMode { off, timed, always };
+struct Awake {
+    AwakeMode mode = AwakeMode::off;
+    std::int64_t until = 0;  // unix seconds, for a while only
+};
+Awake awake_state(const Settings& settings, std::int64_t now);  // off once its time is up
+void set_awake(Settings& settings, AwakeMode mode, std::int64_t now);
+int awake_minutes(const Settings& settings);  // how long "for a while" is
+
+// Windows turns the screen off after `timeout` seconds without use. Milliseconds until shortly
+// before that when the last use was `quiet` milliseconds ago; 0 when it is that moment now.
+std::uint32_t before_screen_off(std::uint32_t timeout, std::uint64_t quiet);
+
+// Minutes without use after which idle screens are turned off: always later than the dimming.
+int idle_off_minutes(const Settings& settings);
+
+}  // namespace monilux

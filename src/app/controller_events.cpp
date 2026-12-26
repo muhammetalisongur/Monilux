@@ -56,14 +56,17 @@ void Controller::start_events() {
     run_schedule();
     watch_room_light();
     on_power();
+    update_awake();
 }
 
 void Controller::stop_events() {
+    if (awake_) keep_display_on(false);
+    watch_display_power(false, window_);
     watch_light(false, window_, kLightMessage);
     WTSUnRegisterSessionNotification(window_);
     keys_.reset();
     end_idle();
-    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer, kLightTimer}) KillTimer(window_, timer);
+    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer, kLightTimer, kAwakeTimer, kFullScreenTimer}) KillTimer(window_, timer);
 }
 
 // With a panel in use Windows moves it itself and its events bring the others along.
@@ -119,6 +122,7 @@ void Controller::on_lock(bool locked) {
         set_focus_mode(false);
     }
     locked_ = locked;
+    update_awake();
     cancel_ramp();
     on_brightness_key(0);
     if (locked) {
@@ -227,13 +231,16 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         if (wparam == WTS_SESSION_UNLOCK) on_lock(false);
         return true;
     case WM_TIMECHANGE:
+        update_awake();
         run_schedule();
         return false;
     case WM_POWERBROADCAST:
         if (wparam == PBT_APMRESUMEAUTOMATIC) {
             log_event("resumed from sleep");
             run_schedule();
+            update_awake();
         }
+        if (wparam == PBT_POWERSETTINGCHANGE) on_display_power(lparam);
         if (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMPOWERSTATUSCHANGE) on_power();
         return false;
     case WM_TIMER:
@@ -246,6 +253,10 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
             on_break_timer();
         } else if (wparam == kProfileTimer) {
             restore_held();
+        } else if (wparam == kAwakeTimer) {
+            update_awake();
+        } else if (wparam == kFullScreenTimer) {
+            on_full_screen_timer();
         } else if (wparam == kLightTimer) {
             apply_light();
         } else if (wparam == kRampTimer) {

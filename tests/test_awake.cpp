@@ -1,0 +1,48 @@
+#include <doctest.h>
+
+#include "core/awake.h"
+
+using namespace monilux;
+
+TEST_CASE("the screen is kept on for a while, for good or not at all") {
+    Settings settings;
+    CHECK(awake_state(settings, 1000).mode == AwakeMode::off);
+    set_awake(settings, AwakeMode::always, 1000);
+    CHECK(awake_state(settings, 9'000'000).mode == AwakeMode::always);
+    settings.set("awake", "minutes", "30");
+    set_awake(settings, AwakeMode::timed, 1000);
+    CHECK(awake_state(settings, 1000).until == 1000 + 1800);
+    CHECK(awake_state(settings, 2799).mode == AwakeMode::timed);
+    CHECK(awake_state(settings, 2800).mode == AwakeMode::off);
+    set_awake(settings, AwakeMode::off, 1000);
+    CHECK(awake_state(settings, 1000).mode == AwakeMode::off);
+}
+
+TEST_CASE("a damaged or far away end counts as over") {
+    Settings settings;
+    settings.set("awake", "mode", "timed");
+    CHECK(awake_state(settings, 1000).mode == AwakeMode::off);
+    settings.set("awake", "until", "soon");
+    CHECK(awake_state(settings, 1000).mode == AwakeMode::off);
+    settings.set("awake", "until", "99999999999");
+    CHECK(awake_state(settings, 1000).mode == AwakeMode::off);
+    settings.set("awake", "minutes", "0");
+    CHECK(awake_minutes(settings) == 1);
+}
+
+TEST_CASE("the moment shortly before Windows turns the screen off") {
+    CHECK(before_screen_off(180, 0) == 170'000);
+    CHECK(before_screen_off(180, 100'000) == 70'000);
+    CHECK(before_screen_off(180, 170'000) == 0);
+    CHECK(before_screen_off(180, 900'000) == 0);
+    CHECK(before_screen_off(10, 0) == 5'000);
+}
+
+TEST_CASE("screens turn off later than they are dimmed") {
+    Settings settings;
+    CHECK(idle_off_minutes(settings) == 15);
+    settings.set("idle", "minutes", "20");
+    CHECK(idle_off_minutes(settings) == 21);
+    settings.set("idle", "off_minutes", "45");
+    CHECK(idle_off_minutes(settings) == 45);
+}

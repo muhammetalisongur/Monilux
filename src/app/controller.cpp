@@ -30,6 +30,7 @@ constexpr UINT kCommandSettings = 3;
 constexpr UINT kCommandSkipNight = 4;
 constexpr UINT kCommandFocus = 5;
 constexpr UINT kCommandPause = 6;
+constexpr UINT kCommandAwake = 50;     // plus the choice
 constexpr UINT kCommandProfile = 100;  // plus the profile id
 constexpr UINT_PTR kIconTimer = 1;
 constexpr UINT kIconFrameMs = 35;
@@ -445,6 +446,7 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     for (auto& monitor : state_.monitors) monitor.percent = from_hardware(monitor.percent, range_of(monitor));
     apply_monitor_settings();
     sync_shades();
+    if (!dimmed_ && !before_idle_.empty()) restore_idle();  // one that was still waking up then
     // While dimmed the values read back are the dimmed ones: that is what they are.
     synced_at_ = GetTickCount64();
     update_icon();
@@ -498,6 +500,7 @@ void Controller::show_menu(POINT at) {
     }
     if (has(Feature::menu_pause) && schedule_on()) AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0u), kCommandPause, tr("pause_schedule").c_str());
     if (has(Feature::menu_focus) && state_.monitors.size() > 1) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
+    if (has(Feature::menu_awake)) awake_menu(menu, kCommandAwake);
     // Saved profiles are one click away.
     bool separated = false;
     for (const int id : has(Feature::menu_profiles) ? saved_profiles() : std::vector<int>{}) {
@@ -595,6 +598,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
         if (LOWORD(wparam) == kCommandFocus) set_focus_mode(!focus_);
         if (LOWORD(wparam) == kCommandPause) pause_schedule(!paused_);
+        if (LOWORD(wparam) >= kCommandAwake && LOWORD(wparam) < kCommandProfile) on_awake_menu(LOWORD(wparam) - kCommandAwake);
         if (LOWORD(wparam) > kCommandProfile) choose_profile(LOWORD(wparam) - kCommandProfile);
         return true;
     case WM_TIMER:

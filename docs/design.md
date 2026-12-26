@@ -188,10 +188,19 @@ Focus mode keeps the screen with the window in front bright and dims the others;
 foreground changes reported by Windows. The break reminder is one timer and one notification,
 skipped after five minutes away and during a full screen. Both are off by default.
 
+### Keeping the screen on
+For a while, for good, or not at all, from the General page and the tray menu; it survives a restart
+and rests while the computer is locked. Meanwhile idle dimming waits too. Under a full-screen
+application the display timer of Windows can be started over: Windows tells how long it is, and one
+timer looks shortly before its end. Screens that are already dark are never woken.
+
 ### Idle dimming
 Off by default. After the chosen minutes without input the screens go down to the chosen
 level and come back on the first key or movement. Not while a full-screen application or
 something that keeps the display on (a video, a call) is running.
+The levels go down over three seconds, or at once. Later the monitors that can be turned off are
+turned off one by one over DDC/CI: when Windows turns all screens off, computers with modern
+standby go to sleep.
 
 ### Assigning keys
 An assigned key is shown as a chip whose cross takes it away; Delete on the row does the same.

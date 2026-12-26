@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <utility>
 
 #include "core/clock_schedule.h"
 
@@ -105,6 +106,33 @@ unsigned long long idle_milliseconds() {
 bool display_in_use() {
     ULONG state = 0;
     return CallNtPowerInformation(SystemExecutionState, nullptr, 0, &state, sizeof(state)) == 0 && (state & ES_DISPLAY_REQUIRED) != 0;
+}
+
+void keep_display_on(bool on) {
+    SetThreadExecutionState(ES_CONTINUOUS | (on ? ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : 0u));
+}
+
+void keep_display_on_once() { SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED); }
+
+void watch_display_power(bool on, HWND window) {
+    static HPOWERNOTIFY watching[2]{};
+    if (on == (watching[0] != nullptr)) return;
+    const GUID* what[] = {&GUID_CONSOLE_DISPLAY_STATE, &GUID_VIDEO_POWERDOWN_TIMEOUT};
+    for (int i = 0; i < 2; ++i) {
+        if (on) watching[i] = RegisterPowerSettingNotification(window, what[i], DEVICE_NOTIFY_WINDOW_HANDLE);
+        else if (watching[i]) UnregisterPowerSettingNotification(std::exchange(watching[i], nullptr));
+    }
+}
+
+DisplayPower read_display_power(LPARAM broadcast) {
+    const auto* news = reinterpret_cast<const POWERBROADCAST_SETTING*>(broadcast);
+    DisplayPower result;
+    if (!news || news->DataLength < sizeof(DWORD)) return result;
+    DWORD value = 0;
+    memcpy(&value, news->Data, sizeof(value));
+    if (news->PowerSetting == GUID_CONSOLE_DISPLAY_STATE) result.on = value != 0;
+    if (news->PowerSetting == GUID_VIDEO_POWERDOWN_TIMEOUT) result.timeout = value;
+    return result;
 }
 
 bool taskbar_is_light() { return personalize_flag(L"SystemUsesLightTheme"); }

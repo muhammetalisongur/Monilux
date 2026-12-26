@@ -147,6 +147,9 @@ void Controller::general_page(std::vector<Item>& items) {
         items.push_back(moves);
         join(items, from);
     }
+    comfort_rows(items);
+    idle_rows(items);
+    awake_rows(items);
 }
 
 void Controller::monitors_page(std::vector<Item>& items) {

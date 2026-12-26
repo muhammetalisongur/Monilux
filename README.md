@@ -18,6 +18,7 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
   flyout or a key.
 - Inputs with names of your own, settings to a file and back, a command line, and a
   diagnostic file for problem reports.
+- The screen kept on for a while, always, or while something is in full screen.
 - Focus mode, which keeps only the screen in use bright, and a break reminder.
 - Selected monitors off on lock and back on unlock.
 - Keyboard and screen reader access; English, Turkish, German, French, Spanish, Portuguese

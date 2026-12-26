@@ -12,6 +12,7 @@ add_library(monilux_core STATIC
     src/core/features.cpp
     src/core/shade.cpp
     src/core/ambient.cpp
+    src/core/awake.cpp
     src/core/command.cpp
     src/core/transfer.cpp
     src/core/event_log.cpp
@@ -72,6 +73,7 @@ add_executable(Monilux WIN32
     src/app/controller_features.cpp
     src/app/controller_dimming.cpp
     src/app/controller_ambient.cpp
+    src/app/controller_awake.cpp
     src/platform/light_sensor.cpp
     src/app/controller_commands.cpp
     src/app/controller_transfer.cpp
@@ -121,6 +123,7 @@ add_executable(monilux_tests
     tests/test_features.cpp
     tests/test_shade.cpp
     tests/test_ambient.cpp
+    tests/test_awake.cpp
     tests/test_command.cpp
     tests/test_transfer.cpp
     tests/test_event_log.cpp

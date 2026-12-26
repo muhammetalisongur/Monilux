@@ -91,6 +91,7 @@ void Controller::replace_settings(const Settings& next) {
     features_changed();
     arm_break();
     arm_idle();
+    update_awake();
     update_icon();
     details_requested_ = false;  // what the monitors can do was forgotten too
     load_details();

@@ -28,6 +28,8 @@ std::set<std::string> known_monitors(const Settings& settings) {
 std::string export_settings(Settings settings) {
     settings.set("schedule", "applied", "0");
     settings.set("update", "day", "");
+    settings.set("awake", "mode", "");
+    settings.set("awake", "until", "");
     return settings.serialize();
 }
 

@@ -1,5 +1,9 @@
 #pragma once
 
+#include <windows.h>
+
+#include <cstdint>
+#include <optional>
 #include <string>
 
 #include "core/settings.h"
@@ -15,6 +19,17 @@ void backup_settings();  // to settings.bak.ini
 // the display on.
 unsigned long long idle_milliseconds();
 bool display_in_use();
+void keep_display_on(bool on);  // until told otherwise, or this thread ends
+void keep_display_on_once();    // as if the mouse had just been moved
+
+// Tells `window` by WM_POWERBROADCAST when the screens go on or off and when Windows would turn
+// them off, both also at once.
+void watch_display_power(bool on, HWND window);
+struct DisplayPower {
+    std::optional<bool> on;
+    std::optional<std::uint32_t> timeout;  // seconds without use, 0 never
+};
+DisplayPower read_display_power(LPARAM broadcast);
 
 // As the clock of Windows shows it: "19:30" or "7:30 PM".
 std::wstring clock_text(int minute);

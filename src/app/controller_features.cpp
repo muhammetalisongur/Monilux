@@ -57,8 +57,6 @@ void Controller::features_page(std::vector<Item>& items) {
     for (const FeatureInfo& info : all_features()) {
         if (info.group == FeatureGroup::application && (!info.parent || has(*info.parent)) && feature_possible(info.feature)) items.push_back(row(info));
     }
-    comfort_rows(items);
-    idle_rows(items);
 }
 
 // What was turned off lets go of everything it holds; what was turned on starts at once.
@@ -79,6 +77,7 @@ void Controller::features_changed() {
     if (!has(Feature::battery) && battery_profile_) restore_held();
     use_battery_profile();
     watch_room_light();
+    update_awake();
     apply_key_settings();
     watch_programs();
     run_schedule();

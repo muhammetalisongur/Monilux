@@ -10,6 +10,7 @@
 #include "app/monitor_service.h"
 #include "app/tray.h"
 #include "app/tray_icons.h"
+#include "core/awake.h"
 #include "core/command.h"
 #include "core/features.h"
 #include "core/monitor_prefs.h"
@@ -32,7 +33,9 @@ namespace monilux {
 inline constexpr UINT kSearchMessage = WM_APP + 13;
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
 inline constexpr UINT kUpdateMessage = WM_APP + 16;
-inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8, kBreakTimer = 9, kLightTimer = 10;
+inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8, kBreakTimer = 9, kLightTimer = 10,
+                          kAwakeTimer = 11, kFullScreenTimer = 12;
+inline constexpr int kAwakeMinutes[] = {30, 60, 120, 240};  // offered in the menu
 inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
@@ -166,6 +169,16 @@ private:
     void on_power();
     void use_battery_profile();
     void battery_row(std::vector<Item>& items);
+    // controller_awake.cpp
+    void update_awake();
+    void choose_awake(AwakeMode mode, int minutes = 0);
+    void watch_full_screen();
+    void on_display_power(LPARAM lparam);
+    void arm_full_screen();
+    void on_full_screen_timer();
+    void awake_menu(HMENU menu, UINT first_command);
+    void on_awake_menu(UINT choice);
+    void awake_rows(std::vector<Item>& items);
     // controller_factory.cpp
     void factory_rows(std::vector<Item>& items, const MonitorState& monitor);
     void ask_factory_reset(const std::wstring& id);
@@ -174,9 +187,11 @@ private:
     void on_factory_reset(std::unique_ptr<FactoryResult> result);
 
     // controller_idle.cpp
+    std::uint64_t idle_limit() const;
     void arm_idle();
     void on_idle_timer();
     void end_idle();
+    void restore_idle();  // the levels from before, where the monitor is there
     void idle_rows(std::vector<Item>& items);
     Item toggle(const wchar_t* id, const char* label, const char* section, const char* key, bool fallback,
                 std::function<void()> after = {});
@@ -333,6 +348,11 @@ private:
     std::string update_status_;  // a string key, empty when there is nothing to say
     std::string newer_;          // version of a newer release
     std::vector<std::pair<std::wstring, int>> before_idle_;
+    std::vector<std::wstring> idle_off_;     // turned off some time after the dimming
+    bool awake_ = false;                     // the screens are kept on
+    bool screens_on_ = true;
+    std::uint32_t screen_timeout_ = 0;       // seconds; known only while it matters
+    ULONGLONG kept_on_at_ = 0;
     // What was there before a profile that is only for a while.
     struct Held {
         std::vector<std::pair<std::wstring, ProfileMonitor>> monitors;
