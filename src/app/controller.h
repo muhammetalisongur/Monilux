@@ -44,6 +44,7 @@ inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
 inline constexpr UINT kTransferMessage = WM_APP + 21;  // WPARAM: 0 save the settings to a file, 1 read them, 2 save diagnostics
 inline constexpr UINT kLightMessage = WM_APP + 22;  // WPARAM: tenths of a lux
 inline constexpr UINT kFactoryMessage = WM_APP + 20;  // a monitor was given its factory values
+inline constexpr wchar_t kGroupRow[] = L"group";  // stands for a monitor id in the panel
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
 
 // Which half of the day it is, and the seconds until that may change.
@@ -74,6 +75,11 @@ private:
     std::vector<int> saved_profiles() const;
     LevelRange range_of(const MonitorState& monitor) const;
     LevelRange limits_of(const MonitorState& monitor) const;  // without the match
+    // controller_group.cpp
+    bool in_group(const MonitorState& monitor) const;
+    std::vector<const MonitorState*> group() const;
+    FlyoutRow group_row(const std::vector<const MonitorState*>& members) const;
+    void group_rows(std::vector<Item>& items);
     // controller_match.cpp
     bool can_match() const;
     bool matched() const;

@@ -254,8 +254,21 @@ std::vector<FlyoutRow> Controller::rows() const {
     std::vector<FlyoutRow> result;
     const bool contrasts = has(Feature::panel_contrast), volumes = has(Feature::panel_volume);
     const bool inputs = has(Feature::panel_input), power = has(Feature::panel_power);
+    // A group stands where its first monitor does; open, its monitors follow with sliders of their own.
+    const auto members = group();
+    std::vector<const MonitorState*> order;
     for (const auto& monitor : state_.monitors) {
-        if (monitor.hidden) continue;
+        const bool member = !members.empty() && in_group(monitor);
+        if (monitor.hidden || (member && &monitor != members.front())) continue;
+        if (!member) order.push_back(&monitor);
+        else order.insert(order.end(), members.begin(), members.end());
+    }
+    for (const MonitorState* shown : order) {
+        const MonitorState& monitor = *shown;
+        if (!members.empty() && in_group(monitor)) {
+            if (shown == members.front()) result.push_back(group_row(members));
+            if (std::find(expanded_.begin(), expanded_.end(), kGroupRow) == expanded_.end()) continue;
+        }
         const MonitorDetails* details = nullptr;
         for (const auto& found : details_) {
             if (found.id == monitor.id && ((contrasts && found.contrast) || (volumes && found.volume) ||
@@ -282,8 +295,13 @@ std::vector<FlyoutRow> Controller::rows() const {
 
 void Controller::expand_row(const std::wstring& id) {
     // One open card at a time.
-    const bool was_open = std::find(expanded_.begin(), expanded_.end(), id) != expanded_.end();
+    const auto open = [this](std::wstring_view wanted) { return std::find(expanded_.begin(), expanded_.end(), wanted) != expanded_.end(); };
+    const bool was_open = open(id);
+    const auto members = group();
+    // The card of a group stays open around its monitors.
+    const bool inside = open(kGroupRow) && std::any_of(members.begin(), members.end(), [&](const auto* member) { return member->id == id; });
     expanded_.clear();
+    if (inside) expanded_.push_back(kGroupRow);
     if (!was_open) expanded_.push_back(id);
     flyout_.update(rows(), linked_);
 }
@@ -400,7 +418,7 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
     const bool was_active = active_profile_ != 0;
     std::vector<std::wstring> touched;
     for (const auto& monitor : state_.monitors) {
-        if (linked_ || monitor.id == row.id) touched.push_back(monitor.id);
+        if (linked_ || monitor.id == row.id || (row.id == kGroupRow && in_group(monitor))) touched.push_back(monitor.id);
     }
     changed_by_hand(touched);
     cancel_ramp();
@@ -409,7 +427,7 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
         set_all(percent);
     } else {
         for (auto& monitor : state_.monitors) {
-            if (monitor.id != row.id) continue;
+            if (std::find(touched.begin(), touched.end(), monitor.id) == touched.end()) continue;
             monitor.percent = percent;
             write(monitor);
             update_icon();

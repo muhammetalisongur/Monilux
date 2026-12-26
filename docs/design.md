@@ -188,6 +188,11 @@ Focus mode keeps the screen with the window in front bright and dims the others;
 foreground changes reported by Windows. The break reminder is one timer and one notification,
 skipped after five minutes away and during a full screen. Both are off by default.
 
+### Monitors that move together
+Chosen monitors share one card in the panel; the others keep their own. Its slider gives all of them
+the same percent, and the arrow shows each of them below it. The wheel, the keys, the schedule and
+profiles are not affected.
+
 ### Matching the monitors
 Equal percents of different monitors are not equally bright. The user moves the sliders until they
 look alike and says so once: those levels become one common percent (that of the built-in panel if

@@ -20,6 +20,7 @@ constexpr FeatureInfo kFeatures[] = {
     {F::volume, G::application, "volume", "volume", L'\uE767'},
     {F::input, G::application, "input", "input", L'\uE7F4'},
     {F::match, G::application, "match", "match", L'\uE793'},
+    {F::group, G::application, "group", "group", L'\uE71B'},
     {F::light_sensor, G::application, "light_sensor", "light_auto", L'\uE793'},
     {F::battery, G::application, "battery", "battery", L'\uE83F', F::profiles},
     {F::awake, G::application, "awake", "awake", L'\uE7F4'},
