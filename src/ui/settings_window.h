@@ -148,12 +148,13 @@ private:
     void scroll_list(std::size_t index, float target);
     void choose(std::size_t index, int option);
     void draw_list();
-    // The time picker is a list with two columns, hours and minutes, each with its own arrows.
+    // The time picker is a list with columns: hours, minutes and, with 12 hours, AM and PM.
     bool picker_open() const;
+    int picker_columns() const { return halves_ ? 3 : 2; }
     D2D1_RECT_F column_rect(std::size_t index, int column) const;
     int picker_row(std::size_t index, D2D1_POINT_2F at, int& column) const;  // -1 none, -2 up, -3 down
     void scroll_column(int column, float target);
-    void pick_time(std::size_t index, int column, int value);
+    void pick_time(std::size_t index, int column, int row);
     void draw_picker(std::size_t index);
     void scroll_to(float target);    // Scrollbars of the page and of an open list: drag, click beside the thumb, or arrows.
     enum class Bar { none, page, list };
@@ -210,9 +211,10 @@ private:
     int hovered_page_ = -1;
     std::wstring offered_;  // the results already offered, so that a closed list stays closed
     int list_hover_ = -1;  // highlighted entry of the open list
-    float list_scroll_ = 0;      // of the list, or of the picker's hours
-    float minute_scroll_ = 0;
-    int picker_column_ = 0, picker_hover_ = -1;  // hover: column * 100 + value
+    float list_scroll_ = 0;
+    float column_scroll_[3]{};   // of the picker
+    bool halves_ = false;        // the picker has a column for AM and PM
+    int picker_column_ = 0, picker_hover_ = -1;  // hover: column * 100 + row
     std::map<std::wstring, Tween> tops_, depths_;  // cards glide to their place and grow
     std::map<std::wstring, Tween> appear_;       // rows that have just come onto the page
     Bar bar_hover_ = Bar::none, bar_held_ = Bar::none;

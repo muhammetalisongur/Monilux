@@ -8,6 +8,7 @@
 #include "core/scrollbar.h"
 #include <cmath>
 
+#include "core/clock_schedule.h"
 #include "platform/system.h"
 #include "../../res/resource.h"
 
@@ -417,7 +418,7 @@ D2D1_RECT_F SettingsWindow::list_rect(std::size_t index) const {
     control.bottom -= page_scroll();
     float height = std::min<int>(static_cast<int>(item.options.size()), kListRows) * kOption + 8;
     if (item.kind == Item::Kind::time) {
-        control.left = control.right - 2 * kColumn - 16;
+        control.left = control.right - picker_columns() * (kColumn + 4) - 8;
         height = kPickerRows * kOption + 2 * kColumnArrow + 8;
     }
     // Below the control, or above it when there is no room.
@@ -451,52 +452,56 @@ D2D1_RECT_F SettingsWindow::column_rect(std::size_t index, int column) const {
 }
 
 int SettingsWindow::picker_row(std::size_t index, D2D1_POINT_2F at, int& column) const {
-    for (column = 0; column < 2; ++column) {
+    for (column = 0; column < picker_columns(); ++column) {
         const D2D1_RECT_F r = column_rect(index, column);
         if (!inside(r, at)) continue;
         if (at.y < r.top + kColumnArrow) return -2;
         if (at.y >= r.bottom - kColumnArrow) return -3;
-        const float scroll = column ? minute_scroll_ : list_scroll_;
-        const int row = static_cast<int>((at.y - r.top - kColumnArrow + scroll) / kOption);
-        return row >= 0 && row < (column ? 60 : 24) ? row : -1;
+        const int row = static_cast<int>(std::floor((at.y - r.top - kColumnArrow + column_scroll_[column]) / kOption));
+        return row >= 0 && row < time_rows(column, halves_) ? row : -1;
     }
     return -1;
 }
 
 void SettingsWindow::scroll_column(int column, float target) {
-    (column ? minute_scroll_ : list_scroll_) = std::clamp(target, 0.0f, ((column ? 60 : 24) - kPickerRows) * kOption);
+    const float hidden = (time_rows(column, halves_) - kPickerRows) * kOption;
+    column_scroll_[column] = hidden > 0 ? std::clamp(target, 0.0f, hidden) : hidden / 2;  // a short one in the middle
     InvalidateRect(window_, nullptr, FALSE);
 }
 
-// Hour and minute apply as they are chosen; choosing the minute closes the panel.
-void SettingsWindow::pick_time(std::size_t index, int column, int value) {
+// Each column applies as it is chosen; choosing in the last one closes the panel.
+void SettingsWindow::pick_time(std::size_t index, int column, int row) {
     const Item item = items_[index];  // the callback rebuilds the rows
-    const int minute = column ? item.selected / 60 * 60 + value : value * 60 + item.selected % 60;
+    const int minute = with_time_row(item.selected, column, row, halves_);
     if (minute != item.selected && item.changed) item.changed(minute);
     refresh();
 }
 
 void SettingsWindow::draw_picker(std::size_t index) {
     const Palette colors = palette(light_, backdrop_);
-    const int chosen[2] = {items_[index].selected / 60, items_[index].selected % 60};
-    for (int column = 0; column < 2; ++column) {
+    for (int column = 0; column < picker_columns(); ++column) {
+        const int rows = time_rows(column, halves_), chosen = time_row(items_[index].selected, column, halves_);
         const D2D1_RECT_F r = column_rect(index, column);
-        const float centre = (r.left + r.right) / 2, scroll = column ? minute_scroll_ : list_scroll_;
+        const float centre = (r.left + r.right) / 2, scroll = column_scroll_[column];
         const auto arrow = [&](float middle, float point) {
             canvas_.line({centre - 5, middle - 2.5f * point}, {centre, middle + 2.5f * point}, colors.secondary, 1.6f);
             canvas_.line({centre, middle + 2.5f * point}, {centre + 5, middle - 2.5f * point}, colors.secondary, 1.6f);
         };
-        arrow(r.top + kColumnArrow / 2, -1);
-        arrow(r.bottom - kColumnArrow / 2, 1);
+        if (rows > kPickerRows) {
+            arrow(r.top + kColumnArrow / 2, -1);
+            arrow(r.bottom - kColumnArrow / 2, 1);
+        }
         canvas_.clip(rect(r.left, r.top + kColumnArrow, r.right, r.bottom - kColumnArrow));
-        for (int value = 0; value < (column ? 60 : 24); ++value) {
+        for (int value = 0; value < rows; ++value) {
             const float top = r.top + kColumnArrow + value * kOption - scroll;
             if (top + kOption < r.top || top > r.bottom) continue;
             const D2D1_RECT_F cell = rect(r.left + 4, top + 2, r.right - 4, top + kOption - 2);
-            const bool on = value == chosen[column];
+            const bool on = value == chosen;
             if (on) canvas_.fill(cell, 6, colors.high);
             else if (picker_hover_ == column * 100 + value) canvas_.fill(cell, 6, colors.hover);
-            const std::wstring text = !column ? hour_text(value) : (value < 10 ? L"0" : L"") + std::to_wstring(value);
+            const int number = halves_ && !column && !value ? 12 : value;
+            const std::wstring text = column == 2 ? half_text(value != 0)
+                : (number < 10 && (column || !halves_) ? L"0" : L"") + std::to_wstring(number);
             canvas_.text(text, cell, on ? Canvas::Font::strong : Canvas::Font::text, on ? D2D1::ColorF(0x1B1B1F) : colors.text,
                          Canvas::Align::center);
         }
@@ -519,8 +524,10 @@ void SettingsWindow::open_list(std::size_t index) {
     if (items_[index].kind == Item::Kind::time) {
         picker_column_ = 0;
         picker_hover_ = -1;
-        scroll_column(0, (items_[index].selected / 60 - kPickerRows / 2) * kOption);
-        scroll_column(1, (items_[index].selected % 60 - kPickerRows / 2) * kOption);
+        halves_ = clock_has_halves();
+        for (int column = 0; column < picker_columns(); ++column) {
+            scroll_column(column, (time_row(items_[index].selected, column, halves_) - kPickerRows / 2) * kOption);
+        }
         return;
     }
     scroll_list(index, (items_[index].selected - kListRows / 2) * kOption);  // the choice in view
@@ -1148,14 +1155,14 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
                 close_list();
                 return;
             }
-            if (column > 1) return;
+            if (column >= picker_columns()) return;
             picker_column_ = column;
-            const float scroll = column ? minute_scroll_ : list_scroll_;
+            const float scroll = column_scroll_[column];
             if (row == -2 || row == -3) {
                 scroll_column(column, scroll + (row == -2 ? -kOption : kOption) * 3);
             } else if (row >= 0) {
                 pick_time(*open, column, row);
-                if (column == 1) close_list();
+                if (column == picker_columns() - 1) close_list();
             }
             return;
         }
@@ -1233,14 +1240,14 @@ void SettingsWindow::key_down(int key) {
     }
     if (picker_open()) {
         const std::size_t index = *find(expanded_);
-        const int minute = items_[index].selected, count = picker_column_ ? 60 : 24;
-        const int value = picker_column_ ? minute % 60 : minute / 60;
+        const int count = time_rows(picker_column_, halves_);
+        const int value = time_row(items_[index].selected, picker_column_, halves_);
         if (key == VK_DOWN || key == VK_UP) {
             const int next = (value + (key == VK_DOWN ? 1 : count - 1)) % count;
             scroll_column(picker_column_, (next - kPickerRows / 2) * kOption);
             pick_time(index, picker_column_, next);
         } else if (key == VK_LEFT || key == VK_RIGHT) {
-            picker_column_ = 1 - picker_column_;
+            picker_column_ = (picker_column_ + (key == VK_RIGHT ? 1 : picker_columns() - 1)) % picker_columns();
             InvalidateRect(window_, nullptr, FALSE);
         } else if (key == VK_RETURN || key == VK_SPACE || key == VK_ESCAPE || key == VK_TAB) {
             close_list();
@@ -1482,8 +1489,9 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             POINT at{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
             ScreenToClient(window_, &at);
             const std::size_t index = *find(expanded_);
-            const int column = point(MAKELPARAM(at.x, at.y)).x >= column_rect(index, 1).left ? 1 : 0;
-            scroll_column(column, (column ? minute_scroll_ : list_scroll_) - GET_WHEEL_DELTA_WPARAM(wparam) * kOption * 2 / WHEEL_DELTA);
+            int column = picker_columns() - 1;
+            while (column > 0 && point(MAKELPARAM(at.x, at.y)).x < column_rect(index, column).left) --column;
+            scroll_column(column, column_scroll_[column] - GET_WHEEL_DELTA_WPARAM(wparam) * kOption * 2 / WHEEL_DELTA);
             return 0;
         }
         if (const auto open = popup()) {

@@ -48,7 +48,13 @@ bool personalize_flag(const wchar_t* name) {
 }  // namespace
 
 std::wstring clock_text(int minute) { return show_time(minute, time_format()); }
-std::wstring hour_text(int hour) { return show_time(hour * 60, hour_format(time_format())); }
+bool clock_has_halves() { return twelve_hours(time_format()); }
+
+std::wstring half_text(bool afternoon) {
+    wchar_t text[16]{};
+    GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, afternoon ? LOCALE_S2359 : LOCALE_S1159, text, 16);
+    return *text ? text : afternoon ? L"PM" : L"AM";  // some languages have no word of their own
+}
 
 // GetVersionEx answers with what the manifest names; this is the real one.
 std::string windows_version() {

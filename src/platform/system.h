@@ -16,9 +16,10 @@ void backup_settings();  // to settings.bak.ini
 unsigned long long idle_milliseconds();
 bool display_in_use();
 
-// As the clock of Windows shows it: "19:30" or "7:30 PM"; the hour alone "19" or "7 PM".
+// As the clock of Windows shows it: "19:30" or "7:30 PM".
 std::wstring clock_text(int minute);
-std::wstring hour_text(int hour);
+bool clock_has_halves();                  // AM and PM
+std::wstring half_text(bool afternoon);  // in the words of Windows
 
 std::string windows_version();  // "10.0.26100"
 

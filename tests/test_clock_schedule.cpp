@@ -40,11 +40,30 @@ TEST_CASE("a single time waits a whole day") {
     CHECK(state->wait_seconds == 24 * 3600);
 }
 
-TEST_CASE("the hour is shown the way Windows shows the time") {
-    CHECK(hour_format(L"h:mm tt") == L"h tt");
-    CHECK(hour_format(L"tt h:mm") == L"tt h");
-    CHECK(hour_format(L"HH:mm") == L"HH");
-    CHECK(hour_format(L"H:mm") == L"HH");
-    CHECK(hour_format(L"H 'h' mm") == L"HH");
-    CHECK(hour_format(L"hh:mm") == L"h tt");  // the halves of the day must be told apart
+TEST_CASE("12 or 24 hours, as the time format says") {
+    CHECK(twelve_hours(L"h:mm tt"));
+    CHECK(twelve_hours(L"tt hh:mm"));
+    CHECK_FALSE(twelve_hours(L"HH:mm"));
+    CHECK_FALSE(twelve_hours(L"H 'h' mm"));
+}
+
+TEST_CASE("a time is picked column by column") {
+    constexpr int kEvening = 18 * 60 + 58;
+    CHECK(time_row(kEvening, 0, true) == 6);
+    CHECK(time_row(kEvening, 1, true) == 58);
+    CHECK(time_row(kEvening, 2, true) == 1);
+    CHECK(time_row(kEvening, 0, false) == 18);
+    CHECK(with_time_row(kEvening, 0, 0, true) == 12 * 60 + 58);  // 12:58 PM
+    CHECK(with_time_row(kEvening, 2, 0, true) == 6 * 60 + 58);
+    CHECK(with_time_row(kEvening, 1, 5, true) == 18 * 60 + 5);
+    CHECK(with_time_row(30, 2, 1, true) == 12 * 60 + 30);  // 12:30 AM to PM
+    for (const bool twelve : {true, false}) {
+        for (int minute = 0; minute < 24 * 60; ++minute) {
+            for (int column = 0; column < (twelve ? 3 : 2); ++column) {
+                const int row = time_row(minute, column, twelve);
+                REQUIRE((row >= 0 && row < time_rows(column, twelve)));
+                REQUIRE(with_time_row(minute, column, row, twelve) == minute);
+            }
+        }
+    }
 }
