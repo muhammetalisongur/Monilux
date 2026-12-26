@@ -30,6 +30,7 @@ struct FlyoutRow {
     // Its button that joins it with other monitors: marked waits for the second one.
     enum class Pair { none, free, marked, joined };
     Pair pair = Pair::none;
+    bool inside = false;  // of the open group above it
 };
 
 struct FlyoutChip {
@@ -105,6 +106,8 @@ private:
     void access_invoke(const std::wstring& id);
     std::wstring button_name(int button) const;
     void draw_card(int index, std::uint64_t now);
+    void draw_frame(int index, std::uint64_t now);  // around an open group
+    bool frames(int row) const { return row + 1 < rows() && !rows_[row].data.inside && rows_[row + 1].data.inside; }
     void draw_choices(int index, float lift, std::uint64_t now);
     float top_at(int row, std::uint64_t now) const;     // a row on its way to its place
     float card_bottom(int row, std::uint64_t now) const;
