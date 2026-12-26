@@ -66,6 +66,12 @@ Rect header_rect(const RowShapes& rows, int row) {
     return {r.left, r.top, r.right, r.top + kHeaderHeight};
 }
 
+Rect pair_rect(const RowShapes& rows, int row) {
+    const Rect r = row_rect(rows, row);
+    constexpr int kRight = kWidth - kPadding - 72;  // the value and the arrow stand there
+    return {kRight - kPairSize, r.top + 9, kRight, r.top + 9 + kPairSize};
+}
+
 Rect choice_rect(const RowShapes& rows, int row, int choice) {
     const Rect r = row_rect(rows, row);
     const int width = (kWidth - 2 * kPadding - (kChoicesPerLine - 1) * kChoiceGap) / kChoicesPerLine;

@@ -189,8 +189,9 @@ foreground changes reported by Windows. The break reminder is one timer and one 
 skipped after five minutes away and during a full screen. Both are off by default.
 
 ### Monitors that move together
-Chosen monitors share one card in the panel; the others keep their own. Its slider gives all of them
-the same percent, and the arrow shows each of them below it. The wheel, the keys, the schedule and
+Chosen monitors share one card in the panel; the others keep their own. The chain in the header of
+a card marks the first one and joins the second; on the shared card it parts them. The slider gives
+all of them the same percent, and the arrow shows each of them below it. The wheel, the keys, the schedule and
 profiles are not affected.
 
 ### Matching the monitors

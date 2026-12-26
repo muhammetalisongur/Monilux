@@ -48,7 +48,8 @@ Controller::Controller(HINSTANCE instance, HWND window)
       flyout_({
           [this] {
               FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("linked"), tr("each_monitor"), tr("read_again"),
-                              tr("settings"), tr("toggle_theme"), tr("screens_off"), rtl_language(), {}};
+                              tr("settings"), tr("toggle_theme"), tr("screens_off"), tr("pair_join"), tr("pair_next"),
+                              tr("pair_split"), rtl_language(), {}};
               if (has(Feature::panel_profiles)) {
                   for (const int id : saved_profiles()) {
                       text.profiles.push_back({profile_glyph(profile_icon(settings_, id)), profile_name(id), id == active_profile_});
@@ -76,6 +77,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [this] {
               flyout_closed_at_ = GetTickCount64();
+              pair_first_.clear();
               monitors_.release_panel();
           },
           [this](int index) {
@@ -88,6 +90,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               flyout_.close();
               screens_off();
           },
+          [this](const std::wstring& id) { pair_monitor(id); },
           [this](const std::wstring& id, int choice) { choose_in_card(id, choice); },
       }),
       settings_window_({
@@ -278,6 +281,7 @@ std::vector<FlyoutRow> Controller::rows() const {
         const bool more = details || dims || (power && can_power(monitor));
         const bool open = more && std::find(expanded_.begin(), expanded_.end(), monitor.id) != expanded_.end();
         result.push_back({monitor.label, monitor.percent, monitor.id, FlyoutRow::Kind::brightness, more, open});
+        result.back().pair = pair_state(monitor);
         if (!open) continue;
         if (dims) result.push_back({tr("dimming_short"), shade_of(monitor), monitor.id, FlyoutRow::Kind::dimming});
         if (details && contrasts && details->contrast) result.push_back({tr("contrast"), *details->contrast, monitor.id, FlyoutRow::Kind::contrast});

@@ -33,12 +33,52 @@ FlyoutRow Controller::group_row(const std::vector<const MonitorState*>& members)
     const int count = static_cast<int>(members.size());
     if (names.size() > kFits) names = tr("group") + L" (" + std::to_wstring(count) + L")";
     const bool open = std::find(expanded_.begin(), expanded_.end(), kGroupRow) != expanded_.end();
-    return {names, (sum + count / 2) / count, kGroupRow, FlyoutRow::Kind::brightness, true, open};
+    FlyoutRow row{names, (sum + count / 2) / count, kGroupRow, FlyoutRow::Kind::brightness, true, open};
+    row.pair = FlyoutRow::Pair::joined;
+    return row;
+}
+
+// With two monitors the one slider for all says the same; a group that is there can always be parted.
+bool Controller::can_group() const {
+    const auto shown = std::count_if(state_.monitors.begin(), state_.monitors.end(), [](const auto& monitor) { return !monitor.hidden; });
+    return has(Feature::group) && (shown > 2 || !group().empty());
+}
+
+FlyoutRow::Pair Controller::pair_state(const MonitorState& monitor) const {
+    if (!can_group()) return FlyoutRow::Pair::none;
+    if (!group().empty() && in_group(monitor)) return FlyoutRow::Pair::joined;
+    return monitor.id == pair_first_ ? FlyoutRow::Pair::marked : FlyoutRow::Pair::free;
+}
+
+// The first one is marked, the second joins it, further ones come along. On the shared card the
+// button parts them all, on one of its monitors only that one.
+void Controller::pair_monitor(const std::wstring& id) {
+    const auto put = [this](const std::wstring& monitor, bool in) { settings_.set(monitor_section(monitor), "together", in ? "1" : ""); };
+    const auto members = group();
+    const bool member = std::any_of(members.begin(), members.end(), [&](const auto* found) { return found->id == id; });
+    if (id == kGroupRow || (member && members.size() < 3)) {
+        for (const MonitorState& monitor : state_.monitors) put(monitor.id, false);
+        std::erase(expanded_, kGroupRow);
+    } else if (member) {
+        put(id, false);
+    } else if (!members.empty()) {
+        put(id, true);
+    } else if (pair_first_.empty() || pair_first_ == id) {
+        pair_first_ = pair_first_.empty() ? id : L"";
+        flyout_.update(rows(), linked_);
+        return;
+    } else {
+        for (const MonitorState& monitor : state_.monitors) put(monitor.id, monitor.id == id || monitor.id == pair_first_);
+        expanded_.clear();
+    }
+    pair_first_.clear();
+    save_settings(settings_);
+    flyout_.update(rows(), linked_);
+    settings_window_.refresh();
 }
 
 void Controller::group_rows(std::vector<Item>& items) {
-    // With two monitors the one slider for all says the same.
-    if (!has(Feature::group) || state_.monitors.size() < 3) return;
+    if (!can_group()) return;
     const auto members = group();
     std::wstring summary;
     for (const MonitorState* member : members) summary += (summary.empty() ? L"" : L" + ") + member->label;

@@ -35,6 +35,9 @@ TEST_CASE("an open card holds everything of its monitor, and nothing overlaps") 
     CHECK(card_rect(rows, 3).top == card.bottom + flyout::kCardGap);
     CHECK(header_rect(rows, 0).bottom <= slider_rect(rows, 0).top);
     CHECK(slider_rect(rows, 2).right == 0);
+    CHECK(pair_rect(rows, 0).top >= header_rect(rows, 0).top);
+    CHECK(pair_rect(rows, 0).bottom <= header_rect(rows, 0).bottom);
+    CHECK(pair_rect(rows, 0).right < header_rect(rows, 0).right);
     for (int i = 0; i < 5; ++i) {
         const Rect r = choice_rect(rows, 2, i);
         CHECK(r.left >= card.left);

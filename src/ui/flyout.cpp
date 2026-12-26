@@ -195,8 +195,10 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
             if (rows[i].kind != FlyoutRow::Kind::brightness) from = static_cast<float>(rows[i].percent);
             next[i].shown.set(from);
         }
+        const bool pairing = focus_ >= pair_control(0);
         std::wstring focused;
         if (focus_ >= header_control(0) && focus_ < header_control(static_cast<int>(rows_.size()))) focused = rows_[focus_ - header_control(0)].data.id;
+        if (pairing && focus_ < pair_control(static_cast<int>(rows_.size()))) focused = rows_[focus_ - pair_control(0)].data.id;
         rows_ = std::move(next);
         const auto height = static_cast<float>(full_height());
         if (first || !slide_.done(now)) height_.set(height);
@@ -205,7 +207,10 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         // The keyboard stays with the monitor whose card has just opened or closed.
         focus_ = -1;
         for (std::size_t i = 0; i < rows.size() && !focused.empty(); ++i) {
-            if (rows[i].id == focused && rows[i].kind == FlyoutRow::Kind::brightness) focus_ = header_control(static_cast<int>(i));
+            if (rows[i].id == focused && rows[i].kind == FlyoutRow::Kind::brightness) focus_ = pairing ? pair_control(static_cast<int>(i)) : header_control(static_cast<int>(i));
+        }
+        for (std::size_t i = 0; i < rows.size() && pairing && focus_ < 0; ++i) {  // it went into the shared card
+            if (rows[i].pair == FlyoutRow::Pair::joined) focus_ = pair_control(static_cast<int>(i));
         }
     }
     linked_ = linked;
@@ -486,10 +491,23 @@ void Flyout::draw_row(int index, std::uint64_t now) {
         }
         // Room for the arrow at the end of every card, so that the values stand in one column.
         const float value_right = right - 24;
-        canvas_.text(row.data.label, D2D1::RectF(flyout::kPadding + 28.0f, text_top, value_right - 50, text_bottom),
+        const bool pair = row.data.pair != FlyoutRow::Pair::none;
+        canvas_.text(row.data.label, D2D1::RectF(flyout::kPadding + 28.0f, text_top, value_right - (pair ? 78 : 50), text_bottom),
                      Canvas::Font::strong, colors.text);
         canvas_.text(value, D2D1::RectF(value_right - 48, text_top, value_right, text_bottom), Canvas::Font::text, colors.secondary,
                      Canvas::Align::trailing);
+        if (pair) {
+            auto r = to_d2d(pair_rect(shapes_, index));
+            r.top += lift;
+            r.bottom += lift;
+            const int control = pair_control(index);
+            const bool marked = row.data.pair == FlyoutRow::Pair::marked, joined = row.data.pair == FlyoutRow::Pair::joined;
+            if (marked) canvas_.fill(r, 7, colors.high);
+            else if (hovered_ == control) canvas_.fill(r, 7, colors.hover);
+            canvas_.glyph(kLinkGlyph[0], {(r.left + r.right) / 2, (r.top + r.bottom) / 2}, 14,
+                          marked ? D2D1::ColorF(0x1B1B1F) : joined ? colors.high : colors.secondary);
+            if (focus_ == control) canvas_.outline(r, 7, colors.text);
+        }
         if (row.data.expandable) {
             canvas_.glyph(row.data.expanded ? L'\uE70E' : L'\uE70D', {right - 7, (text_top + text_bottom) / 2},
                           11 + row.header.at(now), row.data.expanded ? colors.high : colors.secondary);
@@ -578,10 +596,18 @@ void Flyout::draw_footer(std::uint64_t now) {
     if (button >= kButtons) button = -1;  // a profile shows its name itself
     // A refresh and its result come before the description of the pointed button.
     const bool reading = shown(2);
-    if (reading && (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs))) draw_hint(2, strings_.refreshing);
-    else if (reading && done_until_ && now < done_until_) draw_hint(2, strings_.up_to_date);
-    else if (button >= 0) draw_hint(button, button_name(button));
+    const auto& lifted = button_rect;
+    if (reading && (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs))) draw_hint(lifted(2), strings_.refreshing);
+    else if (reading && done_until_ && now < done_until_) draw_hint(lifted(2), strings_.up_to_date);
+    else if (button >= 0) draw_hint(lifted(button), button_name(button));
+    else if (const int pointed = std::max(hovered_, focus_); pointed >= pair_control(0) && pointed < pair_control(rows())) {
+        draw_hint(pair_rect(shapes_, pointed - pair_control(0)), pair_name(pointed - pair_control(0)));
+    }
+}
 
+std::wstring Flyout::pair_name(int row) const {
+    const auto pair = rows_[row].data.pair;
+    return pair == FlyoutRow::Pair::joined ? strings_.pair_split : pair == FlyoutRow::Pair::marked ? strings_.pair_next : strings_.pair_join;
 }
 
 std::wstring Flyout::button_name(int button) const {
@@ -625,6 +651,12 @@ std::vector<AccessNode> Flyout::access_nodes() const {
         slider.range = rows_[i].percent;
         slider.focused = focus_ == i;
         nodes.push_back(std::move(slider));
+        if (row.pair != FlyoutRow::Pair::none) {
+            AccessNode pair{L"pair:" + std::to_wstring(i), row.label + L": " + pair_name(i), UIA_CheckBoxControlTypeId, pixels(pair_rect(shapes_, i))};
+            pair.toggled = row.pair != FlyoutRow::Pair::free;
+            pair.focused = focus_ == pair_control(i);
+            nodes.push_back(std::move(pair));
+        }
         if (!row.expandable) continue;
         AccessNode more{L"more:" + std::to_wstring(i), row.label,
                         UIA_CheckBoxControlTypeId, pixels(header_rect(shapes_, i))};
@@ -647,15 +679,14 @@ void Flyout::access_invoke(const std::wstring& id) {
     if (id.starts_with(L"button:") && number >= 0 && number < buttons()) press(number);
     if (id.starts_with(L"choice:")) press(number);
     if (id.starts_with(L"more:") && number >= 0 && number < rows()) press(buttons() + number);
+    if (id.starts_with(L"pair:") && number >= 0 && number < rows()) press(pair_control(number) - rows());
 }
 
-void Flyout::draw_hint(int button, const std::wstring& hint) {
+void Flyout::draw_hint(Rect r, const std::wstring& hint) {
     const Palette colors = palette(light_, backdrop_);
-    const Rect r = button_bounds(button);
-    const float lift = static_cast<float>(full_height()) - height_.at(ticks());
     const float width = std::min(canvas_.text_width(hint, Canvas::Font::caption) + 18.0f, flyout::kWidth - 16.0f);
     const float left = std::clamp((r.left + r.right) / 2.0f - width / 2, 8.0f, flyout::kWidth - 8.0f - width);
-    const float bottom = r.top - 3 - lift;
+    const float bottom = r.top < 30 ? r.bottom + 27.0f : r.top - 3.0f;  // under it where there is no room above
     const auto bubble = D2D1::RectF(left, bottom - 24, left + width, bottom);
     canvas_.fill(bubble, 6, light_ ? D2D1::ColorF(0xFFFFFF) : D2D1::ColorF(0x34343C));
     canvas_.outline(bubble, 6, colors.track, 1);
@@ -687,6 +718,7 @@ int Flyout::control_at(POINT p) const {
             }
             continue;
         }
+        if (rows_[i].data.pair != FlyoutRow::Pair::none && pair_rect(shapes_, i).contains(p.x, p.y)) return pair_control(i);
         if (rows_[i].data.expandable && header_rect(shapes_, i).contains(p.x, p.y)) return header_control(i);
         if (slider_rect(shapes_, i).contains(p.x, p.y)) return i;
     }
@@ -733,6 +765,7 @@ std::vector<int> Flyout::tab_order() const {
         for (int c = 0; c < shapes_[i].count && shapes_[i].kind == RowShape::Kind::choices; ++c) order.push_back(choice_control(i, c));
         if (shapes_[i].kind == RowShape::Kind::choices) continue;
         order.push_back(i);
+        if (rows_[i].data.pair != FlyoutRow::Pair::none) order.push_back(pair_control(i));
         if (rows_[i].data.expandable) order.push_back(header_control(i));
     }
     for (int i = kButtons; i < buttons(); ++i) order.push_back(rows() + i);
@@ -749,6 +782,13 @@ void Flyout::press(int button) {
     if (button == 3 && callbacks_.theme) callbacks_.theme();
     if (button == 4 && callbacks_.screens_off) callbacks_.screens_off();
     if (button >= kButtons && button < buttons() && callbacks_.profile) callbacks_.profile(button - kButtons);
+    if (const int row = button + rows() - pair_control(0); row >= 0) {
+        if (row < rows() && callbacks_.pair) {
+            const std::wstring id = rows_[row].data.id;  // the rows are replaced meanwhile
+            callbacks_.pair(id);
+        }
+        return;
+    }
     // Past the buttons come the cards' headers, then the buttons inside them.
     if (const int choice = button + rows() - choice_control(0, 0); choice >= 0 && callbacks_.choose) {
         const int row = choice / kMostChoices;

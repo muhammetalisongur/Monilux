@@ -27,6 +27,9 @@ struct FlyoutRow {
     Kind kind = Kind::brightness;
     bool expandable = false, expanded = false;  // has more under it
     std::vector<Choice> choices;  // buttons: inputs, power
+    // Its button that joins it with other monitors: marked waits for the second one.
+    enum class Pair { none, free, marked, joined };
+    Pair pair = Pair::none;
 };
 
 struct FlyoutChip {
@@ -36,7 +39,7 @@ struct FlyoutChip {
 };
 
 struct FlyoutText {
-    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme, screens_off;
+    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme, screens_off, pair_join, pair_next, pair_split;
     bool rtl = false;
     std::vector<FlyoutChip> profiles;  // saved ones
     // Which footer buttons the user wants to see.
@@ -54,6 +57,7 @@ struct FlyoutCallbacks {
     std::function<void(int index)> profile;
     std::function<void(const std::wstring& id)> expand;  // show or hide further sliders
     std::function<void()> screens_off;
+    std::function<void(const std::wstring& id)> pair;  // join the monitor with others, or part it
     std::function<void(const std::wstring& id, int choice)> choose;  // a button of an open card
 };
 
@@ -95,7 +99,8 @@ private:
     void draw();
     void draw_row(int index, std::uint64_t now);
     void draw_footer(std::uint64_t now);
-    void draw_hint(int button, const std::wstring& hint);
+    void draw_hint(Rect about, const std::wstring& hint);
+    std::wstring pair_name(int row) const;
     std::vector<AccessNode> access_nodes() const;
     void access_invoke(const std::wstring& id);
     std::wstring button_name(int button) const;
@@ -104,9 +109,10 @@ private:
     float top_at(int row, std::uint64_t now) const;     // a row on its way to its place
     float card_bottom(int row, std::uint64_t now) const;
     std::vector<int> tab_order() const;
-    // Controls: rows, footer buttons and profiles, card headers, then the buttons in cards.
+    // Controls: rows, footer buttons and profiles, card headers, the buttons in cards, then those that join.
     int header_control(int row) const { return rows() + buttons() + row; }
     int choice_control(int row, int choice) const { return 2 * rows() + buttons() + row * kMostChoices + choice; }
+    int pair_control(int row) const { return choice_control(rows(), 0) + row; }
     void set_percent(int row, int percent, std::uint32_t duration);
     void move_slider(int row, int percent, std::uint32_t duration);
     void hover(int control);

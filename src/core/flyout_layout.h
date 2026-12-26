@@ -13,6 +13,7 @@ inline constexpr int kCardGap = 6;           // between them
 inline constexpr int kPadding = kMargin + 14;  // where the contents of a card start
 inline constexpr int kRowHeight = 72;        // a monitor: its name above its slider
 inline constexpr int kHeaderHeight = 36;     // of that, the part a click opens
+inline constexpr int kPairSize = 26;         // the button in the header, before the value
 inline constexpr int kCompactHeight = 38;    // contrast or volume: one line
 inline constexpr int kCompactLabel = 110;    // room for its name in front of the slider
 inline constexpr int kChoiceHeight = 32, kChoiceGap = 6, kChoicesPerLine = 3;
@@ -42,6 +43,7 @@ Rect row_rect(const RowShapes& rows, int row);
 Rect card_rect(const RowShapes& rows, int row);       // of the monitor in `row`, with what is open under it
 Rect slider_rect(const RowShapes& rows, int row);     // the area that reacts to the pointer; empty for choices
 Rect header_rect(const RowShapes& rows, int row);     // opens a monitor's card
+Rect pair_rect(const RowShapes& rows, int row);       // in it: joins the monitor with others
 Rect choice_rect(const RowShapes& rows, int row, int choice);
 // The settings stand at the end of the footer, the other buttons side by side at its start.
 Rect footer_button_rect(const RowShapes& rows, int profiles, int slot, bool at_end);

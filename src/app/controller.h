@@ -78,6 +78,9 @@ private:
     // controller_group.cpp
     bool in_group(const MonitorState& monitor) const;
     std::vector<const MonitorState*> group() const;
+    bool can_group() const;
+    FlyoutRow::Pair pair_state(const MonitorState& monitor) const;
+    void pair_monitor(const std::wstring& id);  // its button in the panel
     FlyoutRow group_row(const std::vector<const MonitorState*>& members) const;
     void group_rows(std::vector<Item>& items);
     // controller_match.cpp
@@ -382,6 +385,7 @@ private:
     bool blank_ = false;                     // every screen is black or off
     bool awake_ = false;                     // the screens are kept on
     bool screens_on_ = true;
+    std::wstring pair_first_;                // marked in the panel, waits for the second one
     bool match_failed_ = false;              // a slider stood at an end
     std::uint32_t screen_timeout_ = 0;       // seconds; known only while it matters
     ULONGLONG kept_on_at_ = 0;
