@@ -41,6 +41,8 @@ std::wstring half_text(bool afternoon);  // in the words of Windows
 std::string windows_version();  // "10.0.26100"
 
 bool taskbar_is_light();
+// Colours of the menus Windows draws for this program. Does nothing before Windows 10 1903.
+void set_dark_menus(bool dark);
 bool apps_are_light();
 
 // A full-screen application or a presentation is in front.

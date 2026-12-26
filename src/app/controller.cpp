@@ -514,6 +514,7 @@ void Controller::show_menu(POINT at) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kCommandExit, tr("exit").c_str());
     SetMenuDefaultItem(menu, kCommandOpen, FALSE);
+    set_dark_menus(!light_theme());
     // Without this the menu would not close on an outside click.
     SetForegroundWindow(window_);
     TrackPopupMenuEx(menu, TPM_RIGHTBUTTON | (rtl_language() ? TPM_LAYOUTRTL : 0u), at.x, at.y, window_, nullptr);

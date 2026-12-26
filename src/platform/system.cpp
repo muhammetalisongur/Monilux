@@ -57,13 +57,19 @@ std::wstring half_text(bool afternoon) {
     return *text ? text : afternoon ? L"PM" : L"AM";  // some languages have no word of their own
 }
 
-// GetVersionEx answers with what the manifest names; this is the real one.
-std::string windows_version() {
+// GetVersionEx answers with what the manifest names; this is the real one. Zeros when unknown.
+static OSVERSIONINFOW real_version() {
     using Get = LONG(WINAPI*)(OSVERSIONINFOW*);
     OSVERSIONINFOW version{sizeof(version)};
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
     const auto get = ntdll ? reinterpret_cast<Get>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion"))) : nullptr;
-    if (!get || get(&version) != 0) return "unknown";
+    if (!get || get(&version) != 0) return {};
+    return version;
+}
+
+std::string windows_version() {
+    const OSVERSIONINFOW version = real_version();
+    if (!version.dwMajorVersion) return "unknown";
     return std::to_string(version.dwMajorVersion) + "." + std::to_string(version.dwMinorVersion) + "." + std::to_string(version.dwBuildNumber);
 }
 
@@ -138,6 +144,21 @@ DisplayPower read_display_power(LPARAM broadcast) {
     if (news->PowerSetting == GUID_CONSOLE_DISPLAY_STATE) result.on = value != 0;
     if (news->PowerSetting == GUID_VIDEO_POWERDOWN_TIMEOUT) result.timeout = value;
     return result;
+}
+
+void set_dark_menus(bool dark) {
+    if (real_version().dwBuildNumber < 18362) return;
+    static const HMODULE uxtheme = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!uxtheme) return;
+    // Exported without a name: SetPreferredAppMode and FlushMenuThemes.
+    using SetMode = int(WINAPI*)(int);
+    using Flush = void(WINAPI*)();
+    static const auto set_mode = reinterpret_cast<SetMode>(reinterpret_cast<void*>(GetProcAddress(uxtheme, MAKEINTRESOURCEA(135))));
+    static const auto flush = reinterpret_cast<Flush>(reinterpret_cast<void*>(GetProcAddress(uxtheme, MAKEINTRESOURCEA(136))));
+    if (!set_mode || !flush) return;
+    constexpr int kForceDark = 2, kForceLight = 3;
+    set_mode(dark ? kForceDark : kForceLight);
+    flush();
 }
 
 bool taskbar_is_light() { return personalize_flag(L"SystemUsesLightTheme"); }
