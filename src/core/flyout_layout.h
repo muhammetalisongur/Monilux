@@ -48,6 +48,13 @@ Rect choice_rect(const RowShapes& rows, int row, int choice);
 // The settings stand at the end of the footer, the other buttons side by side at its start.
 Rect footer_button_rect(const RowShapes& rows, int profiles, int slot, bool at_end);
 Rect profile_rect(const RowShapes& rows, int profiles, int index);
+// A card that is carried up or down by `moved`: the place it would take and where every card is then,
+// by its old place. It passes another one when its edge reaches the middle of that one.
+struct Carried {
+    int place = 0;
+    std::vector<int> tops;
+};
+Carried carry_card(const std::vector<int>& heights, int from, int moved);
 int row_at(const RowShapes& rows, int y);             // -1 outside every row
 // Where the window is while it comes out from behind the edge of the taskbar, or goes back:
 // `hidden` runs from 1 to 0. Only what is past the edge is there, so nothing ever lies over the

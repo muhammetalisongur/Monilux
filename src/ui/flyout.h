@@ -30,6 +30,7 @@ struct FlyoutRow {
     // Its button that joins it with other monitors: marked waits for the second one.
     enum class Pair { none, free, marked, joined };
     Pair pair = Pair::none;
+    bool inside = false;  // of the open group above it: moves with that
 };
 
 struct FlyoutChip {
@@ -44,6 +45,7 @@ struct FlyoutText {
     std::vector<FlyoutChip> profiles;  // saved ones
     // Which footer buttons the user wants to see.
     bool show_settings = true, show_link = true, show_refresh = true, show_theme = true, show_screens_off = true;
+    bool movable = true;  // the cards can be put in another order
 };
 
 struct FlyoutCallbacks {
@@ -58,6 +60,7 @@ struct FlyoutCallbacks {
     std::function<void(const std::wstring& id)> expand;  // show or hide further sliders
     std::function<void()> screens_off;
     std::function<void(const std::wstring& id)> pair;  // join the monitor with others, or part it
+    std::function<void(const std::vector<std::wstring>& ids)> order;  // the cards from top to bottom
     std::function<void(const std::wstring& id, int choice)> choose;  // a button of an open card
 };
 
@@ -113,6 +116,14 @@ private:
     int header_control(int row) const { return rows() + buttons() + row; }
     int choice_control(int row, int choice) const { return 2 * rows() + buttons() + row * kMostChoices + choice; }
     int pair_control(int row) const { return choice_control(rows(), 0) + row; }
+    // Cards that are put in another order; one with what is open under it is a block.
+    std::vector<int> heads() const;  // the first row of every block
+    int block_end(int head) const;
+    bool carried(int row) const;  // in the block that lies over the others
+    void grab(POINT p);
+    void carry(int moved);
+    void drop();
+    void move_card(int direction);  // by the keyboard
     void set_percent(int row, int percent, std::uint32_t duration);
     void move_slider(int row, int percent, std::uint32_t duration);
     void hover(int control);
@@ -138,7 +149,16 @@ private:
         Tween top, in;  // gliding to its place, coming in
     };
 
+    struct Carry {
+        int head = -1;  // the row that was taken hold of
+        int from_y = 0, place = 0;
+        bool on = false;  // moved far enough to be meant
+    };
+
     FlyoutCallbacks callbacks_;
+    Carry carry_;
+    std::wstring lifted_;             // drawn over the others until it lies in its place
+    std::uint64_t settled_at_ = 0;
     Accessibility access_;
     std::vector<Row> rows_;
     RowShapes shapes_;

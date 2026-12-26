@@ -195,10 +195,13 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
             if (rows[i].kind != FlyoutRow::Kind::brightness) from = static_cast<float>(rows[i].percent);
             next[i].shown.set(from);
         }
+        carry_ = {};
         const bool pairing = focus_ >= pair_control(0);
+        const bool sliding = focus_ >= 0 && focus_ < static_cast<int>(rows_.size()) && rows_[focus_].data.kind == FlyoutRow::Kind::brightness;
         std::wstring focused;
         if (focus_ >= header_control(0) && focus_ < header_control(static_cast<int>(rows_.size()))) focused = rows_[focus_ - header_control(0)].data.id;
         if (pairing && focus_ < pair_control(static_cast<int>(rows_.size()))) focused = rows_[focus_ - pair_control(0)].data.id;
+        if (sliding) focused = rows_[focus_].data.id;
         rows_ = std::move(next);
         const auto height = static_cast<float>(full_height());
         if (first || !slide_.done(now)) height_.set(height);
@@ -207,7 +210,7 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         // The keyboard stays with the monitor whose card has just opened or closed.
         focus_ = -1;
         for (std::size_t i = 0; i < rows.size() && !focused.empty(); ++i) {
-            if (rows[i].id == focused && rows[i].kind == FlyoutRow::Kind::brightness) focus_ = pairing ? pair_control(static_cast<int>(i)) : header_control(static_cast<int>(i));
+            if (rows[i].id == focused && rows[i].kind == FlyoutRow::Kind::brightness) focus_ = sliding ? static_cast<int>(i) : pairing ? pair_control(static_cast<int>(i)) : header_control(static_cast<int>(i));
         }
         for (std::size_t i = 0; i < rows.size() && pairing && focus_ < 0; ++i) {  // it went into the shared card
             if (rows[i].pair == FlyoutRow::Pair::joined) focus_ = pair_control(static_cast<int>(i));
@@ -393,16 +396,28 @@ void Flyout::paint() {
 void Flyout::draw() {
     canvas_.clear(palette(light_, backdrop_).background);
     const auto now = ticks();
-    for (int i = 0; i < rows(); ++i) {
-        if (shapes_[i].kind == RowShape::Kind::monitor) draw_card(i, now);
+    if (!carry_.on && now >= settled_at_) lifted_.clear();
+    std::vector<int> over;
+    for (const int head : heads()) {
+        const bool lifted = !lifted_.empty() && rows_[head].data.id == lifted_;
+        for (int i = head; i < block_end(head); ++i) {
+            if (shapes_[i].kind != RowShape::Kind::monitor) continue;
+            if (lifted) over.push_back(i);
+            else draw_card(i, now);
+        }
     }
     draw_footer(now);
+    for (const int i : over) draw_card(i, now);
 }
 
 float Flyout::top_at(int row, std::uint64_t now) const { return rows_[row].top.at(now); }
 
 // A card reaches down to the next one, or to the end of the cards while the window grows.
 float Flyout::card_bottom(int row, std::uint64_t now) const {
+    if (!lifted_.empty()) {  // the next one may be anywhere now
+        const Rect card = card_rect(shapes_, row);
+        return top_at(row, now) + static_cast<float>(card.bottom - card.top);
+    }
     for (int i = row + 1; i < rows(); ++i) {
         if (shapes_[i].kind == RowShape::Kind::monitor) return top_at(i, now) - flyout::kCardGap;
     }
@@ -415,6 +430,12 @@ void Flyout::draw_card(int index, std::uint64_t now) {
     const auto card = D2D1::RectF(flyout::kMargin, top, static_cast<float>(flyout::kWidth - flyout::kMargin), bottom);
     auto back = colors.card;
     back.a += 0.05f * rows_[index].header.at(now);
+    if (!lifted_.empty() && (carried(index))) {  // nothing shines through it
+        auto solid = colors.background;
+        solid.a = 1;
+        canvas_.fill(card, 9, solid);
+        back.a += 0.06f;
+    }
     canvas_.fill(card, 9, back);
     canvas_.clip(card);
     if (bottom - top > flyout::kRowHeight + 1) {  // what opens under it lies a little deeper
@@ -725,6 +746,109 @@ int Flyout::control_at(POINT p) const {
     return -1;
 }
 
+std::vector<int> Flyout::heads() const {
+    std::vector<int> found;
+    for (int i = 0; i < rows(); ++i) {
+        if (shapes_[i].kind == RowShape::Kind::monitor && !rows_[i].data.inside) found.push_back(i);
+    }
+    return found;
+}
+
+bool Flyout::carried(int row) const {
+    for (const int head : heads()) {
+        if (row >= head && row < block_end(head)) return rows_[head].data.id == lifted_;
+    }
+    return false;
+}
+
+int Flyout::block_end(int head) const {
+    int end = head + 1;
+    while (end < rows() && (shapes_[end].kind != RowShape::Kind::monitor || rows_[end].data.inside)) ++end;
+    return end;
+}
+
+void Flyout::grab(POINT p) {
+    carry_ = {};
+    if (!strings_.movable || heads().size() < 2) return;
+    for (const int head : heads()) {
+        const bool pair = rows_[head].data.pair != FlyoutRow::Pair::none && pair_rect(shapes_, head).contains(p.x, p.y);
+        if (!pair && header_rect(shapes_, head).contains(p.x, p.y)) carry_ = {head, p.y, 0, false};
+    }
+}
+
+// The card follows the pointer, the others make room.
+void Flyout::carry(int moved) {
+    constexpr int kMeant = 6;
+    if (!carry_.on && std::abs(moved) < kMeant) return;
+    const auto now = ticks();
+    const std::vector<int> all = heads();
+    std::vector<int> heights;
+    int from = 0;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        heights.push_back(row_rect(shapes_, block_end(all[i]) - 1).bottom - row_rect(shapes_, all[i]).top);
+        if (all[i] == carry_.head) from = static_cast<int>(i);
+    }
+    const bool first = !carry_.on;
+    carry_.on = true;
+    lifted_ = rows_[carry_.head].data.id;
+    const int start = row_rect(shapes_, carry_.head).top;
+    const int most = row_rect(shapes_, rows() - 1).bottom - heights[from] - start;
+    moved = std::clamp(moved, flyout::kMargin - start, most);
+    const Carried way = carry_card(heights, from, moved);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        for (int row = all[i]; row < block_end(all[i]); ++row) {
+            const int home = row_rect(shapes_, row).top;
+            if (static_cast<int>(i) == from) rows_[row].top.set(static_cast<float>(home + moved));
+            else if (first || way.place != carry_.place) {
+                rows_[row].top.aim(static_cast<float>(home + way.tops[i] - row_rect(shapes_, all[i]).top), now, ms(kValueMs));
+            }
+        }
+    }
+    carry_.place = way.place;
+    SetCursor(LoadCursorW(nullptr, IDC_SIZENS));
+    animate();
+}
+
+void Flyout::drop() {
+    const Carry carried = std::exchange(carry_, {});
+    const auto now = ticks();
+    settled_at_ = now + ms(kValueMs);
+    std::vector<std::wstring> ids;
+    int from = 0;
+    for (const int head : heads()) {
+        if (head == carried.head) from = static_cast<int>(ids.size());
+        ids.push_back(rows_[head].data.id);
+    }
+    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+    if (carried.place != from && callbacks_.order) {
+        const std::wstring id = ids[from];
+        ids.erase(ids.begin() + from);
+        ids.insert(ids.begin() + carried.place, id);
+        callbacks_.order(ids);  // comes back with the rows in their new places
+    } else {
+        for (int row = 0; row < rows(); ++row) rows_[row].top.aim(static_cast<float>(row_rect(shapes_, row).top), now, ms(kValueMs));
+    }
+    animate();
+}
+
+void Flyout::move_card(int direction) {
+    if (!strings_.movable || !callbacks_.order || focus_ < 0) return;
+    int row = focus_ < rows() ? focus_ : focus_ >= pair_control(0) ? focus_ - pair_control(0) : focus_ - header_control(0);
+    if (row < 0 || row >= rows()) return;
+    std::vector<std::wstring> ids;
+    int from = 0;
+    for (const int head : heads()) {
+        if (row >= head) from = static_cast<int>(ids.size());
+        ids.push_back(rows_[head].data.id);
+    }
+    const int to = from + direction;
+    if (to < 0 || to >= static_cast<int>(ids.size())) return;
+    std::swap(ids[from], ids[to]);
+    lifted_ = ids[to];
+    settled_at_ = ticks() + ms(kValueMs);
+    callbacks_.order(ids);
+}
+
 void Flyout::hover(int control) {
     if (control == hovered_) return;
     const auto now = ticks();
@@ -867,6 +991,7 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (closing_) return 0;
         const POINT p = to_dips(lparam);
         pressed_ = control_at(p);
+        grab(p);
         SetCapture(window_);  // the release is wanted wherever it happens
         if (pressed_ >= 0 && pressed_ < rows()) {
             dragging_ = pressed_;
@@ -881,6 +1006,7 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (peeking_) SetTimer(window_, kPeekTimer, kPeekMs, nullptr);  // not from under the pointer
         if (!tracking_) track_pointer();
         if (dragging_ >= 0) move_slider(dragging_, percent_at(p.x, shapes_[dragging_].kind == RowShape::Kind::slider), 0);  // stays under the pointer
+        else if (carry_.head >= 0 && GetCapture() == window_ && (carry_.on || std::abs(p.y - carry_.from_y) > 0)) carry(p.y - carry_.from_y);
         else point_at(p);
         return 0;
     }
@@ -891,8 +1017,14 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_LBUTTONUP: {
         const int pressed = pressed_;
         const POINT p = to_dips(lparam);
+        const Carry carried = std::exchange(carry_, {});  // letting go of the pointer would put it back
         if (GetCapture() == window_) ReleaseCapture();
         if (closing_) return 0;
+        if (carried.on) {
+            carry_ = carried;
+            drop();
+            return 0;
+        }
         point_at(p);
         track_pointer();  // says at once if the pointer is no longer over the window
         if (pressed >= rows() && control_at(p) == pressed) press(pressed - rows());
@@ -901,6 +1033,12 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     }
     case WM_CAPTURECHANGED:
         dragging_ = pressed_ = -1;
+        if (carry_.on) {  // taken away: as it was
+            const auto now = ticks();
+            for (int row = 0; row < rows(); ++row) rows_[row].top.aim(static_cast<float>(row_rect(shapes_, row).top), now, ms(kValueMs));
+            settled_at_ = now + ms(kValueMs);
+        }
+        carry_ = {};
         animate();
         return 0;
     case WM_MOUSEWHEEL: {
@@ -920,7 +1058,9 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             close();
             return 0;
         }
-        if (key == VK_TAB || key == VK_UP || key == VK_DOWN) {
+        if ((key == VK_UP || key == VK_DOWN) && GetKeyState(VK_CONTROL) < 0) {
+            move_card(key == VK_UP ? -1 : 1);
+        } else if (key == VK_TAB || key == VK_UP || key == VK_DOWN) {
             const bool back = key == VK_UP || (key == VK_TAB && GetKeyState(VK_SHIFT) < 0);
             const std::vector<int> order = tab_order();
             const int count = static_cast<int>(order.size());

@@ -60,6 +60,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               text.show_refresh = has(Feature::panel_refresh);
               text.show_theme = has(Feature::panel_theme);
               text.show_screens_off = has(Feature::panel_screens_off);
+              text.movable = has(Feature::panel_order);
               return text;
           },
           [this] { open_settings(); },
@@ -91,6 +92,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               screens_off();
           },
           [this](const std::wstring& id) { pair_monitor(id); },
+          [this](const std::vector<std::wstring>& ids) { order_cards(ids); },
           [this](const std::wstring& id, int choice) { choose_in_card(id, choice); },
       }),
       settings_window_({
@@ -282,6 +284,7 @@ std::vector<FlyoutRow> Controller::rows() const {
         const bool open = more && std::find(expanded_.begin(), expanded_.end(), monitor.id) != expanded_.end();
         result.push_back({monitor.label, monitor.percent, monitor.id, FlyoutRow::Kind::brightness, more, open});
         result.back().pair = pair_state(monitor);
+        result.back().inside = !members.empty() && in_group(monitor);
         if (!open) continue;
         if (dims) result.push_back({tr("dimming_short"), shade_of(monitor), monitor.id, FlyoutRow::Kind::dimming});
         if (details && contrasts && details->contrast) result.push_back({tr("contrast"), *details->contrast, monitor.id, FlyoutRow::Kind::contrast});
@@ -295,6 +298,24 @@ std::vector<FlyoutRow> Controller::rows() const {
         if (!choices.choices.empty()) result.push_back(std::move(choices));
     }
     return result;
+}
+
+// A shared card brings its monitors along; those that are not shown follow after the others.
+void Controller::order_cards(const std::vector<std::wstring>& ids) {
+    std::vector<std::wstring> order;
+    const auto members = group();
+    for (const std::wstring& id : ids) {
+        if (id != kGroupRow) order.push_back(id);
+        else for (const MonitorState* member : members) order.push_back(member->id);
+    }
+    for (const MonitorState& monitor : state_.monitors) {
+        if (std::find(order.begin(), order.end(), monitor.id) == order.end()) order.push_back(monitor.id);
+    }
+    for (std::size_t i = 0; i < order.size(); ++i) settings_.set(monitor_section(order[i]), "order", std::to_string(i));
+    save_settings(settings_);
+    apply_monitor_settings();
+    flyout_.update(rows(), linked_);
+    settings_window_.refresh();
 }
 
 void Controller::expand_row(const std::wstring& id) {

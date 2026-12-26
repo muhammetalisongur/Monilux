@@ -67,6 +67,7 @@ private:
     int linked_level() const;
     void level_from_user(const FlyoutRow& row, int percent);
     void expand_row(const std::wstring& id);
+    void order_cards(const std::vector<std::wstring>& ids);
     void choose_in_card(const std::wstring& id, int choice);
     void load_details();  // contrast, volume and inputs, once
     bool details_missing() const;

@@ -93,6 +93,28 @@ Rect profile_rect(const RowShapes& rows, int profiles, int index) {
     return {left, top, left + width, top + kProfileSize};
 }
 
+Carried carry_card(const std::vector<int>& heights, int from, int moved) {
+    const int count = static_cast<int>(heights.size());
+    std::vector<int> tops(heights.size());
+    for (int i = 0, top = kMargin; i < count; top += heights[i++] + kCardGap) tops[i] = top;
+    const int top = tops[from] + moved, bottom = top + heights[from];
+    Carried result{from, tops};
+    std::vector<int> order;
+    for (int i = 0; i < count; ++i) {
+        if (i != from) order.push_back(i);
+        const int middle = tops[i] + heights[i] / 2;
+        if (i < from && top < middle) --result.place;
+        if (i > from && bottom > middle) ++result.place;
+    }
+    order.insert(order.begin() + result.place, from);
+    int next = kMargin;
+    for (const int i : order) {
+        result.tops[i] = next;
+        next += heights[i] + kCardGap;
+    }
+    return result;
+}
+
 int row_at(const RowShapes& rows, int y) {
     for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
         const Rect r = row_rect(rows, i);

@@ -106,3 +106,18 @@ TEST_CASE("tray icon index covers theme, day or night and eleven knob positions"
     CHECK(tray_icon_index(true, false, 0) == 22);
     CHECK(tray_icon_index(true, true, 250) == 43);
 }
+TEST_CASE("a carried card takes the place it was brought to") {
+    const std::vector<int> heights{72, 72, 200};
+    const auto still = carry_card(heights, 1, 10);
+    CHECK(still.place == 1);
+    CHECK(still.tops == std::vector<int>{10, 88, 166});
+    const auto up = carry_card(heights, 1, -50);
+    CHECK(up.place == 0);
+    CHECK(up.tops == std::vector<int>{88, 10, 166});
+    const auto down = carry_card(heights, 0, 220);  // past both, one of them open
+    CHECK(down.place == 2);
+    CHECK(down.tops == std::vector<int>{294, 10, 88});
+    CHECK(carry_card(heights, 2, -9999).place == 0);
+    CHECK(carry_card(heights, 0, 9999).place == 2);
+    CHECK(carry_card({72}, 0, 500).place == 0);
+}

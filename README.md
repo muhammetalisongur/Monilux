@@ -20,6 +20,7 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
   diagnostic file for problem reports.
 - Changes of the schedule spread over up to an hour, too slow to notice.
 - A profile that comes up with any game and leaves with it.
+- The cards of the panel in your own order: drag them, or Ctrl with the arrow keys.
 - Chosen monitors under one slider while the others keep their own.
 - Different monitors matched by eye, so that the same percent looks equally bright.
 - The screen kept on for a while, always, while a chosen program runs or something is in full screen.
