@@ -13,7 +13,6 @@ inline constexpr int kCardGap = 6;           // between them
 inline constexpr int kPadding = kMargin + 14;  // where the contents of a card start
 inline constexpr int kRowHeight = 72;        // a monitor: its name above its slider
 inline constexpr int kHeaderHeight = 36;     // of that, the part a click opens
-inline constexpr int kFrame = 6;             // between the frame of an open group and the cards in it
 inline constexpr int kPairSize = 26;         // the button in the header, before the value
 inline constexpr int kCompactHeight = 38;    // contrast or volume: one line
 inline constexpr int kCompactLabel = 110;    // room for its name in front of the slider
@@ -36,7 +35,6 @@ struct RowShape {
     Kind kind = Kind::monitor;
     int count = 0;      // choices: how many buttons
     bool last = false;  // the last one of an open card: a little room under it
-    int below = 0;      // the last one in the frame of a group: room for its edge
 };
 using RowShapes = std::vector<RowShape>;
 

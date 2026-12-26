@@ -26,7 +26,7 @@ int top_of(const RowShapes& rows, int row) {
     for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
         if (i > 0 && rows[i].kind == RowShape::Kind::monitor) top += kCardGap;
         if (i == row) return top;
-        top += height_of(rows[i]) + rows[i].below;
+        top += height_of(rows[i]);
     }
     return top;
 }

@@ -272,7 +272,6 @@ std::vector<FlyoutRow> Controller::rows() const {
             if (shown == members.front()) result.push_back(group_row(members));
             if (std::find(expanded_.begin(), expanded_.end(), kGroupRow) == expanded_.end()) continue;
         }
-        const std::size_t first = result.size();
         const MonitorDetails* details = nullptr;
         for (const auto& found : details_) {
             if (found.id == monitor.id && ((contrasts && found.contrast) || (volumes && found.volume) ||
@@ -283,7 +282,6 @@ std::vector<FlyoutRow> Controller::rows() const {
         const bool open = more && std::find(expanded_.begin(), expanded_.end(), monitor.id) != expanded_.end();
         result.push_back({monitor.label, monitor.percent, monitor.id, FlyoutRow::Kind::brightness, more, open});
         result.back().pair = pair_state(monitor);
-        result.back().inside = !members.empty() && in_group(monitor);
         if (!open) continue;
         if (dims) result.push_back({tr("dimming_short"), shade_of(monitor), monitor.id, FlyoutRow::Kind::dimming});
         if (details && contrasts && details->contrast) result.push_back({tr("contrast"), *details->contrast, monitor.id, FlyoutRow::Kind::contrast});
@@ -295,7 +293,6 @@ std::vector<FlyoutRow> Controller::rows() const {
         }
         if (power && can_power(monitor)) choices.choices.push_back({L'\uE7E8', tr("turn_off") + L" / " + tr("turn_on")});
         if (!choices.choices.empty()) result.push_back(std::move(choices));
-        for (std::size_t i = first; i < result.size(); ++i) result[i].inside = result[first].inside;
     }
     return result;
 }

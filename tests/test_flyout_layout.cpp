@@ -35,11 +35,6 @@ TEST_CASE("an open card holds everything of its monitor, and nothing overlaps") 
     CHECK(card_rect(rows, 3).top == card.bottom + flyout::kCardGap);
     CHECK(header_rect(rows, 0).bottom <= slider_rect(rows, 0).top);
     CHECK(slider_rect(rows, 2).right == 0);
-    auto framed = rows;  // the end of a group moves what comes after it, nothing else
-    framed[2].below = flyout::kFrame;
-    CHECK(row_rect(framed, 2).bottom == row_rect(rows, 2).bottom);
-    CHECK(row_rect(framed, 3).top == row_rect(rows, 3).top + flyout::kFrame);
-    CHECK(flyout_height(framed, 0) == flyout_height(rows, 0) + flyout::kFrame);
     CHECK(pair_rect(rows, 0).top >= header_rect(rows, 0).top);
     CHECK(pair_rect(rows, 0).bottom <= header_rect(rows, 0).bottom);
     CHECK(pair_rect(rows, 0).right < header_rect(rows, 0).right);

@@ -176,8 +176,7 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
                               (i + 1 == rows.size() || rows[i + 1].kind == FlyoutRow::Kind::brightness);
             shapes_.push_back({kind == FlyoutRow::Kind::brightness ? RowShape::Kind::monitor
                                : kind == FlyoutRow::Kind::choices  ? RowShape::Kind::choices : RowShape::Kind::slider,
-                               static_cast<int>(rows[i].choices.size()), last,
-                               rows[i].inside && (i + 1 == rows.size() || !rows[i + 1].inside) ? flyout::kFrame : 0});
+                               static_cast<int>(rows[i].choices.size()), last});
         }
         for (std::size_t i = 0; i < rows.size(); ++i) {
             float from = first ? static_cast<float>(rows[i].percent) : average;
@@ -395,7 +394,6 @@ void Flyout::draw() {
     canvas_.clear(palette(light_, backdrop_).background);
     const auto now = ticks();
     for (int i = 0; i < rows(); ++i) {
-        if (frames(i)) draw_frame(i, now);
         if (shapes_[i].kind == RowShape::Kind::monitor) draw_card(i, now);
     }
     draw_footer(now);
@@ -406,35 +404,18 @@ float Flyout::top_at(int row, std::uint64_t now) const { return rows_[row].top.a
 // A card reaches down to the next one, or to the end of the cards while the window grows.
 float Flyout::card_bottom(int row, std::uint64_t now) const {
     for (int i = row + 1; i < rows(); ++i) {
-        if (shapes_[i].kind == RowShape::Kind::monitor) return top_at(i, now) - flyout::kCardGap - shapes_[i - 1].below;
+        if (shapes_[i].kind == RowShape::Kind::monitor) return top_at(i, now) - flyout::kCardGap;
     }
     return card_rect(shapes_, row).bottom - (full_height() - height_.at(now));
-}
-
-// One surface for the shared slider and its monitors, whose cards lie narrower on it.
-void Flyout::draw_frame(int index, std::uint64_t now) {
-    const Palette colors = palette(light_, backdrop_);
-    int last = index;
-    for (int i = index + 1; i < rows() && rows_[i].data.inside; ++i) {
-        if (shapes_[i].kind == RowShape::Kind::monitor) last = i;
-    }
-    const auto frame = D2D1::RectF(flyout::kMargin, top_at(index, now), static_cast<float>(flyout::kWidth - flyout::kMargin),
-                                   card_bottom(last, now) + flyout::kFrame);
-    auto back = colors.high, edge = colors.high;
-    back.a = 0.09f + 0.05f * rows_[index].header.at(now);
-    edge.a = 0.55f;
-    canvas_.fill(frame, 9, back);
-    canvas_.outline(frame, 9, edge, 1);
 }
 
 void Flyout::draw_card(int index, std::uint64_t now) {
     const Palette colors = palette(light_, backdrop_);
     const float top = top_at(index, now), bottom = card_bottom(index, now);
-    const float edge = static_cast<float>(flyout::kMargin + (rows_[index].data.inside ? flyout::kFrame : 0));
-    const auto card = D2D1::RectF(edge, top, flyout::kWidth - edge, bottom);
+    const auto card = D2D1::RectF(flyout::kMargin, top, static_cast<float>(flyout::kWidth - flyout::kMargin), bottom);
     auto back = colors.card;
     back.a += 0.05f * rows_[index].header.at(now);
-    if (!frames(index)) canvas_.fill(card, 9, back);
+    canvas_.fill(card, 9, back);
     canvas_.clip(card);
     if (bottom - top > flyout::kRowHeight + 1) {  // what opens under it lies a little deeper
         canvas_.clip(D2D1::RectF(card.left, top + flyout::kRowHeight, card.right, card.bottom));
