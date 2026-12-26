@@ -255,10 +255,12 @@ std::vector<FlyoutRow> Controller::rows() const {
             if (found.id == monitor.id && ((contrasts && found.contrast) || (volumes && found.volume) ||
                                            (inputs && !named_inputs(found.inputs).empty()))) details = &found;
         }
-        const bool more = details || (power && can_power(monitor));
+        const bool dims = has(Feature::panel_dimming) && !monitor.software;
+        const bool more = details || dims || (power && can_power(monitor));
         const bool open = more && std::find(expanded_.begin(), expanded_.end(), monitor.id) != expanded_.end();
         result.push_back({monitor.label, monitor.percent, monitor.id, FlyoutRow::Kind::brightness, more, open});
         if (!open) continue;
+        if (dims) result.push_back({tr("dimming_short"), shade_of(monitor), monitor.id, FlyoutRow::Kind::dimming});
         if (details && contrasts && details->contrast) result.push_back({tr("contrast"), *details->contrast, monitor.id, FlyoutRow::Kind::contrast});
         if (details && volumes && details->volume) result.push_back({tr("volume_short"), *details->volume, monitor.id, FlyoutRow::Kind::volume});
         // Its inputs, then the button that turns it off.
@@ -306,7 +308,7 @@ void Controller::load_details() {
 // Some monitors do not answer the first time, for example while they wake up.
 bool Controller::details_missing() const {
     return std::any_of(state_.monitors.begin(), state_.monitors.end(), [this](const MonitorState& monitor) {
-        return !monitor.internal && std::none_of(details_.begin(), details_.end(),
+        return !monitor.internal && !monitor.software && std::none_of(details_.begin(), details_.end(),
                                                  [&](const MonitorDetails& found) { return found.id == monitor.id; });
     });
 }
@@ -316,7 +318,7 @@ void Controller::refresh() {
 }
 
 LevelRange Controller::range_of(const MonitorState& monitor) const {
-    if (monitor.internal) return {};  // Windows owns the panel's range
+    if (monitor.internal || monitor.software) return {};  // Windows owns the panel's range
     const std::string section = monitor_section(monitor.id);
     return make_range(settings_.get_int(section, "min", 0), settings_.get_int(section, "max", 100));
 }
@@ -324,6 +326,8 @@ LevelRange Controller::range_of(const MonitorState& monitor) const {
 void Controller::write(const MonitorState& monitor) {
     // Some monitors wake up on any command: leave a switched off one alone.
     if (std::find(profile_off_.begin(), profile_off_.end(), monitor.id) != profile_off_.end()) return;
+    sync_shades();
+    if (monitor.software) return;
     if (monitor.internal) {
         state_.panel = monitor.percent;
         panel_written_at_ = GetTickCount64();
@@ -368,6 +372,7 @@ void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details
 }
 
 void Controller::level_from_user(const FlyoutRow& row, int percent) {
+    if (row.kind == FlyoutRow::Kind::dimming) return set_shade(row.id, percent);
     if (row.kind != FlyoutRow::Kind::brightness) {
         const bool volume = row.kind == FlyoutRow::Kind::volume;
         for (MonitorDetails& details : details_) {
@@ -425,6 +430,7 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
         return;
     }
     state_ = std::move(*snapshot);
+    take_software_monitors();
     // Settings of earlier versions, once; the monitors name their sections.
     if (settings_.get("schedule", "entries").empty()) {
         std::vector<std::string> ids;
@@ -434,6 +440,7 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     }
     for (auto& monitor : state_.monitors) monitor.percent = from_hardware(monitor.percent, range_of(monitor));
     apply_monitor_settings();
+    sync_shades();
     // While dimmed the values read back are the dimmed ones: that is what they are.
     synced_at_ = GetTickCount64();
     update_icon();
@@ -461,7 +468,9 @@ void Controller::preview_wheel() {
     if (!notches || locked_ || state_.monitors.empty()) return;
     const Snapshot known = state_;
     const int change = notches * std::clamp(settings_.get_int("keys", "step", 5), 1, 25);
-    for (auto& monitor : state_.monitors) monitor.percent = std::clamp(monitor.percent + change, 0, 100);
+    for (auto& monitor : state_.monitors) {
+        monitor.percent = step_level({monitor.percent, shade_of(monitor)}, change, has(Feature::dimming)).percent;
+    }
     if (state_.panel) state_.panel = std::clamp(*state_.panel + change, 0, 100);
     update_icon();
     state_ = known;
@@ -584,6 +593,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case WM_DISPLAYCHANGE:
         monitors_.displays_changed();
+        layers_.displays_changed();
         details_.clear();
         details_requested_ = false;
         details_ready_ = false;

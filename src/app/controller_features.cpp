@@ -68,6 +68,9 @@ void Controller::features_changed() {
         active_profile_ = 0;
     }
     if (!has(Feature::power)) wake_profile_screens();
+    if (!has(Feature::dimming)) shades_.clear();
+    refresh();  // monitors that are only darkened come or go
+    sync_shades();
     if (!has(Feature::schedule)) {
         cancel_ramp();
         paused_ = false;

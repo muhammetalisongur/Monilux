@@ -7,6 +7,9 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
 
 - A slider for every monitor (DDC/CI) and for the built-in panel, one slider for all, and the
   mouse wheel over the tray icon. Contrast and speaker volume where the monitor offers them.
+- Darker than the monitor goes by itself, and dimming for monitors without DDC/CI.
+- Back to a monitor's factory values, after showing what will change.
+- Every feature, and every part of the panel and the menu, can be turned off.
 - Schedule by the sun or the clock, idle dimming, night light and light / dark theme.
 - Profiles: per monitor brightness, contrast, volume, input or off; for a while, or while a
   chosen program is in front; from the flyout or a key.

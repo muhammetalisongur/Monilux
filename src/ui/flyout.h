@@ -15,7 +15,7 @@
 namespace monilux {
 
 struct FlyoutRow {
-    enum class Kind { brightness, contrast, volume, choices };
+    enum class Kind { brightness, dimming, contrast, volume, choices };
     struct Choice {
         wchar_t glyph = 0;
         std::wstring name;

@@ -89,8 +89,7 @@ void Controller::step_levels(int notches) {
     gate_.changed();
     const int step = std::clamp(settings_.get_int("keys", "step", 5), 1, 25);
     for (auto& monitor : state_.monitors) {
-        monitor.percent = std::clamp(monitor.percent + notches * step, 0, 100);
-        write(monitor);
+        step_monitor(monitor, notches * step);
     }
     move_panel(linked_level());
     update_icon();
@@ -177,6 +176,7 @@ void Controller::on_panel_level(int percent) {
         monitor.percent = percent;
         if (!monitor.internal) write(monitor);
     }
+    sync_shades();
     update_icon();
     flyout_.update(rows(), linked_);
     settings_window_.refresh();

@@ -21,6 +21,7 @@ struct MonitorState {
     bool internal = false;
     std::wstring default_label;  // label before the user's own name
     bool hidden = false;         // not shown in the flyout
+    bool software = false;       // does not take its brightness from the computer: the picture is darkened
 };
 
 // What more one external monitor offers; only what it reports as supported.

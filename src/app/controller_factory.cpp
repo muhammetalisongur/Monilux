@@ -19,7 +19,7 @@ std::wstring percent_text(int percent) { return std::to_wstring(percent) + L"%";
 }  // namespace
 
 void Controller::factory_rows(std::vector<Item>& items, const MonitorState& monitor) {
-    if (monitor.internal) return;
+    if (monitor.internal || monitor.software) return;
     std::uint8_t code = 0;
     bool known = false;
     for (const MonitorDetails& details : details_) {
@@ -124,6 +124,7 @@ void Controller::on_factory_reset(std::unique_ptr<FactoryResult> result) {
     for (MonitorState& monitor : state_.monitors) {
         if (monitor.id == result->id && result->brightness) monitor.percent = *result->brightness;
     }
+    sync_shades();
     learn("brightness", result->brightness);
     learn("contrast", result->contrast);
     for (MonitorDetails& details : details_) {

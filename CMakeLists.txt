@@ -10,6 +10,7 @@ add_compile_definitions(UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
 
 add_library(monilux_core STATIC
     src/core/features.cpp
+    src/core/shade.cpp
     src/core/flyout_layout.cpp
     src/core/i18n.cpp
     src/core/key_binding.cpp
@@ -65,6 +66,7 @@ add_executable(Monilux WIN32
     src/app/controller_idle.cpp
     src/app/controller_focus.cpp
     src/app/controller_features.cpp
+    src/app/controller_dimming.cpp
     src/app/controller_factory.cpp
     src/app/controller_keys.cpp
     src/platform/appearance.cpp
@@ -90,6 +92,7 @@ add_executable(Monilux WIN32
     src/platform/ddc.cpp
     src/platform/displays.cpp
     src/ui/identify.cpp
+    src/ui/shades.cpp
     src/platform/panel.cpp
     src/platform/system.cpp
     src/ui/flyout.cpp
@@ -105,6 +108,7 @@ enable_testing()
 add_executable(monilux_tests
     tests/test_main.cpp
     tests/test_features.cpp
+    tests/test_shade.cpp
     tests/test_flyout_layout.cpp
     tests/test_i18n.cpp
     tests/test_text_edit.cpp

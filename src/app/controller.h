@@ -16,12 +16,14 @@
 #include "core/refresh_gate.h"
 #include "core/schedule_list.h"
 #include "core/settings.h"
+#include "core/shade.h"
 #include "core/shortcuts.h"
 #include "core/sun.h"
 #include "platform/geocode.h"
 #include "platform/location.h"
 #include "ui/settings_window.h"
 #include "ui/flyout.h"
+#include "ui/shades.h"
 #include "ui/welcome_window.h"
 
 namespace monilux {
@@ -64,6 +66,13 @@ private:
     std::vector<int> saved_profiles() const;
     LevelRange range_of(const MonitorState& monitor) const;
     void write(const MonitorState& monitor);  // its level to the hardware, through its range
+    // Darkening below 0 %, controller_dimming.cpp.
+    int shade_of(const MonitorState& monitor) const;
+    void set_shade(const std::wstring& id, int shade);  // by hand; its brightness goes to 0 %
+    void step_monitor(MonitorState& monitor, int change);  // on below 0 %, and written
+    void sync_shades();  // the layers follow the levels
+    void take_software_monitors();  // of a fresh reading: those that stay, with their levels
+    void dimming_row(std::vector<Item>& items, const MonitorState& monitor);
     void apply_monitor_settings();            // own names and visibility
     void on_details(std::unique_ptr<std::vector<MonitorDetails>> details);
     void open_flyout();
@@ -232,6 +241,9 @@ private:
     Settings settings_;
     bool linked_ = false;
     Snapshot state_;
+    std::map<std::wstring, int> shades_;  // by monitor, above 0 only; gone when Monilux ends
+    std::map<std::wstring, int> software_levels_;  // of monitors that cannot be asked
+    Shades layers_;
     RefreshGate gate_;
     ULONGLONG synced_at_ = 0;  // when state_ was last known to be true
     int wheel_delta_ = 0;

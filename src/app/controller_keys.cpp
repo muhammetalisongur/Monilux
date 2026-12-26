@@ -184,8 +184,11 @@ bool Controller::run_step(const ShortcutStep& step) {
     gate_.changed();
     for (MonitorState& monitor : state_.monitors) {
         if (std::find(touched.begin(), touched.end(), monitor.id) == touched.end()) continue;
-        const int change = step.action == Action::up ? step.amount : -step.amount;
-        monitor.percent = step.action == Action::set ? step.amount : std::clamp(monitor.percent + change, 0, 100);
+        if (step.action != Action::set) {
+            step_monitor(monitor, step.action == Action::up ? step.amount : -step.amount);
+            continue;
+        }
+        monitor.percent = step.amount;
         write(monitor);
     }
     if (wanted.empty()) move_panel(linked_level());

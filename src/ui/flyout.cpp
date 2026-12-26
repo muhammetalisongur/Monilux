@@ -9,6 +9,7 @@
 
 #include "platform/appearance.h"
 #include "platform/system.h"
+#include "ui/shades.h"
 
 
 namespace monilux {
@@ -268,6 +269,7 @@ void Flyout::place() {
     const Emerging at = emerge(top, height, below_ ? work.bottom : work.top, below_, hidden);
     shift_ = at.shift;
     SetWindowPos(window_, HWND_TOPMOST, left, at.top, width, at.height, SWP_NOACTIVATE);
+    raise_shades();
 }
 
 void Flyout::frame() {
@@ -462,7 +464,7 @@ void Flyout::draw_row(int index, std::uint64_t now) {
     const float middle = (area.top + area.bottom) / 2.0f;
     if (compact) {
         // One line: what it is, in words, the slider, the value.
-        const wchar_t glyph = row.data.kind == FlyoutRow::Kind::volume ? L'\uE767' : L'\uE7A1';
+        const wchar_t glyph = row.data.kind == FlyoutRow::Kind::volume ? L'\uE767' : row.data.kind == FlyoutRow::Kind::dimming ? L'\uEC8A' : L'\uE7A1';
         canvas_.glyph(glyph, {flyout::kPadding + 9.0f, middle}, 14, colors.secondary);
         canvas_.text(row.data.label, D2D1::RectF(flyout::kPadding + 26.0f, middle - 11,
                                                  flyout::kPadding + static_cast<float>(flyout::kCompactLabel), middle + 11),

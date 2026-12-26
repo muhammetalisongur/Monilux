@@ -159,6 +159,7 @@ void Controller::monitors_page(std::vector<Item>& items) {
     for (std::size_t i = 0; i < state_.monitors.size(); ++i) {
         const MonitorState& monitor = state_.monitors[i];
         std::wstring summary = tr("brightness") + L" " + std::to_wstring(monitor.percent) + L"%";
+        if (const int shade = shade_of(monitor)) summary += L"  \u00B7  " + tr("dimming_short") + L" " + std::to_wstring(shade) + L"%";
         for (const MonitorDetails& details : details_) {
             if (details.id == monitor.id && details.input) summary += L"  \u00B7  " + input_name(static_cast<std::uint8_t>(*details.input));
         }
@@ -208,7 +209,8 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         });
     };
     items.push_back(level);
-    if (!monitor.internal) detail_rows(items, monitor);
+    dimming_row(items, monitor);
+    if (!monitor.internal && !monitor.software) detail_rows(items, monitor);
     factory_rows(items, monitor);
     if (can_power(monitor)) {
         Item power = row(Item::Kind::toggle, L"power", "power_lock");
@@ -231,7 +233,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     items.push_back(name);
 
     const LevelRange range = range_of(monitor);
-    std::wstring more = tr(monitor.internal ? "connection_windows" : "connection_ddc");
+    std::wstring more = tr(monitor.software ? "connection_none" : monitor.internal ? "connection_windows" : "connection_ddc");
     if (range.low != 0 || range.high != 100) {
         more += L"  \u00B7  " + tr("range") + L" " + std::to_wstring(range.low) + L" - " + std::to_wstring(range.high) + L"%";
     }
@@ -261,7 +263,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         };
         items.push_back(place);
     }
-    if (!monitor.internal) {
+    if (!monitor.internal && !monitor.software) {
         const auto limit = [&](const wchar_t* key, const char* label, const char* setting, int current) {
             Item item = row(Item::Kind::slider, key, label);
             item.level = current;

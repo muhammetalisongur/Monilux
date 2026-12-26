@@ -81,7 +81,7 @@ void Controller::set_values(MonitorState& monitor, const ProfileMonitor& values)
         monitor.percent = *values.level;
         write(monitor);
     }
-    if (monitor.internal) return;
+    if (monitor.internal || monitor.software) return;
     MonitorDetails* details = nullptr;
     for (MonitorDetails& found : details_) {
         if (found.id == monitor.id) details = &found;

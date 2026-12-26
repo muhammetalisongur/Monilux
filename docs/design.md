@@ -199,11 +199,20 @@ it off, back on after some seconds, and returns to sleep if it did not answer.
 
 ### Features
 Every part of Monilux can be turned off on the Features page: schedule, theme, wallpaper, night
-light, profiles, shortcuts, turning monitors off, contrast, volume, input. What is off leaves the
+light, profiles, shortcuts, turning monitors off, extra dimming, contrast, volume, input. What is off leaves the
 settings, the flyout, the tray menu and the list of key actions, lets go of what it holds and does
 nothing in the background; its settings are kept. The parts of the flyout and of the tray menu
 have switches of their own, shown while the feature they belong to is on. `core/features` lists
 them all; the settings file has them under `[features]`, on unless it says 0.
+
+### Extra dimming
+Brightness goes on below 0 %: a black see-through layer over the picture, at most 80 % opaque so
+that the way back can be seen. The wheel, the assigned keys and a slider per monitor reach it; any
+brightness above 0 % takes it away, and so does the end of Monilux. Clicks pass through, captures
+leave it out. The layers and the event hook that keeps them on top exist only while a monitor is
+darkened; the Start menu, the mouse pointer and exclusive full-screen programs stay as they are.
+A monitor that never answered over DDC/CI is listed too, and the layer is its brightness. One that
+has answered before is only asleep or off, and is not. Screens that are clones share a layer.
 
 ### Factory values
 A monitor's card has a button that gives its factory values back. VCP 0x05 (brightness and

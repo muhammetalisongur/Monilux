@@ -280,9 +280,10 @@ void MonitorService::read_all() {
             maximum_[display.id] = value->maximum;
             percent = to_percent(value->current, value->maximum);
         }
-        if (!percent) continue;  // no brightness control
+        const bool software = !percent && !display.internal;
+        if (!percent && !software) continue;  // no brightness control
         shown.push_back(display);
-        snapshot->monitors.push_back({display.id, L"", *percent, display.internal, L"", false});
+        snapshot->monitors.push_back({display.id, L"", percent.value_or(100), display.internal, L"", false, software});
         names.push_back(!display.name.empty() ? display.name : display.internal ? L"Built-in display" : L"Monitor");
         lefts.push_back(display.left);
     }
