@@ -496,7 +496,7 @@ void SettingsWindow::draw_picker(std::size_t index) {
             const bool on = value == chosen[column];
             if (on) canvas_.fill(cell, 6, colors.high);
             else if (picker_hover_ == column * 100 + value) canvas_.fill(cell, 6, colors.hover);
-            wchar_t text[3] = {static_cast<wchar_t>(L'0' + value / 10), static_cast<wchar_t>(L'0' + value % 10), 0};
+            const std::wstring text = !column ? hour_text(value) : (value < 10 ? L"0" : L"") + std::to_wstring(value);
             canvas_.text(text, cell, on ? Canvas::Font::strong : Canvas::Font::text, on ? D2D1::ColorF(0x1B1B1F) : colors.text,
                          Canvas::Align::center);
         }

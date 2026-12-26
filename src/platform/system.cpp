@@ -9,6 +9,8 @@
 #include <fstream>
 #include <iterator>
 
+#include "core/clock_schedule.h"
+
 namespace monilux {
 namespace {
 
@@ -22,6 +24,21 @@ std::filesystem::path settings_folder() {
     return folder;
 }
 
+std::wstring time_format() {
+    wchar_t format[80]{};
+    return GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME, format, 80) ? format : L"HH:mm";
+}
+
+std::wstring show_time(int minute, const std::wstring& format) {
+    SYSTEMTIME time{};
+    time.wHour = static_cast<WORD>(minute / 60 % 24);
+    time.wMinute = static_cast<WORD>(minute % 60);
+    wchar_t text[80]{};
+    if (GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &time, format.c_str(), text, 80)) return text;
+    const std::string plain = format_time(minute);
+    return {plain.begin(), plain.end()};
+}
+
 bool personalize_flag(const wchar_t* name) {
     DWORD value = 0, size = sizeof(value);
     return RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", name,
@@ -29,6 +46,9 @@ bool personalize_flag(const wchar_t* name) {
 }
 
 }  // namespace
+
+std::wstring clock_text(int minute) { return show_time(minute, time_format()); }
+std::wstring hour_text(int hour) { return show_time(hour * 60, hour_format(time_format())); }
 
 // GetVersionEx answers with what the manifest names; this is the real one.
 std::string windows_version() {

@@ -11,6 +11,8 @@ namespace monilux {
 // The user's own times of day, as minutes after midnight, sorted and unique.
 std::optional<int> parse_time(std::string_view text);  // "7", "07:30", "19.05"
 std::string format_time(int minute);                   // "07:30"
+// Of a Windows time format such as "h:mm tt" only the hour: "h tt", "tt h" or "HH".
+std::wstring hour_format(std::wstring_view time_format);
 std::vector<int> parse_times(std::string_view list);   // "07:00,19:30"; bad entries are dropped
 std::string format_times(const std::vector<int>& times);
 void add_time(std::vector<int>& times, int minute);

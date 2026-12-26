@@ -38,6 +38,20 @@ std::string format_time(int minute) {
     return text;
 }
 
+std::wstring hour_format(std::wstring_view time_format) {
+    std::size_t hour = std::wstring_view::npos, half = hour;
+    bool quoted = false;  // letters inside quotes are plain text
+    for (std::size_t i = 0; i < time_format.size(); ++i) {
+        const wchar_t c = time_format[i];
+        if (c == L'\'') quoted = !quoted;
+        if (quoted) continue;
+        if (c == L'h') hour = std::min(hour, i);
+        if (c == L't') half = std::min(half, i);
+    }
+    if (hour == std::wstring_view::npos) return L"HH";
+    return half < hour ? L"tt h" : L"h tt";
+}
+
 void add_time(std::vector<int>& times, int minute) {
     const auto at = std::ranges::lower_bound(times, minute);
     if (at == times.end() || *at != minute) times.insert(at, minute);

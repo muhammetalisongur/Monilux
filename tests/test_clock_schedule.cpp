@@ -39,3 +39,12 @@ TEST_CASE("a single time waits a whole day") {
     CHECK(state->since_seconds == 0);
     CHECK(state->wait_seconds == 24 * 3600);
 }
+
+TEST_CASE("the hour is shown the way Windows shows the time") {
+    CHECK(hour_format(L"h:mm tt") == L"h tt");
+    CHECK(hour_format(L"tt h:mm") == L"tt h");
+    CHECK(hour_format(L"HH:mm") == L"HH");
+    CHECK(hour_format(L"H:mm") == L"HH");
+    CHECK(hour_format(L"H 'h' mm") == L"HH");
+    CHECK(hour_format(L"hh:mm") == L"h tt");  // the halves of the day must be told apart
+}

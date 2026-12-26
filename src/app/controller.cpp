@@ -619,6 +619,8 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             update_icon();
             flyout_.theme_changed();
         }
+        // The way Windows writes the time may have changed.
+        if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"intl") == 0) settings_window_.refresh();
         return false;
     default:
         return false;

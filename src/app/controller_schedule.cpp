@@ -231,7 +231,7 @@ void Controller::entry_rows(std::vector<Item>& items) {
     std::vector<std::wstring> choices;
     for (int i = 0; i < kSunEvents; ++i) {
         std::wstring name = tr(kEventLabels[i]);
-        if (const auto minute = event_minute(static_cast<SunEvent>(i))) name += L" (" + widen(format_time(*minute)) + L")";
+        if (const auto minute = event_minute(static_cast<SunEvent>(i))) name += L" (" + clock_text(*minute) + L")";
         choices.push_back(std::move(name));
     }
     choices.push_back(tr("at_clock"));
@@ -259,7 +259,7 @@ void Controller::entry_rows(std::vector<Item>& items) {
         }
         summary += L"  ·  " + levels;
         if (entry.event && !place) summary = tr("needs_location");
-        if (!section(items, L"entry" + suffix, minute < 24 * 60 ? widen(format_time(minute)) : L"--:--", summary, entry.event ? L'\uE706' : L'\uE823')) continue;
+        if (!section(items, L"entry" + suffix, minute < 24 * 60 ? clock_text(minute) : L"--:--", summary, entry.event ? L'\uE706' : L'\uE823')) continue;
 
         Item when = make(Item::Kind::choice, L"entry.when" + suffix, tr("when"));
         when.joined = true;
@@ -284,7 +284,7 @@ void Controller::entry_rows(std::vector<Item>& items) {
             Item time = make(Item::Kind::time, L"entry.time" + suffix, tr("time"));
             time.joined = true;
             time.selected = entry.minute;
-            time.value = widen(format_time(entry.minute));
+            time.value = clock_text(entry.minute);
             time.changed = [this, entry = entry](int chosen) mutable {
                 entry.minute = chosen;
                 save_entry(settings_, entry);

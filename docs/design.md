@@ -143,6 +143,9 @@ the sun (dawn, sunrise, solar noon, golden hour, sunset start, sunset, dusk, nig
 clock time, and holds one level or one per monitor. The morning and the evening can each be
 moved by up to three hours. A level is applied once when its entry starts, at once or over
 three seconds, so manual changes stay until the next one. Sun entries wait for a location.
+Times are shown the way Windows shows them, with 12 or 24 hours, and stored as `HH:MM`. They are
+local time; a changed clock or time zone is noticed at once.
+
 ### Per monitor
 Own name, shown or hidden in the flyout, the part of the hardware range that 0-100 % stands
 for, contrast, and where the monitor reports them input source, speaker volume and mute.

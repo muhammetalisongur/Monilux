@@ -121,7 +121,7 @@ void Controller::day_night_rows(std::vector<Item>& items) {
             Item picker = make(Item::Kind::time, id, tr(label));
             picker.joined = true;
             picker.selected = parse_time(settings_.get("daynight", key, fallback)).value_or(*parse_time(fallback));
-            picker.value = widen(format_time(picker.selected));
+            picker.value = clock_text(picker.selected);
             picker.changed = [this, again, key = std::string(key)](int minute) {
                 store("daynight", key, format_time(minute));
                 again();

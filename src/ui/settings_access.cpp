@@ -1,4 +1,5 @@
 // The settings window as UI Automation elements: the menu, every row, and an open list.
+#include "platform/system.h"
 #include "ui/settings_window.h"
 
 #include <algorithm>
@@ -178,7 +179,12 @@ void SettingsWindow::access_text(const std::wstring& id, const std::wstring& val
         const auto changed = items_[*index].changed;
         std::string digits;
         for (const wchar_t c : value) digits += c < 128 ? static_cast<char>(c) : '?';
-        if (const auto minute = parse_time(digits)) changed(*minute);
+        auto minute = parse_time(digits);
+        // Also the way it is shown, "7:30 PM" for example, in any language.
+        for (int i = 0; i < 24 * 60 && !minute; ++i) {
+            if (clock_text(i) == value) minute = i;
+        }
+        if (minute) changed(*minute);
         refresh();
         return;
     }
