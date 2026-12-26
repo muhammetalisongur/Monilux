@@ -26,6 +26,7 @@ constexpr FeatureInfo kFeatures[] = {
     {F::battery, G::application, "battery", "battery", L'\uE83F', F::profiles},
     {F::awake, G::application, "awake", "awake", L'\uE7F4'},
     {F::present, G::application, "present", "present", L'\uE786'},
+    {F::cleaning, G::application, "cleaning", "cleaning", L'\uE75C'},
     {F::commands, G::application, "commands", "command_line", L'\uE756'},
 
     {F::panel_profiles, G::panel, "panel_profiles", "page_profiles", 0, F::profiles},
@@ -47,6 +48,7 @@ constexpr FeatureInfo kFeatures[] = {
     {F::menu_pause, G::menu, "menu_pause", "pause_schedule", 0, F::schedule},
     {F::menu_focus, G::menu, "menu_focus", "focus_mode", 0},
     {F::menu_present, G::menu, "menu_present", "present", 0, F::present},
+    {F::menu_cleaning, G::menu, "menu_cleaning", "cleaning", 0, F::cleaning},
     {F::menu_awake, G::menu, "menu_awake", "awake", 0, F::awake},
     {F::menu_profiles, G::menu, "menu_profiles", "page_profiles", 0, F::profiles},
 };

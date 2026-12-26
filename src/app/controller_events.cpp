@@ -13,6 +13,7 @@
 #include "core/event_log.h"
 #include "core/profiles.h"
 #include "platform/light_sensor.h"
+#include "platform/cleaning.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -76,6 +77,7 @@ void Controller::stop_events() {
 
 // With a panel in use Windows moves it itself and its events bring the others along.
 void Controller::on_brightness_key(int direction) {
+    if (cleaning()) direction = 0;
     KillTimer(window_, kRepeatTimer);
     const bool panel = state_.panel.has_value();
     if (direction == 0) {
@@ -121,6 +123,7 @@ std::vector<std::wstring> Controller::power_targets() const {
 // Win+L cannot be changed; the lock is only noticed.
 void Controller::on_lock(bool locked) {
     log_event(locked ? "locked" : "unlocked");
+    stop_cleaning();
     end_idle();
     if (locked) {
         focus_after_unlock_ = focus_;

@@ -39,6 +39,7 @@ inline constexpr int kAwakeMinutes[] = {30, 60, 120, 240};  // offered in the me
 inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 inline constexpr UINT kRunningMessage = WM_APP + 23;  // WPARAM: a program that kept the screen on has ended
+inline constexpr UINT kCleanedMessage = WM_APP + 24;  // the black screens are gone
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
 inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
 inline constexpr UINT kTransferMessage = WM_APP + 21;  // WPARAM: 0 save the settings to a file, 1 read them, 2 save diagnostics
@@ -92,6 +93,8 @@ private:
     void set_presenting(bool on);
     void apply_present_level();
     void present_rows(std::vector<Item>& items);
+    void clean_screens();
+    void cleaning_rows(std::vector<Item>& items);
     // controller_match.cpp
     bool can_match() const;
     bool matched() const;

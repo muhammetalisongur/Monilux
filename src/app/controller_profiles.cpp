@@ -8,6 +8,7 @@
 #include "app/language.h"
 #include "core/event_log.h"
 #include "core/profiles.h"
+#include "platform/cleaning.h"
 #include "platform/appearance.h"
 #include "platform/displays.h"
 #include "platform/programs.h"
@@ -351,6 +352,7 @@ void Controller::watch_programs() {
 }
 
 void Controller::on_foreground(HWND window) {
+    if (window && cleaning()) return;  // our own black screens
     if (!window) {  // the program that brought a profile up has ended
         if (app_profile_) restore_held();
         return;

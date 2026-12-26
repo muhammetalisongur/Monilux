@@ -10,6 +10,7 @@
 #include "core/monitor_prefs.h"
 #include "core/profiles.h"
 #include "core/vcp.h"
+#include "platform/cleaning.h"
 #include "platform/appearance.h"
 #include "platform/system.h"
 
@@ -55,6 +56,7 @@ void Controller::apply_key_settings() {
 }
 
 void Controller::on_key(int job) {
+    if (cleaning()) return;
     if (job < 2) {
         if (locked_) return;
         on_wheel((job == 0 ? 1 : -1) * kKeyNotches * WHEEL_DELTA);

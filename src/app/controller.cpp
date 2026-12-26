@@ -14,6 +14,7 @@
 #include "core/profiles.h"
 #include "platform/appearance.h"
 #include "platform/programs.h"
+#include "platform/cleaning.h"
 #include "platform/system.h"
 #include "../../res/resource.h"
 
@@ -31,6 +32,7 @@ constexpr UINT kCommandSettings = 3;
 constexpr UINT kCommandSkipNight = 4;
 constexpr UINT kCommandFocus = 5;
 constexpr UINT kCommandPresent = 6;
+constexpr UINT kCommandClean = 7;
 constexpr UINT kCommandHold = 80;      // plus the choice
 constexpr UINT kCommandAwake = 50;     // plus the choice
 constexpr UINT kCommandProfile = 100;  // plus the profile id
@@ -157,6 +159,7 @@ void Controller::shut_down() {
     cancel_pending();
     end_idle();
     focus_after_present_ = false;
+    stop_cleaning();
     set_presenting(false);
     if (focus_) set_focus_mode(false);  // the dimmed screens get their levels back
     restore_held();
@@ -618,6 +621,7 @@ void Controller::show_menu(POINT at) {
     }
     if (has(Feature::menu_focus) && state_.monitors.size() > 1) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
     if (has(Feature::menu_present)) AppendMenuW(menu, MF_STRING | (presenting_ ? MF_CHECKED : 0u), kCommandPresent, tr("present").c_str());
+    if (has(Feature::menu_cleaning)) AppendMenuW(menu, MF_STRING, kCommandClean, tr("cleaning").c_str());
     if (has(Feature::menu_awake)) awake_menu(menu, kCommandAwake);
     // Saved profiles are one click away.
     bool separated = false;
@@ -708,6 +712,9 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kForegroundMessage:
         on_foreground(reinterpret_cast<HWND>(wparam));
         return true;
+    case kCleanedMessage:
+        settings_window_.refresh();
+        return true;
     case kOpenSettingsMessage:
         open_settings();
         return true;
@@ -720,6 +727,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandSettings) open_settings();
         if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
         if (LOWORD(wparam) == kCommandPresent) set_presenting(!presenting_);
+        if (LOWORD(wparam) == kCommandClean) clean_screens();
         if (LOWORD(wparam) == kCommandFocus) set_focus_mode(!focus_);
         if (LOWORD(wparam) >= kCommandHold && LOWORD(wparam) < kCommandProfile) hold_schedule(LOWORD(wparam) - kCommandHold);
         if (LOWORD(wparam) >= kCommandAwake && LOWORD(wparam) < kCommandHold) on_awake_menu(LOWORD(wparam) - kCommandAwake);

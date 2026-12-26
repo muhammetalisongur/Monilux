@@ -1,4 +1,5 @@
-// Presentation mode: bright screens that stay on, and nothing that gets in the way.
+// Presentation mode: bright screens that stay on, and nothing that gets in the way. And the black
+// screens for cleaning them.
 #include "app/controller.h"
 
 #include <algorithm>
@@ -6,6 +7,7 @@
 
 #include "app/language.h"
 #include "core/event_log.h"
+#include "platform/cleaning.h"
 
 namespace monilux {
 
@@ -63,6 +65,40 @@ void Controller::apply_present_level() {
         }
     }
     move_panel(linked_level());
+}
+
+void Controller::clean_screens() {
+    if (locked_ || !has(Feature::cleaning)) return;
+    const int seconds = std::clamp(settings_.get_int("cleaning", "seconds", 30), 10, 300);
+    flyout_.close();
+    if (start_cleaning(seconds, {tr("cleaning_locked"), tr("cleaning_finish"), rtl_language()}, window_, kCleanedMessage)) log_event("screens black for cleaning");
+}
+
+void Controller::cleaning_rows(std::vector<Item>& items) {
+    if (!has(Feature::cleaning)) return;
+    Item start;
+    start.id = L"cleaning.start";
+    start.kind = Item::Kind::action;
+    start.icon = L'\uE75C';
+    start.label = tr("cleaning");
+    start.detail = tr("cleaning_detail");
+    start.button = tr("cleaning_start");
+    start.quiet = true;
+    start.clicked = [this] { clean_screens(); };
+    items.push_back(start);
+    constexpr int kSeconds[] = {30, 60, 120};
+    Item length;
+    length.id = L"cleaning.seconds";
+    length.kind = Item::Kind::choice;
+    length.joined = true;
+    length.label = tr("cleaning_length");
+    length.options = {L"30 " + tr("seconds_short"), duration_text(1), duration_text(2)};
+    const int now = settings_.get_int("cleaning", "seconds", 30);
+    for (int i = 0; i < 3; ++i) {
+        if (now >= kSeconds[i]) length.selected = i;
+    }
+    length.changed = [this, kSeconds](int chosen) { store("cleaning", "seconds", std::to_string(kSeconds[std::clamp(chosen, 0, 2)])); };
+    items.push_back(length);
 }
 
 void Controller::present_rows(std::vector<Item>& items) {

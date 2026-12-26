@@ -22,6 +22,7 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
 - A profile that comes up with any game and leaves with it.
 - Undo for a brightness that was changed by mistake, also with Ctrl+Z.
 - Times of the schedule for every day, for workdays or for the weekend.
+- Black screens and a locked keyboard for cleaning them.
 - Presentation mode: bright screens that stay on, no reminders, everything back afterwards.
 - The schedule can wait for an hour, for three or until tomorrow and goes on by itself.
 - The cards of the panel in your own order: drag them, or Ctrl with the arrow keys.
