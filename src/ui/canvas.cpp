@@ -94,6 +94,12 @@ bool Canvas::create() {
                                             DWRITE_FONT_STRETCH_NORMAL, wanted[i].size, L"", &formats_[i]))) {
             return false;
         }
+        // Words that do not fit end in three dots; icons are never cut.
+        ComPtr<IDWriteInlineObject> dots;
+        if (i < 4 && SUCCEEDED(write_->CreateEllipsisTrimmingSign(formats_[i].Get(), &dots))) {
+            const DWRITE_TRIMMING cut{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+            formats_[i]->SetTrimming(&cut, dots.Get());
+        }
     }
     return true;
 }
