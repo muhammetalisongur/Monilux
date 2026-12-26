@@ -458,7 +458,8 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
             update_icon();
         }
     }
-    if (was_active) flyout_.update(rows(), linked_);  // the profile's chip goes out
+    // The profile's chip goes out; an open group and its monitors show each other's levels at once.
+    if (was_active || !group().empty()) flyout_.update(rows(), linked_);
     settings_window_.refresh();
 }
 
