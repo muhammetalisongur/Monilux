@@ -40,11 +40,12 @@ struct FlyoutChip {
 };
 
 struct FlyoutText {
-    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme, screens_off, pair_join, pair_next, pair_split, undo;
+    std::wstring refreshing, up_to_date, one_slider, each_monitor, read_again, settings, theme, screens_off, pair_join, pair_next, pair_split, undo, hold;
     bool rtl = false;
     std::vector<FlyoutChip> profiles;  // saved ones
     // Which footer buttons the user wants to see.
     bool show_settings = true, show_link = true, show_refresh = true, show_theme = true, show_screens_off = true;
+    bool show_hold = false, holding = false;  // the schedule waits
     bool show_undo = false;  // there is something to take back
     bool movable = true;  // the cards can be put in another order
 };
@@ -62,6 +63,7 @@ struct FlyoutCallbacks {
     std::function<void()> screens_off;
     std::function<void(const std::wstring& id)> pair;  // join the monitor with others, or part it
     std::function<void()> undo;
+    std::function<void(HWND owner, POINT at)> hold;  // shows its menu there
     std::function<void(const std::vector<std::wstring>& ids)> order;  // the cards from top to bottom
     std::function<void(const std::wstring& id, int choice)> choose;  // a button of an open card
 };
@@ -88,7 +90,7 @@ public:
 
 private:
     static constexpr int kMostChoices = 16;
-    static constexpr int kButtons = 6;  // settings, link, refresh, theme, screens off, undo
+    static constexpr int kButtons = 7;  // settings, link, refresh, theme, screens off, undo, hold
     static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
     bool create();

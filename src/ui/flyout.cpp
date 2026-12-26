@@ -34,7 +34,7 @@ constexpr std::uint32_t kDoneMs = 1200;
 constexpr int kWheelStep = 5;
 constexpr int kEdgeGap = 12;  // to the taskbar and the side of the screen, as in Windows
 // The footer from its start; undo comes and goes, so it stands last and moves nothing.
-constexpr int kFromStart[] = {4, 3, 2, 1, 5};
+constexpr int kFromStart[] = {4, 3, 2, 1, 6, 5};
 constexpr wchar_t kLinkGlyph[] = L"\uE71B";
 constexpr wchar_t kRefreshGlyph[] = L"\uE72C";
 constexpr wchar_t kSettingsGlyph[] = L"\uE713";
@@ -313,7 +313,7 @@ void Flyout::pace() {
 
 bool Flyout::shown(int button) const {
     const bool wanted[kButtons] = {strings_.show_settings, strings_.show_link, strings_.show_refresh, strings_.show_theme,
-                                   strings_.show_screens_off, strings_.show_undo};
+                                   strings_.show_screens_off, strings_.show_undo, strings_.show_hold};
     return button < 0 || button >= kButtons || wanted[button];
 }
 
@@ -597,7 +597,7 @@ void Flyout::draw_footer(std::uint64_t now) {
         if (!shown(i)) continue;
         const Rect r = button_rect(i);
         const float hover = button_hover_[i].at(now);
-        const bool active = i == 1 && linked_;
+        const bool active = (i == 1 && linked_) || (i == 6 && strings_.holding);
         const float shrink = pressed_ == rows() + i && hovered_ == pressed_ ? 2.0f : 0.0f;
         const auto shape = D2D1::RectF(r.left + shrink, r.top + shrink, r.right - shrink, r.bottom - shrink);
         auto back = colors.hover;
@@ -608,7 +608,7 @@ void Flyout::draw_footer(std::uint64_t now) {
         const float angle = turning ? static_cast<float>((now - busy_since_) % kTurnMs) * 360.0f / kTurnMs : 0.0f;
         const D2D1_POINT_2F centre{(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f};
         // The theme button shows what is on now: a sun in light mode, a moon in dark mode.
-        const wchar_t* const glyph = i < 3 ? glyphs[i] : i == 4 ? L"\uE7E8" : i == 5 ? L"\uE7A7" : light_ ? L"\uE706" : L"\uE708";
+        const wchar_t* const glyph = i < 3 ? glyphs[i] : i == 4 ? L"\uE7E8" : i == 5 ? L"\uE7A7" : i == 6 ? L"\uE769" : light_ ? L"\uE706" : L"\uE708";
         canvas_.turned_text(glyph, to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, centre, angle);
         if (focus_ == rows() + i) canvas_.outline(shape, 8, colors.text);
     }
@@ -640,6 +640,7 @@ std::wstring Flyout::button_name(int button) const {
     if (button == 3) return strings_.theme;
     if (button == 4) return strings_.screens_off;
     if (button == 5) return strings_.undo;
+    if (button == 6) return strings_.hold;
     return strings_.profiles[button - kButtons].name;
 }
 
@@ -692,6 +693,7 @@ std::vector<AccessNode> Flyout::access_nodes() const {
         AccessNode button{L"button:" + std::to_wstring(i), button_name(i), UIA_ButtonControlTypeId, pixels(button_bounds(i))};
         button.invokable = true;
         button.focused = focus_ == rows() + i;
+        if (i == 6) button.toggled = strings_.holding;
         if (i >= kButtons) button.toggled = strings_.profiles[i - kButtons].active;
         nodes.push_back(std::move(button));
     }
@@ -913,6 +915,13 @@ void Flyout::press(int button) {
     if (button == 3 && callbacks_.theme) callbacks_.theme();
     if (button == 4 && callbacks_.screens_off) callbacks_.screens_off();
     if (button == 5 && callbacks_.undo) callbacks_.undo();
+    if (button == 6 && callbacks_.hold) {
+        const Rect r = button_bounds(6);
+        POINT at{MulDiv(strings_.rtl ? flyout::kWidth - r.right : r.left, dpi_, 96), MulDiv(r.top, dpi_, 96)};
+        ClientToScreen(window_, &at);
+        callbacks_.hold(window_, at);
+        return;
+    }
     if (button >= kButtons && button < buttons() && callbacks_.profile) callbacks_.profile(button - kButtons);
     if (const int row = button + rows() - pair_control(0); row >= 0) {
         if (row < rows() && callbacks_.pair) {

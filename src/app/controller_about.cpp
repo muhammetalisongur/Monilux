@@ -83,7 +83,7 @@ void Controller::replace_settings(const Settings& next) {
     record_events();
     cancel_ramp();
     linked_ = settings_.get_int("flyout", "linked", 0) != 0;
-    paused_ = false;
+    end_hold();
     shades_.clear();
     apply_language();
     apply_monitor_settings();

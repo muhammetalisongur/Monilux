@@ -304,7 +304,12 @@ private:
     int gradual_minutes() const;  // 0: at once or within seconds
     void cancel_ramp();
     void reapply_schedule();  // the one in force, at once
-    void pause_schedule(bool paused);
+    // The schedule waits: 0 it runs, then for an hour, three, until the morning, until resumed.
+    void hold_schedule(int choice);
+    void end_hold();  // without looking what fell due
+    std::wstring hold_text() const;
+    std::vector<std::wstring> hold_options() const;
+    HMENU hold_menu(UINT first_command) const;
     std::wstring schedule_summary() const;
     void entry_rows(std::vector<Item>& items);
     void location_rows(std::vector<Item>& items);
@@ -342,7 +347,9 @@ private:
     bool trying_ = false;
     std::map<int, std::size_t> next_step_;  // shortcuts that do one step at a time
     std::wstring code_status_, code_row_;   // what became of a tried code, and beside which row
-    bool paused_ = false;  // the schedule, until resumed or Monilux starts again
+    bool paused_ = false;  // the schedule
+    int hold_choice_ = 0;
+    std::int64_t paused_until_ = 0;  // 0: until resumed or Monilux starts again
     bool watching_panel_ = false;
     ULONGLONG panel_written_at_ = 0;  // our own panel writes come back as events
     int held_direction_ = 0;

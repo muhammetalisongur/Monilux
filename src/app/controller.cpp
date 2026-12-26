@@ -30,7 +30,7 @@ constexpr UINT kCommandExit = 2;
 constexpr UINT kCommandSettings = 3;
 constexpr UINT kCommandSkipNight = 4;
 constexpr UINT kCommandFocus = 5;
-constexpr UINT kCommandPause = 6;
+constexpr UINT kCommandHold = 80;      // plus the choice
 constexpr UINT kCommandAwake = 50;     // plus the choice
 constexpr UINT kCommandProfile = 100;  // plus the profile id
 constexpr UINT_PTR kIconTimer = 1;
@@ -49,7 +49,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this] {
               FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("linked"), tr("each_monitor"), tr("read_again"),
                               tr("settings"), tr("toggle_theme"), tr("screens_off"), tr("pair_join"), tr("pair_next"),
-                              tr("pair_split"), tr("undo_level"), rtl_language(), {}};
+                              tr("pair_split"), tr("undo_level"), hold_text(), rtl_language(), {}};
               if (has(Feature::panel_profiles)) {
                   for (const int id : saved_profiles()) {
                       text.profiles.push_back({profile_glyph(profile_icon(settings_, id)), profile_name(id), id == active_profile_});
@@ -61,6 +61,8 @@ Controller::Controller(HINSTANCE instance, HWND window)
               text.show_theme = has(Feature::panel_theme);
               text.show_screens_off = has(Feature::panel_screens_off);
               text.show_undo = can_undo();
+              text.show_hold = has(Feature::panel_hold) && schedule_on();
+              text.holding = paused_;
               text.movable = has(Feature::panel_order);
               return text;
           },
@@ -80,6 +82,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this] {
               flyout_closed_at_ = GetTickCount64();
               pair_first_.clear();
+              tray_.show_tip(true);
               monitors_.release_panel();
           },
           [this](int index) {
@@ -94,6 +97,14 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [this](const std::wstring& id) { pair_monitor(id); },
           [this] { undo_levels(); },
+          [this](HWND owner, POINT at) {
+              HMENU menu = hold_menu(1);
+              if (!menu) return;
+              set_dark_menus(!light_theme());
+              const UINT chosen = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | (rtl_language() ? TPM_LAYOUTRTL : 0u), at.x, at.y, owner, nullptr));
+              DestroyMenu(menu);
+              if (chosen) hold_schedule(static_cast<int>(chosen) - 1);
+          },
           [this](const std::vector<std::wstring>& ids) { order_cards(ids); },
           [this](const std::wstring& id, int choice) { choose_in_card(id, choice); },
       }),
@@ -516,6 +527,7 @@ void Controller::set_all(int percent) {
 void Controller::open_flyout() {
     // The click that just closed it must not open it again.
     if (GetTickCount64() - flyout_closed_at_ < 300) return;
+    tray_.show_tip(false);  // it would lie over the buttons of the panel and take their clicks
     flyout_.show(rows(), linked_, flyout_anchor());  // the last known values at once
     load_details();
     refresh();                              // then the real ones
@@ -597,7 +609,10 @@ void Controller::show_menu(POINT at) {
         const UINT checked = settings_.get_int("night", "skip", 0) ? MF_CHECKED : MF_UNCHECKED;
         AppendMenuW(menu, MF_STRING | checked, kCommandSkipNight, tr("not_tonight").c_str());
     }
-    if (has(Feature::menu_pause) && schedule_on()) AppendMenuW(menu, MF_STRING | (paused_ ? MF_CHECKED : 0u), kCommandPause, tr("pause_schedule").c_str());
+    if (has(Feature::menu_pause) && schedule_on()) {
+        const std::wstring label = tr("pause_schedule") + (paused_until_ ? L"  (" + clock_of(paused_until_) + L")" : L"");
+        if (HMENU hold = hold_menu(kCommandHold)) AppendMenuW(menu, MF_POPUP | (paused_ ? MF_CHECKED : 0u), reinterpret_cast<UINT_PTR>(hold), label.c_str());
+    }
     if (has(Feature::menu_focus) && state_.monitors.size() > 1) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
     if (has(Feature::menu_awake)) awake_menu(menu, kCommandAwake);
     // Saved profiles are one click away.
@@ -701,8 +716,8 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandSettings) open_settings();
         if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
         if (LOWORD(wparam) == kCommandFocus) set_focus_mode(!focus_);
-        if (LOWORD(wparam) == kCommandPause) pause_schedule(!paused_);
-        if (LOWORD(wparam) >= kCommandAwake && LOWORD(wparam) < kCommandProfile) on_awake_menu(LOWORD(wparam) - kCommandAwake);
+        if (LOWORD(wparam) >= kCommandHold && LOWORD(wparam) < kCommandProfile) hold_schedule(LOWORD(wparam) - kCommandHold);
+        if (LOWORD(wparam) >= kCommandAwake && LOWORD(wparam) < kCommandHold) on_awake_menu(LOWORD(wparam) - kCommandAwake);
         if (LOWORD(wparam) > kCommandProfile) choose_profile(LOWORD(wparam) - kCommandProfile);
         return true;
     case WM_TIMER:

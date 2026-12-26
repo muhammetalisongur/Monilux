@@ -53,6 +53,11 @@ void Controller::start_events() {
     });
     apply_key_settings();
     WTSRegisterSessionNotification(window_, NOTIFY_FOR_THIS_SESSION);
+    if (const auto until = std::strtoll(settings_.get("schedule", "hold_until", "0").c_str(), nullptr, 10); until > unix_now()) {
+        paused_ = true;  // it was closed meanwhile
+        paused_until_ = until;
+        hold_choice_ = settings_.get_int("schedule", "hold", 1);
+    }
     run_schedule();
     watch_room_light();
     on_power();

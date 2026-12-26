@@ -38,3 +38,11 @@ TEST_CASE("a slow change wakes up once per percent at most") {
     CHECK(glide_wait(50, 50, 0, 1800, 0) == 1800);
     CHECK(glide_wait(80, 30, 1000, 2800, 5000) == 1);
 }
+
+TEST_CASE("until tomorrow ends in the morning, not in the middle of the evening") {
+    CHECK(until_morning(23 * 3600) == 6 * 3600);
+    CHECK(until_morning(12 * 3600) == 17 * 3600);
+    CHECK(until_morning(1 * 3600) == 4 * 3600);
+    CHECK(until_morning(3 * 3600) == 26 * 3600);
+    CHECK(until_morning(5 * 3600) == 24 * 3600);
+}

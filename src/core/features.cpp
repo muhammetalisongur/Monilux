@@ -39,6 +39,7 @@ constexpr FeatureInfo kFeatures[] = {
     {F::panel_link, G::panel, "panel_link", "linked", 0},
     {F::panel_settings, G::panel, "panel_settings", "settings", 0},
     {F::panel_order, G::panel, "panel_order", "panel_order", 0},
+    {F::panel_hold, G::panel, "panel_hold", "pause_schedule", 0, F::schedule},
     {F::panel_undo, G::panel, "panel_undo", "undo_level", 0},
 
     {F::menu_night, G::menu, "menu_night", "not_tonight", 0, F::night_light},

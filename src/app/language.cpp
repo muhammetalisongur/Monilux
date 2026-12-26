@@ -1,10 +1,12 @@
 #include "core/percent.h"
 #include "app/language.h"
 
+#include <ctime>
 #include <algorithm>
 #include <cctype>
 
 #include "core/i18n.h"
+#include "platform/system.h"
 
 namespace monilux {
 namespace {
@@ -87,6 +89,12 @@ void load_language(const std::string& setting) {
 }
 
 std::wstring tr(const char* key) { return widen(g_catalog.get(key)); }
+
+std::wstring clock_of(std::int64_t when) {
+    const std::time_t time = when;
+    std::tm local{};
+    return localtime_s(&local, &time) == 0 ? clock_text(local.tm_hour * 60 + local.tm_min) : L"";
+}
 
 std::wstring duration_text(int minutes) {
     const bool hours = minutes >= 60 && minutes % 60 == 0;

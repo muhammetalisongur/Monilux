@@ -19,12 +19,6 @@ std::int64_t unix_now() {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-std::wstring clock_of(std::int64_t when) {
-    const std::time_t time = when;
-    std::tm local{};
-    return localtime_s(&local, &time) == 0 ? clock_text(local.tm_hour * 60 + local.tm_min) : L"";
-}
-
 }  // namespace
 
 // Those that run already; one that starts later is noticed when its window comes to the front.

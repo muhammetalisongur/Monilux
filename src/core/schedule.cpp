@@ -20,6 +20,12 @@ const char* period_key(Period period) {
     return keys[static_cast<int>(period)];
 }
 
+std::int64_t until_morning(int second_of_day) {
+    constexpr int kDay = 24 * 3600, kMorning = 5 * 3600, kShortest = 4 * 3600;
+    const int left = (kMorning - second_of_day + kDay) % kDay;
+    return left < kShortest ? left + kDay : left;
+}
+
 int glide_level(int from, int to, std::int64_t start, std::int64_t end, std::int64_t now) {
     if (now >= end) return to;
     if (now <= start) return from;

@@ -72,7 +72,7 @@ void Controller::features_changed() {
     sync_shades();
     if (!has(Feature::schedule)) {
         cancel_ramp();
-        paused_ = false;
+        end_hold();
     }
     if (!has(Feature::battery) && battery_profile_) restore_held();
     use_battery_profile();

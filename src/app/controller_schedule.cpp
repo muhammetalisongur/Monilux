@@ -58,6 +58,14 @@ std::int64_t Controller::apply_brightness() {
     // With the schedule off the timer still runs, for the day and night icon.
     if (const auto sun = current_sun(); sun && sun->next) wait = *sun->next - unix_now() + 2;
     if (!schedule_on()) stop_slow();
+    if (paused_ && paused_until_) {
+        if (const std::int64_t left = paused_until_ - unix_now(); left > 0) wait = std::min(wait, left + 1);
+        else {
+            end_hold();
+            flyout_.update(rows(), linked_);
+            settings_window_.refresh();
+        }
+    }
     if (!schedule_on() || paused_) return wait;
 
     SYSTEMTIME local;
@@ -203,11 +211,55 @@ void Controller::reapply_schedule() {
     schedule_at_once_ = false;
 }
 
-void Controller::pause_schedule(bool paused) {
-    paused_ = paused;
-    if (paused) cancel_ramp();
+std::vector<std::wstring> Controller::hold_options() const {
+    return {tr("hold_none"), duration_text(60), duration_text(180), tr("hold_morning"), tr("hold_resumed")};
+}
+
+void Controller::hold_schedule(int choice) {
+    end_hold();
+    if (choice > 0) {
+        SYSTEMTIME local;
+        GetLocalTime(&local);
+        const std::int64_t length = choice == 1 ? 3600 : choice == 2 ? 3 * 3600 : choice == 3 ? until_morning(local.wHour * 3600 + local.wMinute * 60 + local.wSecond) : 0;
+        paused_ = true;
+        hold_choice_ = choice;
+        paused_until_ = length ? unix_now() + length : 0;
+        if (paused_until_) {  // still true after a restart
+            settings_.set("schedule", "hold", std::to_string(choice));
+            settings_.set("schedule", "hold_until", std::to_string(paused_until_));
+        }
+        save_settings(settings_);
+        cancel_ramp();
+    }
     run_schedule();  // resumed: what fell due meanwhile
+    flyout_.update(rows(), linked_);
     settings_window_.refresh();
+}
+
+void Controller::end_hold() {
+    paused_ = false;
+    hold_choice_ = 0;
+    paused_until_ = 0;
+    if (settings_.get("schedule", "hold_until").empty()) return;
+    settings_.set("schedule", "hold", "");
+    settings_.set("schedule", "hold_until", "");
+    save_settings(settings_);
+}
+
+std::wstring Controller::hold_text() const {
+    if (!paused_) return tr("pause_schedule");
+    return paused_until_ ? tr("hold_until") + L" " + clock_of(paused_until_) : tr("hold_on");
+}
+
+HMENU Controller::hold_menu(UINT first_command) const {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return nullptr;
+    UINT command = first_command;
+    for (const std::wstring& option : hold_options()) {
+        const bool now = static_cast<int>(command - first_command) == hold_choice_;
+        AppendMenuW(menu, MF_STRING | (now ? MF_CHECKED : 0u), command++, option.c_str());
+    }
+    return menu;
 }
 
 void Controller::sun_page(std::vector<Item>& items) {
@@ -223,18 +275,19 @@ void Controller::sun_page(std::vector<Item>& items) {
             settings_.set("light", "auto", "0");
             watch_room_light();
         }
-        paused_ = false;
+        end_hold();
         cancel_ramp();
         reapply_schedule();
     };
     items.push_back(enabled);
     if (!enabled.on) return;
 
-    Item pause = make(Item::Kind::toggle, L"schedule.pause", tr("pause_schedule"));
-    pause.detail = tr("pause_schedule_detail");
+    Item pause = make(Item::Kind::choice, L"schedule.pause", tr("pause_schedule"));
+    pause.detail = paused_ ? hold_text() : tr("pause_schedule_detail");
     pause.joined = true;
-    pause.on = paused_;
-    pause.toggled = [this](bool on) { pause_schedule(on); };
+    pause.options = hold_options();
+    pause.selected = hold_choice_;
+    pause.changed = [this](int chosen) { hold_schedule(chosen); };
     items.push_back(pause);
 
     entry_rows(items);
