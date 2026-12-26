@@ -9,6 +9,8 @@ namespace monilux {
 
 // File name of the program a window belongs to, empty when it cannot be asked.
 std::wstring program_of(HWND window);
+// Whether it is a game: by its place, by what Windows has recorded, or because it owns the screen.
+bool game_of(HWND window);
 // The programs that have a window on the desktop now, sorted, each once; our own left out.
 std::vector<std::wstring> open_programs();
 

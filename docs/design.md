@@ -188,6 +188,12 @@ Focus mode keeps the screen with the window in front bright and dims the others;
 foreground changes reported by Windows. The break reminder is one timer and one notification,
 skipped after five minutes away and during a full screen. Both are off by default.
 
+### Games
+One profile can be chosen for every game. A program counts as one when it lies in the folder of a game
+store, when Windows has recorded it as a game, or when it owns the screen; a film in a browser does
+not. It comes up when the game's window comes to the front and gives everything back afterwards. A
+profile that names the program itself comes first.
+
 ### Monitors that move together
 Chosen monitors share one card in the panel; the others keep their own. The chain in the header of
 a card marks the first one and joins the second; on the shared card it parts them. The slider gives

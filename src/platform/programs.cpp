@@ -1,9 +1,12 @@
 #include "platform/programs.h"
 
 #include <dwmapi.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <map>
+
+#include "core/games.h"
 
 namespace monilux {
 namespace {
@@ -42,9 +45,7 @@ BOOL CALLBACK collect(HWND window, LPARAM found) {
     return TRUE;
 }
 
-}  // namespace
-
-std::wstring program_of(HWND window) {
+std::wstring path_of(HWND window) {
     DWORD process = 0;
     GetWindowThreadProcessId(window, &process);
     const HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
@@ -53,9 +54,39 @@ std::wstring program_of(HWND window) {
     DWORD length = MAX_PATH;
     const bool known = QueryFullProcessImageNameW(handle, 0, path, &length) != FALSE;
     CloseHandle(handle);
-    if (!known) return {};
-    const std::wstring full(path, length);
+    return known ? std::wstring(path, length) : std::wstring{};
+}
+
+// The games that the game bar of Windows has come across.
+std::vector<std::wstring> recorded_games() {
+    std::vector<std::wstring> found;
+    HKEY games = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"System\\GameConfigStore\\Children", 0, KEY_READ, &games) != ERROR_SUCCESS) return found;
+    wchar_t name[128];
+    for (DWORD i = 0;; ++i) {
+        DWORD length = static_cast<DWORD>(std::size(name));
+        if (RegEnumKeyExW(games, i, name, &length, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+        wchar_t path[MAX_PATH];
+        DWORD size = sizeof(path);
+        if (RegGetValueW(games, name, L"MatchedExeFullPath", RRF_RT_REG_SZ, nullptr, path, &size) == ERROR_SUCCESS) found.emplace_back(path);
+    }
+    RegCloseKey(games);
+    return found;
+}
+
+}  // namespace
+
+std::wstring program_of(HWND window) {
+    const std::wstring full = path_of(window);
     return full.substr(full.find_last_of(L'\\') + 1);
+}
+
+bool game_of(HWND window) {
+    const std::wstring path = path_of(window);
+    if (path.empty()) return false;
+    if (game_path(path, {}) || game_path(path, recorded_games())) return true;
+    QUERY_USER_NOTIFICATION_STATE state{};
+    return window == GetForegroundWindow() && SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN;
 }
 
 std::vector<HWND> open_windows() {

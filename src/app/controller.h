@@ -186,6 +186,8 @@ private:
     void on_power();
     void use_battery_profile();
     void battery_row(std::vector<Item>& items);
+    std::optional<int> game_profile() const;  // the one that comes up with any game
+    void game_row(std::vector<Item>& items);
     // controller_awake.cpp
     void update_awake();
     void watch_awake_programs();

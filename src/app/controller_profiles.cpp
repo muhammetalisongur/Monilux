@@ -303,19 +303,49 @@ void Controller::delete_profile(int id) {
     }
     remove_profile(settings_, id);
     if (settings_.get_int("battery", "profile", 0) == id) settings_.set("battery", "profile", "");
+    if (settings_.get_int("game", "profile", 0) == id) settings_.set("game", "profile", "");
     save_settings(settings_);
     watch_programs();
     apply_key_settings();  // the keys follow the profiles' places in the list
     flyout_.update(rows(), linked_);
 }
 
+std::optional<int> Controller::game_profile() const {
+    const int id = settings_.get_int("game", "profile", 0);
+    if (!has(Feature::profiles) || !has(Feature::game) || id <= 0 || !profile_saved(id)) return std::nullopt;
+    return id;
+}
+
+void Controller::game_row(std::vector<Item>& items) {
+    const auto ids = saved_profiles();
+    if (!has(Feature::game)) return;
+    if (ids.empty()) {  // said, or nobody would find it
+        items.push_back(make(Item::Kind::note, L"game.first", tr("game") + L": " + tr("game_first")));
+        return;
+    }
+    Item item = make(Item::Kind::choice, L"game.profile", tr("game"));
+    item.detail = tr("game_detail");
+    item.icon = L'\uE7FC';
+    item.options = {tr("leave")};
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        item.options.push_back(profile_name(ids[i]));
+        if (ids[i] == settings_.get_int("game", "profile", 0)) item.selected = static_cast<int>(i) + 1;
+    }
+    item.changed = [this, ids](int chosen) {
+        if (app_profile_) restore_held();
+        store("game", "profile", chosen > 0 && chosen <= static_cast<int>(ids.size()) ? std::to_string(ids[chosen - 1]) : "");
+        watch_programs();
+    };
+    items.push_back(item);
+}
+
 void Controller::watch_programs() {
     const bool awake = has(Feature::awake) && !awake_apps(settings_).empty();
-    watch_foreground(focus_ || awake || (has(Feature::profiles) && any_profile_apps(settings_)), window_, kForegroundMessage,
+    watch_foreground(focus_ || awake || game_profile() || (has(Feature::profiles) && any_profile_apps(settings_)), window_, kForegroundMessage,
                      has(Feature::profiles) && any_profile_here_only(settings_));
     watch_awake_programs();
     // The program that brought the profile up may just have been taken out of it.
-    if (app_profile_ && profile_apps(settings_, app_profile_).empty()) restore_held();
+    if (app_profile_ && app_profile_ != game_profile() && profile_apps(settings_, app_profile_).empty()) restore_held();
 }
 
 void Controller::on_foreground(HWND window) {
@@ -335,7 +365,8 @@ void Controller::on_foreground(HWND window) {
     wchar_t window_class[64]{};
     GetClassNameW(window, window_class, 64);
     if (program.empty() || passing_window(window_class, program)) return;
-    const auto wanted = profile_for_app(settings_, narrow(program));
+    auto wanted = profile_for_app(settings_, narrow(program));  // its own profile comes first
+    if (const auto game = game_profile(); !wanted && game && game_of(window)) wanted = game;
     const auto screens = wanted && profile_here_only(settings_, *wanted) ? monitors_of(window) : std::vector<std::wstring>{};
     // Gone to another screen: the one it left gets its own values back.
     if (wanted && *wanted == app_profile_ && screens != app_screens_) restore_held();
@@ -375,6 +406,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
     if (ids.empty()) {
         items.push_back(make(Item::Kind::note, L"profile.about", tr("profile_about")));
         add();
+        game_row(items);
         return;
     }
     // A card for each profile; its settings open under it.
@@ -387,6 +419,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
         join(items, from);
     }
     add();
+    game_row(items);
     battery_row(items);
 }
 
