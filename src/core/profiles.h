@@ -12,7 +12,9 @@ namespace monilux {
 // The named sets the user can switch to. A new installation has three empty ones.
 std::vector<int> profile_ids(const Settings& settings);
 std::string profile_section(int id);
-int add_profile(Settings& settings);  // the new id; ids are never used twice
+int add_profile(Settings& settings);
+// For the name of one without a name: "Profile 2". The smallest that was free when it was added.
+int profile_number(const Settings& settings, int id);  // the new id; ids are never used twice
 void remove_profile(Settings& settings, int id);
 
 // What a profile does to one monitor. Whatever is not set is left as it is.

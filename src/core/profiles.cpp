@@ -51,10 +51,15 @@ std::vector<int> profile_ids(const Settings& settings) {
 
 std::string profile_section(int id) { return "profile:" + std::to_string(id); }
 
+int profile_number(const Settings& settings, int id) { return settings.get_int(profile_section(id), "number", id); }
+
 int add_profile(Settings& settings) {
     auto ids = profile_ids(settings);
     int id = settings.get_int("profiles", "next", 4);
     for (const int used : ids) id = std::max(id, used + 1);
+    int number = 1;
+    while (std::any_of(ids.begin(), ids.end(), [&](int used) { return profile_number(settings, used) == number; })) ++number;
+    settings.set(profile_section(id), "number", std::to_string(number));
     ids.push_back(id);
     store_ids(settings, ids);
     settings.set("profiles", "next", std::to_string(id + 1));

@@ -45,7 +45,7 @@ std::wstring Controller::profile_name(int id) const {
     const std::wstring own = widen(settings_.get(profile_section(id), "name"));
     if (!own.empty()) return own;
     constexpr const char* standard[] = {"profile_work", "profile_film", "profile_game"};
-    return id <= 3 ? tr(standard[id - 1]) : tr("profile") + L" " + std::to_wstring(id);
+    return id <= 3 ? tr(standard[id - 1]) : tr("profile") + L" " + std::to_wstring(profile_number(settings_, id));
 }
 
 bool Controller::profile_saved(int id) const { return profile_has_content(settings_, id); }
@@ -354,6 +354,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
     const auto ids = profile_ids(settings_);
     const auto add = [this, &items] {
         Item item = make(Item::Kind::action, L"profile.add", tr("profile_add"));
+        item.anywhere = true;
         item.button = tr("add");
         item.icon = L'\uE710';
         item.quiet = true;
@@ -410,7 +411,7 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
         items.push_back(make(Item::Kind::note, L"profile.reading" + suffix, tr("refreshing")));
     } else {
         Item save = make(Item::Kind::action, L"profile.save" + suffix, tr("profile_save"));
-        save.detail = tr(profile_saved(id) ? "profile_save_detail" : "profile_empty");
+        if (profile_saved(id)) save.detail = tr("profile_save_detail");
         save.button = tr("save");
         save.quiet = profile_saved(id);
         save.clicked = [this, id] {
@@ -419,12 +420,19 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
         };
         items.push_back(save);
     }
-    if (profile_saved(id)) {
-        Item apply = make(Item::Kind::action, L"profile.apply" + suffix, tr("profile_apply"));
-        apply.button = tr("apply");
-        apply.clicked = [this, id] { apply_profile(id); };
-        items.push_back(apply);
+    Item remove = make(Item::Kind::action, L"profile.remove" + suffix, tr("profile_remove"));
+    remove.button = tr("remove");
+    remove.quiet = true;
+    remove.clicked = [this, id] { delete_profile(id); };
+    // The rest is about what is in it: nothing yet.
+    if (!profile_saved(id)) {
+        items.push_back(remove);
+        return;
     }
+    Item apply = make(Item::Kind::action, L"profile.apply" + suffix, tr("profile_apply"));
+    apply.button = tr("apply");
+    apply.clicked = [this, id] { apply_profile(id); };
+    items.push_back(apply);
 
     if (has(Feature::shortcuts)) items.push_back(key_row(L"profile.key" + suffix, tr("shortcut"), section_name, "key"));
 
@@ -466,10 +474,6 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
     std::wstring automatic = minutes > 0 ? std::to_wstring(minutes) + L" " + tr("minutes_short") : tr("profile_stays");
     for (const std::string& app : profile_apps(settings_, id)) automatic += L"  ·  " + widen(app);
     if (section(items, L"fold.auto" + suffix, tr("profile_auto"), automatic)) profile_auto_rows(items, id);
-    Item remove = make(Item::Kind::action, L"profile.remove" + suffix, tr("profile_remove"));
-    remove.button = tr("remove");
-    remove.quiet = true;
-    remove.clicked = [this, id] { delete_profile(id); };
     items.push_back(remove);
 }
 

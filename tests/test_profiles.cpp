@@ -16,6 +16,20 @@ TEST_CASE("profiles are added and removed, and an id is not used again") {
     CHECK(add_profile(settings) == 5);
 }
 
+TEST_CASE("a new profile is named after the smallest free number") {
+    Settings settings;
+    CHECK(profile_number(settings, add_profile(settings)) == 4);
+    for (const int id : {1, 2, 3, 4}) remove_profile(settings, id);
+    const int first = add_profile(settings), second = add_profile(settings);
+    CHECK(first == 5);
+    CHECK(profile_number(settings, first) == 1);
+    CHECK(profile_number(settings, second) == 2);
+    CHECK_FALSE(profile_has_content(settings, first));
+    remove_profile(settings, first);
+    CHECK(profile_number(settings, second) == 2);  // it keeps its name
+    CHECK(profile_number(settings, add_profile(settings)) == 1);
+}
+
 TEST_CASE("removing every profile leaves none") {
     Settings settings;
     for (const int id : {1, 2, 3}) remove_profile(settings, id);
