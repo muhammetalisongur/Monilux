@@ -21,6 +21,7 @@ inline constexpr std::uint32_t kPowerOn = 1, kPowerSleep = 4, kPowerFull = 5;  /
 
 // What a monitor reports in its DDC/CI capabilities string.
 struct Capabilities {
+    std::string text;  // as the monitor wrote it
     std::set<std::uint8_t> codes;
     std::vector<std::uint8_t> inputs;
     std::vector<std::uint8_t> powers;  // empty when the monitor does not say

@@ -14,6 +14,7 @@ add_library(monilux_core STATIC
     src/core/ambient.cpp
     src/core/command.cpp
     src/core/transfer.cpp
+    src/core/event_log.cpp
     src/core/flyout_layout.cpp
     src/core/i18n.cpp
     src/core/key_binding.cpp
@@ -74,6 +75,7 @@ add_executable(Monilux WIN32
     src/platform/light_sensor.cpp
     src/app/controller_commands.cpp
     src/app/controller_transfer.cpp
+    src/app/controller_diagnostics.cpp
     src/app/command_client.cpp
     src/platform/files.cpp
     src/app/controller_factory.cpp
@@ -121,6 +123,7 @@ add_executable(monilux_tests
     tests/test_ambient.cpp
     tests/test_command.cpp
     tests/test_transfer.cpp
+    tests/test_event_log.cpp
     tests/test_flyout_layout.cpp
     tests/test_i18n.cpp
     tests/test_text_edit.cpp

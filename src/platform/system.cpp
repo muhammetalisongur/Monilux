@@ -30,6 +30,16 @@ bool personalize_flag(const wchar_t* name) {
 
 }  // namespace
 
+// GetVersionEx answers with what the manifest names; this is the real one.
+std::string windows_version() {
+    using Get = LONG(WINAPI*)(OSVERSIONINFOW*);
+    OSVERSIONINFOW version{sizeof(version)};
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    const auto get = ntdll ? reinterpret_cast<Get>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion"))) : nullptr;
+    if (!get || get(&version) != 0) return "unknown";
+    return std::to_string(version.dwMajorVersion) + "." + std::to_string(version.dwMinorVersion) + "." + std::to_string(version.dwBuildNumber);
+}
+
 Settings load_settings() {
     const auto file = settings_folder() / L"settings.ini";
     std::ifstream in(file, std::ios::binary);

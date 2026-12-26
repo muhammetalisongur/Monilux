@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "app/language.h"
+#include "core/event_log.h"
 #include "core/ambient.h"
 #include "platform/light_sensor.h"
 #include "platform/system.h"
@@ -51,6 +52,7 @@ void Controller::apply_light() {
         return;
     }
     light_level_ = light_target_;
+    log_event("room light: " + std::to_string(light_level_) + " %");
     active_profile_ = 0;
     cancel_ramp();
     for (const MonitorState& monitor : state_.monitors) {
@@ -105,6 +107,7 @@ void Controller::on_power() {
     const bool battery = on_battery();
     if (battery == on_battery_) return;
     on_battery_ = battery_wanted_ = battery;
+    log_event(battery ? "on battery" : "plugged in");
     if (battery) use_battery_profile();
     else if (battery_profile_) restore_held();
 }

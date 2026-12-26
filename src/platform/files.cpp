@@ -12,9 +12,10 @@ namespace {
 std::wstring ask(REFCLSID dialog_class, HWND owner, const std::wstring& name) {
     Microsoft::WRL::ComPtr<IFileDialog> dialog;
     if (FAILED(CoCreateInstance(dialog_class, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return {};
-    const COMDLG_FILTERSPEC filter{L"Monilux (*.ini)", L"*.ini"};
+    const bool plain = name.ends_with(L".txt");
+    const COMDLG_FILTERSPEC filter{plain ? L"Monilux (*.txt)" : L"Monilux (*.ini)", plain ? L"*.txt" : L"*.ini"};
     dialog->SetFileTypes(1, &filter);
-    dialog->SetDefaultExtension(L"ini");
+    dialog->SetDefaultExtension(plain ? L"txt" : L"ini");
     if (!name.empty()) dialog->SetFileName(name.c_str());
     FILEOPENDIALOGOPTIONS options{};
     dialog->GetOptions(&options);

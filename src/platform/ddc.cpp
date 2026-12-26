@@ -4,12 +4,26 @@
 #include <physicalmonitorenumerationapi.h>
 
 #include <algorithm>
+#include <cstdio>
+
+#include "core/event_log.h"
 
 namespace monilux {
 namespace {
 
 constexpr int kAttempts = 3;  // a monitor that is waking up may miss a request
 constexpr DWORD kRetryMs = 80;
+
+void log_code(const char* what, const std::wstring& id, std::uint8_t code, std::uint32_t value, int attempts, bool done) {
+    const DWORD error = GetLastError();
+    if (!event_log().on()) return;
+    char text[96];
+    if (done) std::snprintf(text, sizeof(text), " %02X = %u, attempt %d", code, value, attempts);
+    else std::snprintf(text, sizeof(text), " %02X failed, error %08lX", code, error);
+    std::string line = what;
+    for (const wchar_t letter : id) line += static_cast<char>(letter);  // a device path is ASCII
+    log_event(line + text);
+}
 
 BOOL CALLBACK collect(HMONITOR monitor, HDC, LPRECT, LPARAM list) {
     reinterpret_cast<std::vector<HMONITOR>*>(list)->push_back(monitor);
@@ -74,8 +88,10 @@ std::optional<VcpValue> Ddc::get(const std::wstring& id, std::uint8_t code) cons
     for (int attempt = 0; attempt < kAttempts; ++attempt) {
         DWORD current = 0, maximum = 0;
         if (GetVCPFeatureAndVCPFeatureReply(it->second, code, nullptr, &current, &maximum)) {
+            log_code("read ", id, code, current, attempt + 1, true);
             return VcpValue{current, maximum};
         }
+        if (attempt + 1 == kAttempts) log_code("read ", id, code, 0, kAttempts, false);
         Sleep(kRetryMs);
     }
     return std::nullopt;
@@ -85,7 +101,11 @@ bool Ddc::set(const std::wstring& id, std::uint8_t code, std::uint32_t value) co
     const auto it = monitors_.find(id);
     if (it == monitors_.end()) return false;
     for (int attempt = 0; attempt < kAttempts; ++attempt) {
-        if (SetVCPFeature(it->second, code, value)) return true;
+        if (SetVCPFeature(it->second, code, value)) {
+            log_code("write ", id, code, value, attempt + 1, true);
+            return true;
+        }
+        if (attempt + 1 == kAttempts) log_code("write ", id, code, value, kAttempts, false);
         Sleep(kRetryMs);
     }
     return false;

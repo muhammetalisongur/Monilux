@@ -7,7 +7,7 @@
 
 namespace monilux {
 
-// The file dialogs of Windows, over `owner`. Empty when the user changed their mind.
+// The file dialogs of Windows, over `owner`; the kind of file is that of `name`. Empty when the user changed their mind.
 std::wstring ask_file_to_save(HWND owner, const std::wstring& name);
 std::wstring ask_file_to_open(HWND owner);
 

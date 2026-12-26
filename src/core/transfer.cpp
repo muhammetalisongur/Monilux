@@ -66,6 +66,7 @@ void adapt_monitors(Settings& settings, const std::vector<std::string>& connecte
 void keep_own_choices(Settings& imported, const Settings& now) {
     // Monitor codes can do harm: the warning is answered on every computer.
     imported.set("vcp", "accepted", now.get("vcp", "accepted"));
+    imported.set("debug", "log", now.get("debug", "log"));
     imported.set("general", "welcomed", "1");
     imported.set("schedule", "applied", "0");
 }

@@ -37,7 +37,7 @@ inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
 inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
-inline constexpr UINT kTransferMessage = WM_APP + 21;  // WPARAM: 0 save the settings to a file, 1 read them
+inline constexpr UINT kTransferMessage = WM_APP + 21;  // WPARAM: 0 save the settings to a file, 1 read them, 2 save diagnostics
 inline constexpr UINT kLightMessage = WM_APP + 22;  // WPARAM: tenths of a lux
 inline constexpr UINT kFactoryMessage = WM_APP + 20;  // a monitor was given its factory values
 std::string monitor_section(const std::wstring& id);  // its section in the settings file
@@ -142,6 +142,12 @@ private:
     void transfer_rows(std::vector<Item>& items);
     void transfer(bool import);
     void ask_import(Settings next);
+    // controller_diagnostics.cpp
+    void project_rows(std::vector<Item>& items);
+    void diagnostic_rows(std::vector<Item>& items);
+    void record_events();  // or not, as the settings say
+    void save_diagnostics();
+    std::string diagnostics() const;
     // controller_commands.cpp
     bool on_command(HWND from, const COPYDATASTRUCT& data);
     CommandResult run_command(const std::vector<std::string>& arguments, std::string& answer);

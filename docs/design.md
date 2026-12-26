@@ -240,6 +240,13 @@ The file is `settings.ini` without what only counts here. Read back, monitors th
 connected hand their settings to connected ones of the same model; the consent to VCP codes is
 never taken from a file. The question shows what changes, and the old file stays as a backup.
 
+### Diagnostics
+For a problem report a text file can be saved: the Windows version, what every monitor answers
+(with its DDC/CI capabilities), the settings and, if recording is on, the last 1000 events. Events
+are DDC/CI reads and writes with their errors, display changes, locking, schedule and profiles;
+they stay in memory (`core/event_log`) and are forgotten when recording is turned off or Monilux
+ends. Location, own names, programs and paths are left out of the file, and nothing sends it.
+
 ### Factory values
 A monitor's card has a button that gives its factory values back. VCP 0x05 (brightness and
 contrast only) is preferred; a monitor that only has 0x04 resets everything, and the question says
@@ -313,7 +320,7 @@ A frame timer exists only while something moves. Every later window follows the 
 - `%APPDATA%\Monilux\settings.ini`, UTF-8, written to a temporary file and renamed. An
   unreadable file is kept as `settings.bad.ini` and defaults are used.
 - Start with Windows: `HKCU\...\Run`.
-- No log file is written.
+- No log file is written by itself; see Diagnostics.
 
 ## 7. Languages
 

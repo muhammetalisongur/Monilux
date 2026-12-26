@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "core/settings.h"
 
 namespace monilux {
@@ -13,6 +15,8 @@ void backup_settings();  // to settings.bak.ini
 // the display on.
 unsigned long long idle_milliseconds();
 bool display_in_use();
+
+std::string windows_version();  // "10.0.26100"
 
 bool taskbar_is_light();
 bool apps_are_light();

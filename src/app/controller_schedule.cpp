@@ -7,6 +7,7 @@
 #include <ctime>
 
 #include "app/language.h"
+#include "core/event_log.h"
 #include "core/clock_schedule.h"
 #include "core/schedule.h"
 #include "platform/system.h"
@@ -76,6 +77,7 @@ std::int64_t Controller::apply_brightness() {
 }
 
 void Controller::apply_entry(const ScheduleEntry& entry) {
+    log_event("schedule: " + std::to_string(entry.level) + " %, dimming " + std::to_string(entry.shade));
     active_profile_ = 0;
     const bool own = settings_.get_int("schedule", "per_monitor", 0) != 0;
     cancel_ramp();

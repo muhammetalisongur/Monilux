@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "app/language.h"
+#include "core/event_log.h"
 #include "core/profiles.h"
 #include "platform/light_sensor.h"
 #include "platform/system.h"
@@ -111,6 +112,7 @@ std::vector<std::wstring> Controller::power_targets() const {
 
 // Win+L cannot be changed; the lock is only noticed.
 void Controller::on_lock(bool locked) {
+    log_event(locked ? "locked" : "unlocked");
     end_idle();
     if (locked) {
         focus_after_unlock_ = focus_;
@@ -174,6 +176,7 @@ void Controller::watch_panel() {
 
 void Controller::on_panel_level(int percent) {
     if (locked_ || GetTickCount64() - panel_written_at_ < kEchoMs) return;
+    log_event("panel level " + std::to_string(percent));
     cancel_ramp();
     gate_.changed();
     state_.panel = percent;
@@ -227,7 +230,10 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         run_schedule();
         return false;
     case WM_POWERBROADCAST:
-        if (wparam == PBT_APMRESUMEAUTOMATIC) run_schedule();
+        if (wparam == PBT_APMRESUMEAUTOMATIC) {
+            log_event("resumed from sleep");
+            run_schedule();
+        }
         if (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMPOWERSTATUSCHANGE) on_power();
         return false;
     case WM_TIMER:

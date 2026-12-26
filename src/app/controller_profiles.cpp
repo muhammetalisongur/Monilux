@@ -5,6 +5,7 @@
 
 #include "app/key_names.h"
 #include "app/language.h"
+#include "core/event_log.h"
 #include "core/profiles.h"
 #include "platform/appearance.h"
 #include "platform/displays.h"
@@ -141,6 +142,7 @@ void Controller::cancel_pending() { pending_profile_ = 0; }
 // Applied once: the schedule takes over again at its next change.
 void Controller::apply_now(int id, bool hold) {
     if (locked_ || !profile_saved(id)) return;
+    log_event("profile " + std::to_string(id) + (hold ? ", for a while" : ""));
     end_idle();
     const std::string section = profile_section(id);
     if (!hold) {

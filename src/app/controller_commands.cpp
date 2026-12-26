@@ -5,6 +5,7 @@
 
 #include "app/command_client.h"
 #include "app/language.h"
+#include "core/event_log.h"
 #include "core/command.h"
 
 namespace monilux {
@@ -34,6 +35,7 @@ bool Controller::on_command(HWND from, const COPYDATASTRUCT& data) {
     }
     std::string answer;
     const int code = static_cast<int>(run_command(arguments, answer));
+    log_event("command line: result " + std::to_string(code));
     COPYDATASTRUCT back{static_cast<ULONG_PTR>(code), static_cast<DWORD>(answer.size()), answer.data()};
     DWORD_PTR ignored = 0;
     SendMessageTimeoutW(from, WM_COPYDATA, reinterpret_cast<WPARAM>(window_), reinterpret_cast<LPARAM>(&back), SMTO_ABORTIFHUNG, 1000, &ignored);

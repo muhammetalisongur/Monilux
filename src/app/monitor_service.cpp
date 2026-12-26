@@ -7,6 +7,7 @@
 #include <future>
 #include <memory>
 
+#include "core/event_log.h"
 #include "core/monitor_labels.h"
 #include "core/vcp.h"
 
@@ -43,13 +44,19 @@ void MonitorService::read_details(UINT message) {
             if (display.internal) continue;
             auto known = capabilities_.find(display.id);
             if (known == capabilities_.end()) {
-                const auto parsed = parse_capabilities(ddc_.capabilities(display.id));
-                if (!parsed) continue;
+                const std::string text = ddc_.capabilities(display.id);
+                auto parsed = parse_capabilities(text);
+                if (!parsed) {
+                    log_event("capabilities unreadable, " + std::to_string(text.size()) + " characters");
+                    continue;
+                }
+                parsed->text = text;
                 known = capabilities_.emplace(display.id, *parsed).first;
             }
             const Capabilities& supports = known->second;
             MonitorDetails details;
             details.id = display.id;
+            details.capabilities = supports.text;
             const auto percent = [&](std::uint8_t code) -> std::optional<int> {
                 if (!supports.supports(code)) return std::nullopt;
                 const auto value = ddc_.get(display.id, code);

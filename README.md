@@ -15,7 +15,8 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
 - Profiles: per monitor brightness, contrast, volume, input or off; for a while, or while a
   chosen program is in front (all screens, or only the one it is on), or on battery; from the
   flyout or a key.
-- Inputs with names of your own, settings to a file and back, and a command line.
+- Inputs with names of your own, settings to a file and back, a command line, and a
+  diagnostic file for problem reports.
 - Focus mode, which keeps only the screen in use bright, and a break reminder.
 - Selected monitors off on lock and back on unlock.
 - Keyboard and screen reader access; English, Turkish, German, French, Spanish, Portuguese

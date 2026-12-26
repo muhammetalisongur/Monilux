@@ -8,6 +8,7 @@
 
 #include "app/language.h"
 #include "app/tray_wheel.h"
+#include "core/event_log.h"
 #include "core/flyout_layout.h"
 #include "core/profiles.h"
 #include "platform/appearance.h"
@@ -107,6 +108,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this] { PostMessageW(window_, kOpenSettingsMessage, 0, 0); },
           [this] { store("general", "welcomed", "1"); },
       }) {
+    record_events();
     load_language(settings_.get("general", "language"));
     update_icon();
     // At sign-in the taskbar may not exist yet; TaskbarCreated adds the icon then.
@@ -432,6 +434,7 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     }
     state_ = std::move(*snapshot);
     take_software_monitors();
+    log_event("monitors read: " + std::to_string(state_.monitors.size()));
     // Settings of earlier versions, once; the monitors name their sections.
     if (settings_.get("schedule", "entries").empty()) {
         std::vector<std::string> ids;
@@ -565,7 +568,8 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         on_code_sent(wparam != 0, static_cast<int>(lparam));
         return true;
     case kTransferMessage:
-        transfer(wparam != 0);
+        if (wparam == 2) save_diagnostics();
+        else transfer(wparam != 0);
         return true;
     case WM_COPYDATA:
         return on_command(reinterpret_cast<HWND>(wparam), *reinterpret_cast<const COPYDATASTRUCT*>(lparam));
@@ -598,6 +602,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         animate_icon();
         return true;
     case WM_DISPLAYCHANGE:
+        log_event("displays changed");
         monitors_.displays_changed();
         layers_.displays_changed();
         details_.clear();

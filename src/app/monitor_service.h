@@ -32,6 +32,7 @@ struct MonitorDetails {
     std::optional<int> input;
     std::vector<std::uint8_t> inputs;
     std::string power;  // power_support()
+    std::string capabilities;  // as the monitor wrote them, for diagnostics
     std::uint8_t reset = 0;  // factory_reset_code(), 0 when it has none
 };
 

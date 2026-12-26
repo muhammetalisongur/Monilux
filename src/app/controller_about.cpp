@@ -6,6 +6,7 @@
 #include <chrono>
 
 #include "app/language.h"
+#include "core/event_log.h"
 #include "core/profiles.h"
 #include "core/version.h"
 #include "platform/http.h"
@@ -54,6 +55,7 @@ void Controller::daily_update_check() {
 
 void Controller::on_update(std::unique_ptr<std::string> found) {
     checking_ = false;
+    log_event("update check: " + (found->empty() ? "no answer" : *found));
     newer_ = newer_version(*found, narrow(MONILUX_VERSION_W)) ? *found : "";
     update_status_ = found->empty() ? "update_failed" : newer_.empty() ? "update_none" : "";
     if (!newer_.empty()) tray_.notify(tr("update_found") + L" " + widen(newer_));
@@ -78,6 +80,7 @@ void Controller::replace_settings(const Settings& next) {
     backup_settings();
     settings_ = next;
     save_settings(settings_);
+    record_events();
     cancel_ramp();
     linked_ = settings_.get_int("flyout", "linked", 0) != 0;
     paused_ = false;
@@ -117,6 +120,8 @@ void Controller::about_page(std::vector<Item>& items) {
     automatic.detail = tr("update_auto_detail");
     items.push_back(automatic);
 
+    project_rows(items);
+
     Item welcome = make(Item::Kind::action, L"about.welcome", tr("welcome_again"));
     welcome.button = tr("show");
     welcome.icon = L'\uE8BC';
@@ -125,6 +130,7 @@ void Controller::about_page(std::vector<Item>& items) {
     items.push_back(welcome);
 
     transfer_rows(items);
+    diagnostic_rows(items);
 
     Item reset = make(Item::Kind::action, L"about.reset", tr("reset"));
     reset.detail = tr("reset_detail");
