@@ -34,6 +34,7 @@ struct Item {
     bool on = false;
     bool enabled = true;
     bool quiet = false;    // action: a secondary button
+    bool anywhere = false; // action: a click beside the button counts too
     bool joined = false;   // part of the card above
     int fold = 0;          // action: 1 a closed section, 2 an open one; 0 an ordinary row
     bool glyphs = false;   // segments: the options are icon-font symbols
@@ -172,6 +173,7 @@ private:
     void draw_bar(Bar which);
     D2D1_POINT_2F point(LPARAM lparam) const;  // in unmirrored layout coordinates
     std::optional<std::size_t> item_at(D2D1_POINT_2F at) const;
+    bool reacts(std::size_t index, D2D1_POINT_2F content) const;
     std::optional<std::size_t> find(const std::wstring& id) const;
     float page_scroll() const;
     std::uint32_t ms(std::uint32_t duration) const { return animations_ ? duration : 0; }

@@ -174,6 +174,7 @@ void Controller::monitors_page(std::vector<Item>& items) {
     }
     if (state_.monitors.size() < 2) return;
     Item which = make(Item::Kind::action, L"identify", tr("identify"));
+    which.anywhere = true;
     which.icon = L'\uE7B3';
     which.detail = tr("identify_detail");
     which.button = tr("show");

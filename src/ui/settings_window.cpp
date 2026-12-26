@@ -961,6 +961,15 @@ std::optional<std::size_t> SettingsWindow::item_at(D2D1_POINT_2F at) const {
     return std::nullopt;
 }
 
+// Only what a click would do something to lights up.
+bool SettingsWindow::reacts(std::size_t index, D2D1_POINT_2F content) const {
+    const Item& item = items_[index];
+    const Placed& p = placed_[index];
+    if (item.kind == Item::Kind::action) return item.fold || item.anywhere || inside(p.button, content);
+    if (item.kind == Item::Kind::key) return inside(p.button, content) || (item.clicked && inside(p.control, content));
+    return true;
+}
+
 std::optional<std::size_t> SettingsWindow::find(const std::wstring& id) const {
     for (std::size_t i = 0; i < items_.size(); ++i) {
         if (items_[i].id == id) return i;
@@ -1219,7 +1228,7 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
             activate(*index, content);
         }
     } else if (item.kind == Item::Kind::action) {
-        if (item.fold || inside(p.button, content)) activate(*index, content);  // a section opens anywhere
+        if (reacts(*index, content)) activate(*index, content);
     } else if (item.kind == Item::Kind::segments) {
         if (inside(p.control, content)) activate(*index, content);
     } else if (const int tile = tile_at(*index, content); tile >= 0) {
@@ -1450,7 +1459,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 InvalidateRect(window_, nullptr, FALSE);
             }
         }
-        const std::wstring now_hovered = index ? items_[*index].id : L"";
+        const std::wstring now_hovered = index && reacts(*index, {at.x, at.y + page_scroll()}) ? items_[*index].id : L"";
         int page = -1;
         for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
             if (inside(page_rect(i), at)) page = i;

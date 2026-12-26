@@ -389,6 +389,7 @@ void Controller::shortcut_rows(std::vector<Item>& items) {
         join(items, from);
     }
     Item add = make(Item::Kind::action, L"shortcut.add", tr("shortcut_add"));
+    add.anywhere = true;
     add.detail = tr("shortcut_add_detail");
     add.button = tr("add");
     add.icon = L'\uE710';

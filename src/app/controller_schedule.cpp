@@ -358,6 +358,7 @@ void Controller::entry_rows(std::vector<Item>& items) {
         items.push_back(remove);
     }
     Item add = make(Item::Kind::action, L"time.add", tr("add_time"));
+    add.anywhere = true;
     add.button = tr("add");
     add.icon = L'\uE710';
     add.quiet = true;
