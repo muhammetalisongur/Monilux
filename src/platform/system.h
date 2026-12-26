@@ -19,6 +19,8 @@ void backup_settings();  // to settings.bak.ini
 // the display on.
 unsigned long long idle_milliseconds();
 bool display_in_use();
+// Turning all screens off puts such a computer to sleep (modern standby).
+bool sleeps_with_its_screens();
 void keep_display_on(bool on);  // until told otherwise, or this thread ends
 void keep_display_on_once();    // as if the mouse had just been moved
 

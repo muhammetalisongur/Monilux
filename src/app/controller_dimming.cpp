@@ -25,6 +25,9 @@ void Controller::sync_shades() {
         if (monitor.percent > 0) shades_.erase(monitor.id);  // brighter again, by whatever way
         layers[monitor.id] = shade_of(monitor);
     }
+    if (blank_) {
+        for (const MonitorState& monitor : state_.monitors) layers[monitor.id] = Shades::kBlack;
+    }
     layers_.set(layers);
 }
 

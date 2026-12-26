@@ -33,7 +33,7 @@ std::uint64_t Controller::idle_limit() const {
 
 void Controller::arm_idle() {
     KillTimer(window_, kIdleTimer);
-    if (!idle_off_.empty() || !settings_.get_int("idle", "enabled", 0) || (dimmed_ && !settings_.get_int("idle", "off", 0))) return;
+    if (blank_ || !settings_.get_int("idle", "enabled", 0) || (dimmed_ && !settings_.get_int("idle", "off", 0))) return;
     const std::uint64_t limit = idle_limit();
     const std::uint64_t idle = idle_milliseconds();
     const std::uint64_t wait = idle < limit ? limit - idle : kLookAgainMs;
@@ -46,16 +46,7 @@ void Controller::on_idle_timer() {
         return;
     }
     KillTimer(window_, kIdleTimer);
-    if (dimmed_) {
-        cancel_ramp();
-        for (const MonitorState& monitor : state_.monitors) {
-            const bool off = std::find(profile_off_.begin(), profile_off_.end(), monitor.id) != profile_off_.end();
-            if (!off && can_power(monitor)) idle_off_.push_back(monitor.id);
-        }
-        log_event("idle: " + std::to_string(idle_off_.size()) + " monitors off");
-        if (!idle_off_.empty()) monitors_.set_profile_power({}, idle_off_);
-        return;
-    }
+    if (dimmed_) return blank_screens();
     if (!watch_input(window_, true)) return;  // without it there would be no way back
     dimmed_ = true;
     cancel_ramp();
@@ -84,11 +75,52 @@ void Controller::on_idle_timer() {
     flyout_.update(rows(), linked_);
 }
 
+// Those that can be turned off are; the others go to 0 % behind a black window.
+void Controller::blank_screens() {
+    cancel_ramp();
+    gate_.changed();
+    blank_ = true;
+    for (MonitorState& monitor : state_.monitors) {
+        if (std::find(profile_off_.begin(), profile_off_.end(), monitor.id) != profile_off_.end()) continue;
+        if (can_power(monitor)) {
+            idle_off_.push_back(monitor.id);
+            continue;
+        }
+        if (monitor.software || !monitor.percent) continue;
+        if (std::none_of(before_idle_.begin(), before_idle_.end(), [&](const auto& kept) { return kept.first == monitor.id; })) {
+            before_idle_.emplace_back(monitor.id, monitor.percent);
+        }
+        monitor.percent = 0;
+        write(monitor);
+    }
+    sync_shades();
+    log_event("screens off, " + std::to_string(idle_off_.size()) + " by themselves");
+    if (!idle_off_.empty()) monitors_.set_profile_power({}, idle_off_);
+}
+
+// Asked for by hand. Windows does it, unless the computer would go to sleep with its screens.
+void Controller::turn_screens_off() {
+    if (blank_) return;
+    if (!sleeps_with_its_screens()) {
+        DefWindowProcW(window_, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+        return;
+    }
+    KillTimer(window_, kIdleTimer);
+    if (!dimmed_) {
+        if (!watch_input(window_, true)) return;
+        dimmed_ = true;
+        before_idle_.clear();
+    }
+    blank_screens();
+}
+
 void Controller::restore_idle() {
     gate_.changed();
     std::erase_if(before_idle_, [this](const auto& kept) {
         for (MonitorState& monitor : state_.monitors) {
             if (monitor.id != kept.first) continue;
+            // It did not answer while it was waking up: once more when it does.
+            if (monitor.software && std::find(woken_.begin(), woken_.end(), monitor.id) != woken_.end()) return false;
             monitor.percent = kept.second;
             write(monitor);
             return true;
@@ -99,13 +131,16 @@ void Controller::restore_idle() {
 
 void Controller::end_idle() {
     if (!dimmed_) return;
-    dimmed_ = false;
+    dimmed_ = blank_ = false;
     // The levels wait in the queue behind it until the monitors are awake.
-    if (!idle_off_.empty()) monitors_.set_profile_power(std::exchange(idle_off_, {}), {});
+    woken_ = std::exchange(idle_off_, {});
+    if (!woken_.empty()) monitors_.set_profile_power(woken_, {});
     log_event("idle: in use again");
     watch_input(window_, false);
     cancel_ramp();
     restore_idle();
+    sync_shades();
+    if (!before_idle_.empty()) refresh();
     update_icon();
     flyout_.update(rows(), linked_);
     settings_window_.refresh();
@@ -150,8 +185,6 @@ void Controller::idle_rows(std::vector<Item>& items) {
     smooth.joined = true;
     items.push_back(smooth);
 
-    const auto can = [this](const MonitorState& monitor) { return can_power(monitor); };
-    if (std::none_of(state_.monitors.begin(), state_.monitors.end(), can)) return;
     Item off = toggle(L"idle.off", "idle_off", "idle", "off", false, again);
     off.detail = tr("idle_off_detail");
     off.joined = true;

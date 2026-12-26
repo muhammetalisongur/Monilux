@@ -248,7 +248,7 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
             on_idle_timer();
         } else if (wparam == kScreenOffTimer) {
             KillTimer(window_, kScreenOffTimer);
-            DefWindowProcW(window_, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+            turn_screens_off();
         } else if (wparam == kBreakTimer) {
             on_break_timer();
         } else if (wparam == kProfileTimer) {

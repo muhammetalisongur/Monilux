@@ -108,6 +108,11 @@ bool display_in_use() {
     return CallNtPowerInformation(SystemExecutionState, nullptr, 0, &state, sizeof(state)) == 0 && (state & ES_DISPLAY_REQUIRED) != 0;
 }
 
+bool sleeps_with_its_screens() {
+    SYSTEM_POWER_CAPABILITIES able{};
+    return GetPwrCapabilities(&able) && able.AoAc;
+}
+
 void keep_display_on(bool on) {
     SetThreadExecutionState(ES_CONTINUOUS | (on ? ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : 0u));
 }

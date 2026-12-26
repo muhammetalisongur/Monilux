@@ -19,7 +19,9 @@ public:
     Shades& operator=(const Shades&) = delete;
     ~Shades() { clear(); }
 
-    // Monitor id to shade, 0 .. 100. Monitors that show the same picture share the darkest one.
+    static constexpr int kBlack = 101;  // nothing shines through
+
+    // Monitor id to shade, 0 .. 100 or kBlack. Monitors that show the same picture share the darkest one.
     void set(const std::map<std::wstring, int>& shades);
     void displays_changed();  // sizes and places are looked up again
     void clear();

@@ -80,7 +80,7 @@ void Controller::toggle_screens() {
     toggle_power(switched_);
 }
 
-// Windows turns every screen off until the mouse or a key is used. After a pause: the key or
+// Every screen goes off until the mouse or a key is used. After a pause: the key or
 // button that asked for it is still coming up, and that would wake them at once.
 void Controller::screens_off() {
     if (!locked_) SetTimer(window_, kScreenOffTimer, 700, nullptr);

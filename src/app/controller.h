@@ -191,6 +191,8 @@ private:
     void arm_idle();
     void on_idle_timer();
     void end_idle();
+    void blank_screens();  // dark until somebody is there again; the computer stays awake
+    void turn_screens_off();
     void restore_idle();  // the levels from before, where the monitor is there
     void idle_rows(std::vector<Item>& items);
     Item toggle(const wchar_t* id, const char* label, const char* section, const char* key, bool fallback,
@@ -349,6 +351,8 @@ private:
     std::string newer_;          // version of a newer release
     std::vector<std::pair<std::wstring, int>> before_idle_;
     std::vector<std::wstring> idle_off_;     // turned off some time after the dimming
+    std::vector<std::wstring> woken_;        // and since on again: they may need a moment to answer
+    bool blank_ = false;                     // every screen is black or off
     bool awake_ = false;                     // the screens are kept on
     bool screens_on_ = true;
     std::uint32_t screen_timeout_ = 0;       // seconds; known only while it matters

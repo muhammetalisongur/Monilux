@@ -198,9 +198,10 @@ timer looks shortly before its end. Screens that are already dark are never woke
 Off by default. After the chosen minutes without input the screens go down to the chosen
 level and come back on the first key or movement. Not while a full-screen application or
 something that keeps the display on (a video, a call) is running.
-The levels go down over three seconds, or at once. Later the monitors that can be turned off are
-turned off one by one over DDC/CI: when Windows turns all screens off, computers with modern
-standby go to sleep.
+The levels go down over three seconds, or at once. Later the screens can go off:
+monitors that can are turned off over DDC/CI, the others go to 0 % behind a black window. The button
+that turns the screens off does the same on computers with modern standby, which would go to sleep
+if Windows did it; elsewhere it asks Windows.
 
 ### Assigning keys
 An assigned key is shown as a chip whose cross takes it away; Delete on the row does the same.

@@ -91,7 +91,7 @@ void Shades::place() {
             windows_.erase(picture);
             continue;
         }
-        SetLayeredWindowAttributes(window, 0, static_cast<BYTE>(shade_alpha(shade)), LWA_ALPHA);
+        SetLayeredWindowAttributes(window, 0, static_cast<BYTE>(shade >= kBlack ? 255 : shade_alpha(shade)), LWA_ALPHA);
         ShowWindow(window, SW_SHOWNOACTIVATE);
     }
     g_layers.clear();
