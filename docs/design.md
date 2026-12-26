@@ -193,6 +193,8 @@ For a while, for good, or not at all, from the General page and the tray menu; i
 and rests while the computer is locked. Meanwhile idle dimming waits too. Under a full-screen
 application the display timer of Windows can be started over: Windows tells how long it is, and one
 timer looks shortly before its end. Screens that are already dark are never woken.
+Chosen programs keep it on for as long as they run: one is noticed when its window comes to the
+front, and Windows reports when its process ends.
 
 ### Idle dimming
 Off by default. After the chosen minutes without input the screens go down to the chosen

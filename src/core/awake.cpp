@@ -9,7 +9,50 @@ namespace {
 
 constexpr std::uint32_t kMarginMs = 10'000;
 
+// '|' cannot be part of a file name.
+void store_apps(Settings& settings, const std::vector<std::string>& apps) {
+    std::string text;
+    for (const std::string& app : apps) text += (text.empty() ? "" : "|") + app;
+    settings.set("awake", "apps", text);
+}
+
+std::string lower(std::string_view text) {
+    std::string result(text);
+    for (char& c : result) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return result;
+}
+
 }  // namespace
+
+std::vector<std::string> awake_apps(const Settings& settings) {
+    const std::string text = settings.get("awake", "apps");
+    std::vector<std::string> apps;
+    for (std::size_t start = 0; start < text.size();) {
+        const std::size_t end = std::min(text.find('|', start), text.size());
+        if (end > start) apps.push_back(lower(std::string_view(text).substr(start, end - start)));
+        start = end + 1;
+    }
+    return apps;
+}
+
+bool keeps_awake(const Settings& settings, std::string_view program) {
+    const auto apps = awake_apps(settings);
+    return std::find(apps.begin(), apps.end(), lower(program)) != apps.end();
+}
+
+void add_awake_app(Settings& settings, std::string_view program) {
+    if (program.empty() || program.find('|') != std::string_view::npos || keeps_awake(settings, program)) return;
+    auto apps = awake_apps(settings);
+    apps.push_back(lower(program));
+    store_apps(settings, apps);
+}
+
+void remove_awake_app(Settings& settings, std::string_view program) {
+    auto apps = awake_apps(settings);
+    if (std::erase(apps, lower(program))) store_apps(settings, apps);
+}
 
 int awake_minutes(const Settings& settings) { return std::clamp(settings.get_int("awake", "minutes", 60), 1, 24 * 60); }
 

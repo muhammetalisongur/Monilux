@@ -2,6 +2,9 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "core/settings.h"
 
@@ -17,6 +20,12 @@ struct Awake {
 Awake awake_state(const Settings& settings, std::int64_t now);  // off once its time is up
 void set_awake(Settings& settings, AwakeMode mode, std::int64_t now);
 int awake_minutes(const Settings& settings);  // how long "for a while" is
+
+// Programs that keep the screen on for as long as they run. File names, in lower case.
+std::vector<std::string> awake_apps(const Settings& settings);
+void add_awake_app(Settings& settings, std::string_view program);
+void remove_awake_app(Settings& settings, std::string_view program);
+bool keeps_awake(const Settings& settings, std::string_view program);
 
 // Windows turns the screen off after `timeout` seconds without use. Milliseconds until shortly
 // before that when the last use was `quiet` milliseconds ago; 0 when it is that moment now.

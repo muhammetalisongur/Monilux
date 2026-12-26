@@ -7,6 +7,7 @@
 #include "app/language.h"
 #include "core/awake.h"
 #include "core/event_log.h"
+#include "platform/programs.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -26,7 +27,18 @@ std::wstring clock_of(std::int64_t when) {
 
 }  // namespace
 
-// Holds or lets go of the screens as the settings, the clock and the lock ask for.
+// Those that run already; one that starts later is noticed when its window comes to the front.
+void Controller::watch_awake_programs() {
+    forget_all_running();
+    if (has(Feature::awake) && !awake_apps(settings_).empty()) {
+        for (const HWND window : open_windows()) {
+            if (keeps_awake(settings_, narrow(program_of(window)))) watch_running(window, window_, kRunningMessage);
+        }
+    }
+    update_awake();
+}
+
+// Holds or lets go of the screens as the settings, the clock, the programs and the lock ask for.
 void Controller::update_awake() {
     KillTimer(window_, kAwakeTimer);
     const std::int64_t now = unix_now();
@@ -38,7 +50,7 @@ void Controller::update_awake() {
     if (wanted.mode == AwakeMode::timed) {
         SetTimer(window_, kAwakeTimer, static_cast<UINT>(std::min(wanted.until - now, kLongestWait) * 1000 + 500), nullptr);
     }
-    const bool hold = wanted.mode != AwakeMode::off && !locked_;  // the lock screen may go dark
+    const bool hold = (wanted.mode != AwakeMode::off || !running_programs().empty()) && !locked_;  // the lock screen may go dark
     if (hold != awake_) {
         awake_ = hold;
         keep_display_on(hold);
@@ -118,6 +130,43 @@ void Controller::on_awake_menu(UINT choice) {
     else choose_awake(AwakeMode::always);
 }
 
+void Controller::awake_program_rows(std::vector<Item>& items) {
+    for (const std::string& app : awake_apps(settings_)) {
+        Item item;
+        item.kind = Item::Kind::action;
+        item.id = L"awake.app." + widen(app);
+        item.label = widen(app);
+        item.joined = true;
+        item.button = tr("remove");
+        item.quiet = true;
+        item.clicked = [this, app] {
+            remove_awake_app(settings_, app);
+            save_settings(settings_);
+            watch_programs();
+        };
+        items.push_back(item);
+    }
+    Item add;
+    add.kind = Item::Kind::choice;
+    add.id = L"awake.app.add";
+    add.label = tr("awake_app");
+    add.detail = tr("awake_app_detail");
+    add.joined = true;
+    auto programs = open_programs();
+    std::erase_if(programs, [this](const std::wstring& name) {
+        return !lstrcmpiW(name.c_str(), L"explorer.exe") || keeps_awake(settings_, narrow(name));  // that one always runs
+    });
+    add.options = programs;
+    add.options.insert(add.options.begin(), tr("choose"));
+    add.changed = [this, programs](int chosen) {
+        if (chosen <= 0 || chosen > static_cast<int>(programs.size())) return;
+        add_awake_app(settings_, narrow(programs[chosen - 1]));
+        save_settings(settings_);
+        watch_programs();
+    };
+    items.push_back(add);
+}
+
 void Controller::awake_rows(std::vector<Item>& items) {
     if (!has(Feature::awake)) return;
     const Awake now = awake_state(settings_, unix_now());
@@ -126,6 +175,9 @@ void Controller::awake_rows(std::vector<Item>& items) {
     mode.id = L"awake.mode";
     mode.label = tr("awake");
     mode.detail = now.mode == AwakeMode::timed ? tr("awake_until") + L" " + clock_of(now.until) : tr("awake_detail");
+    if (const auto running = running_programs(); now.mode == AwakeMode::off && !running.empty()) {
+        mode.detail = tr("awake_kept_by") + L" " + running.front();
+    }
     mode.icon = L'\uE7F4';
     mode.options = {tr("state_off"), tr("awake_timed"), tr("awake_always")};
     mode.selected = static_cast<int>(now.mode);
@@ -145,6 +197,7 @@ void Controller::awake_rows(std::vector<Item>& items) {
         };
         items.push_back(minutes);
     }
+    awake_program_rows(items);
     Item full = toggle(L"awake.fullscreen", "awake_fullscreen", "awake", "fullscreen", false, [this] { watch_full_screen(); });
     full.detail = tr("awake_fullscreen_detail");
     full.joined = true;

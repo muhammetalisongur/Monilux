@@ -21,4 +21,13 @@ void watch_foreground(bool watch, HWND window, UINT message, bool moves = false)
 // always report a new foreground window then. A null of stops waiting.
 void watch_exit(HWND of, HWND window, UINT message);
 
+// The top windows on the desktop, for finding a program that already runs.
+std::vector<HWND> open_windows();
+// The same for any number of programs: message carries the process id in WPARAM when one ends.
+// Until forget_running() for that id it counts as running. False when it cannot be watched.
+bool watch_running(HWND of, HWND window, UINT message);
+void forget_running(DWORD process);
+void forget_all_running();
+std::vector<std::wstring> running_programs();  // those being watched, each once
+
 }  // namespace monilux

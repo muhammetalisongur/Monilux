@@ -149,6 +149,7 @@ Controller::~Controller() {
     stop_events();
     watch_foreground(false, window_, kForegroundMessage);
     watch_exit(nullptr, window_, kForegroundMessage);
+    forget_all_running();
     TrayWheel::stop();
     flyout_.close();
     tray_.remove();
@@ -583,6 +584,10 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case kTrialMessage:
         on_full_off_trial(static_cast<FullOffTrial>(wparam));
+        return true;
+    case kRunningMessage:
+        forget_running(static_cast<DWORD>(wparam));
+        update_awake();
         return true;
     case kForegroundMessage:
         on_foreground(reinterpret_cast<HWND>(wparam));

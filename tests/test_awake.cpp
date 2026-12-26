@@ -46,3 +46,18 @@ TEST_CASE("screens turn off later than they are dimmed") {
     settings.set("idle", "off_minutes", "45");
     CHECK(idle_off_minutes(settings) == 45);
 }
+
+TEST_CASE("programs keep the screen on by name, whatever its case") {
+    Settings settings;
+    CHECK(awake_apps(settings).empty());
+    add_awake_app(settings, "Slides.EXE");
+    add_awake_app(settings, "slides.exe");
+    add_awake_app(settings, "film.exe");
+    add_awake_app(settings, "");
+    add_awake_app(settings, "a|b.exe");
+    CHECK(awake_apps(settings) == std::vector<std::string>{"slides.exe", "film.exe"});
+    CHECK(keeps_awake(settings, "SLIDES.exe"));
+    remove_awake_app(settings, "Slides.exe");
+    CHECK_FALSE(keeps_awake(settings, "slides.exe"));
+    CHECK(keeps_awake(settings, "film.exe"));
+}

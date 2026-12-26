@@ -310,8 +310,10 @@ void Controller::delete_profile(int id) {
 }
 
 void Controller::watch_programs() {
-    watch_foreground(focus_ || (has(Feature::profiles) && any_profile_apps(settings_)), window_, kForegroundMessage,
+    const bool awake = has(Feature::awake) && !awake_apps(settings_).empty();
+    watch_foreground(focus_ || awake || (has(Feature::profiles) && any_profile_apps(settings_)), window_, kForegroundMessage,
                      has(Feature::profiles) && any_profile_here_only(settings_));
+    watch_awake_programs();
     // The program that brought the profile up may just have been taken out of it.
     if (app_profile_ && profile_apps(settings_, app_profile_).empty()) restore_held();
 }
@@ -320,6 +322,10 @@ void Controller::on_foreground(HWND window) {
     if (!window) {  // the program that brought a profile up has ended
         if (app_profile_) restore_held();
         return;
+    }
+    if (has(Feature::awake) && !awake_apps(settings_).empty() && keeps_awake(settings_, narrow(program_of(window))) &&
+        watch_running(window, window_, kRunningMessage)) {
+        update_awake();
     }
     if (focus_) {  // the window that came to the front takes the light with it
         if (!locked_ && !dimmed_) follow_focus(window);

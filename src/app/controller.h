@@ -38,6 +38,7 @@ inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, k
 inline constexpr int kAwakeMinutes[] = {30, 60, 120, 240};  // offered in the menu
 inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
+inline constexpr UINT kRunningMessage = WM_APP + 23;  // WPARAM: a program that kept the screen on has ended
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
 inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
 inline constexpr UINT kTransferMessage = WM_APP + 21;  // WPARAM: 0 save the settings to a file, 1 read them, 2 save diagnostics
@@ -171,6 +172,8 @@ private:
     void battery_row(std::vector<Item>& items);
     // controller_awake.cpp
     void update_awake();
+    void watch_awake_programs();
+    void awake_program_rows(std::vector<Item>& items);
     void choose_awake(AwakeMode mode, int minutes = 0);
     void watch_full_screen();
     void on_display_power(LPARAM lparam);
