@@ -493,6 +493,8 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
     std::wstring summary = tr(chosen == 2 ? "turn_off" : chosen == 1 ? "profile_set" : "leave");
     if (wanted.level) summary += L"  ·  " + tr("brightness") + L" " + level_text(*wanted.level, wanted.shade.value_or(0));
     if (wanted.contrast) summary += L"  ·  " + tr("contrast") + L" " + percent_text(*wanted.contrast);
+    // With values to show, "Set" says nothing more.
+    if (const std::wstring word = tr("profile_set") + L"  ·  "; chosen == 1 && summary.starts_with(word)) summary.erase(0, word.size());
     if (!section(items, L"fold.monitor." + monitor.id, monitor.label, summary)) return;
     Item mode = make(Item::Kind::segments, L"profile.mode" + suffix);
     mode.joined = true;

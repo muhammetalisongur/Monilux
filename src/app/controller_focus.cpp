@@ -122,7 +122,7 @@ void Controller::comfort_rows(std::vector<Item>& items) {
     minutes.id = L"break.minutes";
     minutes.kind = Item::Kind::field;
     minutes.joined = true;
-    minutes.label = tr("idle_minutes");
+    minutes.label = tr("break_every");
     minutes.field_kind = FieldKind::number;
     minutes.value = std::to_wstring(settings_.get_int("break", "minutes", 20));
     minutes.submitted = [this, shown = minutes.value](const std::wstring& text) {
