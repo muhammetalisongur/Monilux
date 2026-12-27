@@ -46,3 +46,18 @@ TEST_CASE("the icon moves unless told not to, also by the earlier setting") {
     settings.set("tray", "moves", "1");
     CHECK(tray_moves(settings));
 }
+
+TEST_CASE("the sun with the rays: only the rays change with the level") {
+    CHECK(parse_tray_style(to_string(TrayStyle::rays)) == TrayStyle::rays);
+    for (const int step : {0, 5, 10}) {
+        CHECK(outside_sun(0, 0, step) < 0);
+        CHECK(outside_sun(0.2f, 0, step) < 0);
+        CHECK(outside_sun(0.26f, 0, step) > 0);      // the gap between disc and rays
+        CHECK(outside_sun(0.34f, 0, step) < 0);      // where every ray begins
+        CHECK(outside_sun(0, -0.34f, step) < 0);     // all around
+        CHECK(outside_sun(-0.24f, 0.24f, step) < 0);
+        CHECK(outside_sun(0.499f, 0, step) > 0);     // never cut by the edge
+    }
+    CHECK(outside_sun(0.45f, 0, 10) < 0);
+    CHECK(outside_sun(0.45f, 0, 0) > 0);
+}

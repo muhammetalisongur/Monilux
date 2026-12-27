@@ -47,6 +47,35 @@ struct Bitmap32 {
     }
 };
 
+HICON sun_icon(COLORREF ink, int size, int step) {
+    const HDC dc = CreateCompatibleDC(nullptr);
+    if (!dc) return nullptr;
+    HICON icon = nullptr;
+    {
+        const Bitmap32 color(dc, size);
+        if (color.handle) {
+            constexpr int kSamples = 8;
+            const std::uint32_t rgb = (GetRValue(ink) << 16) | (GetGValue(ink) << 8) | GetBValue(ink);
+            const auto at = [size](int pixel, int sample) { return (pixel + (sample + 0.5f) / kSamples) / size - 0.5f; };
+            for (int y = 0; y < size; ++y) {
+                for (int x = 0; x < size; ++x) {
+                    int covered = 0;
+                    for (int j = 0; j < kSamples; ++j) {
+                        for (int i = 0; i < kSamples; ++i) covered += outside_sun(at(x, i), at(y, j), step) <= 0;
+                    }
+                    color.pixels[y * size + x] = static_cast<std::uint32_t>(covered * 255 / (kSamples * kSamples)) << 24 | rgb;
+                }
+            }
+            const HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
+            ICONINFO parts{TRUE, 0, 0, mask, color.handle};
+            icon = CreateIconIndirect(&parts);
+            DeleteObject(mask);
+        }
+    }
+    DeleteDC(dc);
+    return icon;
+}
+
 HICON glyph_icon(wchar_t glyph, COLORREF ink, int size, int scale, int angle) {
     const HDC dc = CreateCompatibleDC(nullptr);
     if (!dc) return nullptr;
@@ -96,14 +125,17 @@ HICON glyph_icon(wchar_t glyph, COLORREF ink, int size, int scale, int angle) {
 }  // namespace
 
 HICON make_tray_icon(HINSTANCE instance, const TrayLook& look) {
-    if (look.style != TrayStyle::monilux) {
+    const COLORREF ink = look.light_taskbar ? RGB(17, 17, 17) : RGB(255, 255, 255);
+    const int size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
+    if (look.style == TrayStyle::rays) {
+        if (const HICON icon = sun_icon(ink, size, look.step)) return icon;
+    } else if (look.style != TrayStyle::monilux) {
         // TVMonitor, QuietHours (crescent), Brightness and LowerBrightness in the Windows icon fonts.
         const wchar_t glyph = look.style == TrayStyle::monitor ? L'\uE7F4'
                               : look.night                   ? L'\uE708'
                               : look.bright                  ? L'\uE706'
                                                              : L'\uEC8A';
-        const int size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
-        if (const HICON icon = glyph_icon(glyph, look.light_taskbar ? RGB(17, 17, 17) : RGB(255, 255, 255), size, look.bright || look.night || look.style != TrayStyle::sun ? look.scale : look.scale * 82 / 100, look.angle)) {
+        if (const HICON icon = glyph_icon(glyph, ink, size, look.bright || look.night || look.style != TrayStyle::sun ? look.scale : look.scale * 82 / 100, look.angle)) {
             return icon;
         }
     }

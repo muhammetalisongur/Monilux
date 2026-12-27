@@ -195,8 +195,8 @@ void Controller::update_icon() {
     TrayLook look = look_;
     look.style = parse_tray_style(settings_.get("tray", "style"));
     look.light_taskbar = light_theme() == apps_are_light() ? taskbar_is_light() : light_theme();
-    // A moon in dark mode, a sun in light mode; the Windows sun is always a sun.
-    look.night = !light_theme() && look.style != TrayStyle::sun;
+    // A moon in dark mode, a sun in light mode; what is called a sun is always one.
+    look.night = !light_theme() && look.style != TrayStyle::sun && look.style != TrayStyle::rays;
     look.scale = 100;
     look.angle = 0;
 
@@ -211,7 +211,8 @@ void Controller::update_icon() {
     const bool animate = motion && changed && follows;
     shown_level_ = level;
 
-    if (animate && look.style == TrayStyle::monilux) {
+    const bool steps = look.style == TrayStyle::monilux || look.style == TrayStyle::rays;
+    if (animate && steps) {
         if (target_step_ != look_.step) SetTimer(window_, kIconTimer, kIconFrameMs, nullptr);
     } else if (animate) {
         pulse_frame_ = 0;
@@ -242,7 +243,7 @@ void Controller::update_tip() {
 void Controller::animate_icon() {
     TrayLook look = look_;
     bool done;
-    if (look.style == TrayStyle::monilux) {
+    if (look.style == TrayStyle::monilux || look.style == TrayStyle::rays) {
         look.step = approach(look.step, target_step_);
         done = look.step == target_step_;
     } else if (look.style == TrayStyle::sun && !look.night) {

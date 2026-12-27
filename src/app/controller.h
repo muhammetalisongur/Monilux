@@ -348,7 +348,7 @@ private:
     int wheel_delta_ = 0;
     ULONGLONG flyout_closed_at_ = 0;
     HICON icon_ = nullptr;
-    std::array<HICON, 3> tray_pictures_{};  // on the General page
+    std::array<HICON, kTrayStyles> tray_pictures_{};  // on the General page
     TrayLook look_;              // what the tray shows now
     int target_step_ = 5;
     int shown_level_ = -1;       // level behind the icon, -1 before the first reading

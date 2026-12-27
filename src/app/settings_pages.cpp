@@ -107,7 +107,7 @@ void Controller::general_page(std::vector<Item>& items) {
     items.push_back(make(Item::Kind::heading, L"h.monilux", L"Monilux"));
     const auto style = parse_tray_style(settings_.get("tray", "style"));
     Item icon = make(Item::Kind::choice, L"tray.style", tr("look"));
-    icon.options = {L"Monilux", tr("icon_sun"), tr("icon_monitor")};
+    icon.options = {L"Monilux", tr("icon_rays"), tr("icon_sun"), tr("icon_monitor")};
     icon.selected = static_cast<int>(style);
     for (std::size_t i = 0; i < tray_pictures_.size(); ++i) {
         if (tray_pictures_[i]) DestroyIcon(tray_pictures_[i]);
@@ -122,7 +122,7 @@ void Controller::general_page(std::vector<Item>& items) {
         update_icon();
     };
     Item moves = make(Item::Kind::toggle, L"tray.moves", tr("tray_moves"));
-    moves.detail = tr(style == TrayStyle::monilux ? "tray_moves_knob" : style == TrayStyle::sun ? "tray_moves_sun" : "tray_moves_monitor");
+    moves.detail = tr(style == TrayStyle::monilux ? "tray_moves_knob" : style == TrayStyle::rays ? "tray_moves_rays" : style == TrayStyle::sun ? "tray_moves_sun" : "tray_moves_monitor");
     moves.on = tray_moves(settings_);
     moves.toggled = [this](bool on) {
         store("tray", "moves", on ? "1" : "0");
