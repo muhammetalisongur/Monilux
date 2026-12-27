@@ -844,9 +844,17 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
                             colors.secondary, {control.right - 17, (control.top + control.bottom) / 2},
                             turning ? 180 * list_.at(now) : 0);
         if (place.columns && turning) {
-            canvas_.clip(rect(card.left, card.top, card.right, card.top + depth));
-            draw_tiles(index, card);
-            canvas_.unclip();
+            // Only down to the next row of the card, which glides down and up again: a closed list
+            // leaves nothing over it.
+            float floor = card.top + depth;
+            if (index + 1 < items_.size() && items_[index + 1].joined) {
+                floor = std::min(floor, tops_.at(items_[index + 1].id).at(now) - scroll_.at(now) + rise);
+            }
+            if (floor > card.top + kRow + 1) {
+                canvas_.clip(rect(card.left, card.top, card.right, floor));
+                draw_tiles(index, card);
+                canvas_.unclip();
+            }
         }
         break;
     }
