@@ -19,7 +19,9 @@ namespace monilux {
 // One row of a page. The window only draws rows and reports what the user did.
 struct Item {
     // time: selected is the minute of the day, alue it as text, changed gets the new one.
-    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time };
+    // place: a row dragged among the place rows beside it; selected is where it is, changed gets
+    // where it goes.
+    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time, place };
     Kind kind = Kind::note;
     wchar_t icon = 0;      // of a card, in the icon font; the rows under it line up with its words
     std::wstring id;       // stable across rebuilds: animation and editing state hang on it
@@ -29,6 +31,7 @@ struct Item {
     std::wstring value;    // field content, key name
     std::wstring placeholder;           // field: shown while empty
     std::vector<std::wstring> options;  // choice and segments; field: results, offered in a list
+    std::vector<HICON> pictures;        // choice: one beside each option; they stay the caller's
     int selected = 0;
     int level = 0;         // slider, 0 .. 100
     bool on = false;
@@ -140,6 +143,10 @@ private:
     void submit(const std::wstring& id);
     void type(const std::wstring& text);
     void set_slider(std::size_t index, float x);
+    // Rows of the kind place that lie together: the first and the last.
+    std::pair<std::size_t, std::size_t> places(std::size_t index) const;
+    void carry(float y);  // the pointer, on the page
+    bool move_place(std::size_t index, int to);
     // The list of an open choice floats over the page and scrolls by itself.
     void offer_results();
     void open_list(std::size_t index);
@@ -208,7 +215,8 @@ private:
     Tween list_;            // 0 closed .. 1 open
     std::wstring closing_;  // the list that is still fading out
     std::uint64_t entered_ = 0;  // when the page came in: its rows follow one by one
-    std::wstring focused_field_, expanded_, capturing_, hint_id_, hint_, dragging_;
+    std::wstring focused_field_, expanded_, capturing_, hint_id_, hint_, dragging_, carried_;
+    float carry_grab_ = 0;  // from the top of the carried row to the pointer
     std::wstring hovered_;
     int hovered_page_ = -1;
     std::wstring offered_;  // the results already offered, so that a closed list stays closed

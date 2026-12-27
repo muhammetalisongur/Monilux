@@ -13,6 +13,7 @@
 #include "app/language.h"
 #include "core/profiles.h"
 #include "core/clock_schedule.h"
+#include "platform/appearance.h"
 #include "platform/system.h"
 #include "ui/identify.h"
 
@@ -102,35 +103,20 @@ void Controller::apply_language() {
 }
 
 void Controller::general_page(std::vector<Item>& items) {
-    Item language = make(Item::Kind::choice, L"language", tr("language"));
-    language.options.push_back(tr("language_system"));
-    const std::string chosen = settings_.get("general", "language");
-    for (std::size_t i = 0; i < languages().size(); ++i) {
-        language.options.push_back(languages()[i].name);
-        if (languages()[i].tag == chosen) language.selected = static_cast<int>(i) + 1;
-    }
-    language.changed = [this](int index) {
-        store("general", "language", index > 0 && index <= static_cast<int>(languages().size()) ? languages()[index - 1].tag : "");
-        apply_language();
-    };
-    language.icon = L'\uE774';
-    items.push_back(language);
-
-    Item autostart = make(Item::Kind::toggle, L"autostart", tr("autostart"));
-    autostart.on = autostart_enabled();
-    autostart.toggled = [](bool on) { set_autostart(on); };
-    autostart.icon = L'\uE7E8';
-    items.push_back(autostart);
-    items.push_back(toggle(L"linked", "linked", "flyout", "linked", false, [this] {
-        linked_ = settings_.get_int("flyout", "linked", 0) != 0;
-        flyout_.update(rows(), linked_);
-    }));
-    items.back().icon = L'\uE71B';
-
+    comfort_rows(items);
+    items.push_back(make(Item::Kind::heading, L"h.monilux", L"Monilux"));
     const auto style = parse_tray_style(settings_.get("tray", "style"));
     Item icon = make(Item::Kind::choice, L"tray.style", tr("look"));
     icon.options = {L"Monilux", tr("icon_sun"), tr("icon_monitor")};
     icon.selected = static_cast<int>(style);
+    for (std::size_t i = 0; i < tray_pictures_.size(); ++i) {
+        if (tray_pictures_[i]) DestroyIcon(tray_pictures_[i]);
+        TrayLook look;
+        look.style = static_cast<TrayStyle>(i);
+        look.light_taskbar = apps_are_light() || i == static_cast<std::size_t>(style);  // dark on the chosen tile
+        tray_pictures_[i] = make_tray_icon(GetModuleHandleW(nullptr), look);
+        icon.pictures.push_back(tray_pictures_[i]);
+    }
     icon.changed = [this](int index) {
         store("tray", "style", std::string(to_string(static_cast<TrayStyle>(index))));
         update_icon();
@@ -148,9 +134,24 @@ void Controller::general_page(std::vector<Item>& items) {
         items.push_back(moves);
         join(items, from);
     }
-    comfort_rows(items);
-    idle_rows(items);
-    awake_rows(items);
+    Item autostart = make(Item::Kind::toggle, L"autostart", tr("autostart"));
+    autostart.on = autostart_enabled();
+    autostart.toggled = [](bool on) { set_autostart(on); };
+    autostart.icon = L'\uE7E8';
+    items.push_back(autostart);
+    Item language = make(Item::Kind::choice, L"language", tr("language"));
+    language.options.push_back(tr("language_system"));
+    const std::string chosen = settings_.get("general", "language");
+    for (std::size_t i = 0; i < languages().size(); ++i) {
+        language.options.push_back(languages()[i].name);
+        if (languages()[i].tag == chosen) language.selected = static_cast<int>(i) + 1;
+    }
+    language.changed = [this](int index) {
+        store("general", "language", index > 0 && index <= static_cast<int>(languages().size()) ? languages()[index - 1].tag : "");
+        apply_language();
+    };
+    language.icon = L'\uE774';
+    items.push_back(language);
 }
 
 void Controller::monitors_page(std::vector<Item>& items) {
@@ -173,6 +174,14 @@ void Controller::monitors_page(std::vector<Item>& items) {
         join(items, from);
     }
     if (state_.monitors.size() < 2) return;
+    items.push_back(toggle(L"linked", "linked", "flyout", "linked", false, [this] {
+        linked_ = settings_.get_int("flyout", "linked", 0) != 0;
+        flyout_.update(rows(), linked_);
+    }));
+    items.back().icon = L'\uE71B';
+    group_rows(items);
+    order_rows(items);
+    match_rows(items);
     Item which = make(Item::Kind::action, L"identify", tr("identify"));
     which.anywhere = true;
     which.icon = L'\uE7B3';
@@ -186,8 +195,38 @@ void Controller::monitors_page(std::vector<Item>& items) {
     };
     items.push_back(which);
     cleaning_rows(items);
-    group_rows(items);
-    match_rows(items);
+}
+
+// The order of the cards in the panel, changed here by dragging as well.
+void Controller::order_rows(std::vector<Item>& items) {
+    std::wstring names;
+    for (const MonitorState& monitor : state_.monitors) names += (names.empty() ? L"" : L"  \u00B7  ") + monitor.label;
+    if (!section(items, L"fold.order", tr("order"), names, L'\uE8CB')) return;
+    const std::size_t from = items.size();
+    for (std::size_t i = 0; i < state_.monitors.size(); ++i) {
+        Item place = make(Item::Kind::place, (L"order." + state_.monitors[i].id).c_str(), state_.monitors[i].label);
+        place.selected = static_cast<int>(i);
+        place.changed = [this, i](int to) {
+            std::vector<std::wstring> ids;
+            for (const MonitorState& monitor : state_.monitors) ids.push_back(monitor.id);
+            if (i >= ids.size() || to < 0 || to >= static_cast<int>(ids.size())) return;
+            const std::wstring moved = ids[i];
+            ids.erase(ids.begin() + i);
+            ids.insert(ids.begin() + to, moved);
+            order_cards(ids);
+        };
+        items.push_back(place);
+    }
+    items.push_back(make(Item::Kind::note, L"order.note", tr("order_detail")));
+    Item panel = make(Item::Kind::toggle, L"order.panel", tr("order_panel"));
+    panel.on = has(Feature::panel_order);
+    panel.toggled = [this](bool on) {
+        set_feature_on(settings_, Feature::panel_order, on);
+        save_settings(settings_);
+        features_changed();
+    };
+    items.push_back(panel);
+    join(items, from);
 }
 
 void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
@@ -226,14 +265,6 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         more += L"  \u00B7  " + tr("range") + L" " + percent_text(range.low) + L" - " + percent_text(range.high);
     }
     if (!section(items, L"fold.monitor.more", tr("options"), more)) return;
-    if (can_power(monitor)) {
-        Item power = row(Item::Kind::toggle, L"power", "power_lock");
-        power.detail = tr("power_lock_detail");
-        power.on = settings_.get_int(section_name, "power", 0) != 0;
-        power.toggled = [this, section_name](bool on) { store(section_name, "power", on ? "1" : "0"); };
-        items.push_back(power);
-    }
-
     Item name = row(Item::Kind::field, L"name", "name");
     name.value = widen(settings_.get(section_name, "name"));
     name.placeholder = monitor.default_label;
@@ -246,22 +277,6 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     };
     items.push_back(name);
 
-    for (const MonitorDetails& details : details_) {
-        if (!has(Feature::input) || details.id != id || details.inputs.size() < 2) continue;
-        for (const std::uint8_t input : details.inputs) {
-            const std::string key = "input:" + std::to_string(input);
-            Item own = row(Item::Kind::field, (L"input.name." + std::to_wstring(input)).c_str(), "input_rename");
-            own.value = widen(settings_.get(section_name, key));
-            own.placeholder = input_label(id, input);
-            own.submitted = [this, section_name, key, shown = own.value](const std::wstring& text) {
-                if (text == shown) return;
-                store(section_name, key, narrow(text));
-                flyout_.update(rows(), linked_);
-                settings_window_.refresh();
-            };
-            items.push_back(own);
-        }
-    }
     Item shown = row(Item::Kind::toggle, L"shown", "show_in_panel");
     shown.on = !monitor.hidden;
     shown.toggled = [this, section_name](bool on) {
@@ -270,22 +285,12 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         flyout_.update(rows(), linked_);
     };
     items.push_back(shown);
-    if (state_.monitors.size() > 1) {
-        Item place = row(Item::Kind::choice, L"order", "order");
-        for (std::size_t i = 0; i < state_.monitors.size(); ++i) place.options.push_back(std::to_wstring(i + 1));
-        place.selected = static_cast<int>(index);
-        place.changed = [this, index](int chosen) {
-            if (index >= state_.monitors.size() || chosen >= static_cast<int>(state_.monitors.size())) return;
-            const MonitorState moved = state_.monitors[index];
-            state_.monitors.erase(state_.monitors.begin() + index);
-            state_.monitors.insert(state_.monitors.begin() + chosen, moved);
-            for (std::size_t i = 0; i < state_.monitors.size(); ++i) {
-                settings_.set(monitor_section(state_.monitors[i].id), "order", std::to_string(i));
-            }
-            save_settings(settings_);
-            flyout_.update(rows(), linked_);
-        };
-        items.push_back(place);
+    if (can_power(monitor)) {
+        Item power = row(Item::Kind::toggle, L"power", "power_lock");
+        power.detail = tr("power_lock_detail");
+        power.on = settings_.get_int(section_name, "power", 0) != 0;
+        power.toggled = [this, section_name](bool on) { store(section_name, "power", on ? "1" : "0"); };
+        items.push_back(power);
     }
     if (!monitor.internal && !monitor.software) {
         const auto limit = [&](const wchar_t* key, const char* label, const char* setting, int current) {
@@ -304,6 +309,26 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         limit(L"max", "highest", "max", range.high);
         items.push_back(row(Item::Kind::note, L"range.note", "range_detail"));
         if (has(Feature::power)) full_off_rows(items, monitor);
+    }
+    for (const MonitorDetails& details : details_) {
+        if (!has(Feature::input) || details.id != id || details.inputs.size() < 2) continue;
+        std::wstring all;
+        for (const std::uint8_t input : details.inputs) all += (all.empty() ? L"" : L"  \u00B7  ") + input_label(id, input);
+        if (!section(items, L"fold.inputs." + id, tr("input_names"), all)) continue;
+        for (const std::uint8_t input : details.inputs) {
+            const std::string key = "input:" + std::to_string(input);
+            Item own = row(Item::Kind::field, (L"input.name." + std::to_wstring(input)).c_str(), "input_names");
+            own.label = default_input_label(input);
+            own.value = widen(settings_.get(section_name, key));
+            own.placeholder = own.label;
+            own.submitted = [this, section_name, key, shown = own.value](const std::wstring& text) {
+                if (text == shown) return;
+                store(section_name, key, narrow(text));
+                flyout_.update(rows(), linked_);
+                settings_window_.refresh();
+            };
+            items.push_back(own);
+        }
     }
     factory_rows(items, monitor);
     if (!monitor.software) items.push_back(row(Item::Kind::note, L"connection", monitor.internal ? "connection_windows" : "connection_ddc"));

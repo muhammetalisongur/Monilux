@@ -29,7 +29,10 @@ Item make(Item::Kind kind, const std::wstring& id, std::wstring label = {}) {
 
 std::wstring Controller::input_label(const std::wstring& monitor, std::uint8_t input) const {
     const std::wstring own = widen(settings_.get(monitor_section(monitor), "input:" + std::to_string(input)));
-    if (!own.empty()) return own;
+    return own.empty() ? default_input_label(input) : own;
+}
+
+std::wstring Controller::default_input_label(std::uint8_t input) const {
     if (has_input_name(input)) return input_name(input);
     return tr("input_other") + L" (" + input_name(input) + L")";  // a code of its maker
 }

@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <memory>
 #include <set>
 #include <thread>
@@ -100,6 +101,7 @@ private:
     void present_rows(std::vector<Item>& items);
     void clean_screens();
     void cleaning_rows(std::vector<Item>& items);
+    void order_rows(std::vector<Item>& items);
     // controller_match.cpp
     bool can_match() const;
     bool matched() const;
@@ -243,6 +245,7 @@ private:
     void appearance_again();
     // controller_profiles.cpp
     std::wstring input_label(const std::wstring& monitor, std::uint8_t input) const;  // its own name first
+    std::wstring default_input_label(std::uint8_t input) const;
     std::vector<std::uint8_t> panel_inputs(const MonitorDetails& details) const;
     std::wstring profile_name(int id) const;
     bool profile_saved(int id) const;
@@ -345,6 +348,7 @@ private:
     int wheel_delta_ = 0;
     ULONGLONG flyout_closed_at_ = 0;
     HICON icon_ = nullptr;
+    std::array<HICON, 3> tray_pictures_{};  // on the General page
     TrayLook look_;              // what the tray shows now
     int target_step_ = 5;
     int shown_level_ = -1;       // level behind the icon, -1 before the first reading

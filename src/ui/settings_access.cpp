@@ -77,6 +77,10 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             }
             continue;
         }
+        case Item::Kind::place:
+            node.type = UIA_ListItemControlTypeId;
+            node.name = std::to_wstring(item.selected + 1) + L". " + name;
+            break;
         case Item::Kind::slider:
             node.type = UIA_SliderControlTypeId;
             node.range = item.level;

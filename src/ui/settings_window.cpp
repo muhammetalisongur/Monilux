@@ -32,6 +32,7 @@ constexpr int kPickerRows = 5;
 constexpr float kColumn = 72, kColumnArrow = 26;
 constexpr float kTile = 38, kTileGap = 6;  // the options under an open choice
 constexpr float kInset = 52;               // words beside an icon
+constexpr float kPicture = 18;
 constexpr float kRemove = 30;  // the cross in a key's chip
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
 
@@ -230,7 +231,7 @@ void SettingsWindow::layout() {
             // Open, its options lie under it as tiles, as many beside each other as fit.
             if (item.id == expanded_ || item.id == closing_) {
                 float widest = 90;
-                for (const auto& option : item.options) widest = std::max(widest, canvas_.text_width(option, Canvas::Font::strong) + 28);
+                for (const auto& option : item.options) widest = std::max(widest, canvas_.text_width(option, Canvas::Font::strong) + 28 + (item.pictures.empty() ? 0 : kPicture + 8));
                 const int most = std::min(4, static_cast<int>(item.options.size()));
                 p.columns = std::clamp(static_cast<int>((detail_width + kTileGap) / (widest + kTileGap)), 1, std::max(1, most));
                 p.tile_width = (detail_width - (p.columns - 1) * kTileGap) / p.columns;
@@ -248,6 +249,7 @@ void SettingsWindow::layout() {
         const float right = right_ - 16;
         switch (item.kind) {
         case Item::Kind::toggle: p.control = rect(right - 44, middle - 11, right, middle + 11); break;
+        case Item::Kind::place: p.control = rect(right - 30, middle - 15, right, middle + 15); break;
         case Item::Kind::time: p.control = rect(right - 120, middle - 17, right, middle + 17); break;
         case Item::Kind::choice: {
             const float taken = item.button.empty() ? 0.0f : 42.0f;
@@ -298,7 +300,7 @@ void SettingsWindow::layout() {
     };
     for (std::size_t i = 0; i < items_.size(); ++i) {
         const Placed& p = placed_[i];
-        glide(tops_, items_[i].id, p.card.top);
+        if (items_[i].id != carried_) glide(tops_, items_[i].id, p.card.top);
         glide(depths_, items_[i].id, p.card.bottom - p.card.top + p.below);
     }
     content_height_ = y + kPad;
@@ -392,7 +394,11 @@ void SettingsWindow::draw() {
         float in = entrance(i, now);
         if (const auto found = appear_.find(items_[i].id); found != appear_.end()) in *= found->second.at(now);
         canvas_.fade(in);
-        draw_item(i, now, (1 - in) * (appear_.contains(items_[i].id) ? 8.0f : kRise));
+        if (items_[i].id != carried_) draw_item(i, now, (1 - in) * (appear_.contains(items_[i].id) ? 8.0f : kRise));
+    }
+    if (const auto above = find(carried_)) {  // over all the others
+        canvas_.fade(1);
+        draw_item(*above, now, 0);
     }
     canvas_.fade(1);
     canvas_.unclip();
@@ -768,13 +774,14 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     } else {
         auto edge = colors.track;
         edge.a *= 0.55f;
-        canvas_.line({card.left, card.top}, {card.right, card.top}, edge, 1);
-        if (hover > 0 && (item.fold || item.kind == Item::Kind::choice || item.kind == Item::Kind::toggle)) {
+        if (item.id != carried_) canvas_.line({card.left, card.top}, {card.right, card.top}, edge, 1);
+        if (hover > 0 && item.id != carried_ && (item.fold || item.kind == Item::Kind::choice || item.kind == Item::Kind::toggle || item.kind == Item::Kind::place)) {
             auto back = colors.hover;
             back.a *= 0.5f * hover;
             canvas_.fill(rect(card.left + 4, card.top + 4, card.right - 4, card.top + kRow - 4), 6, back);
         }
     }
+    if (item.id == carried_) canvas_.fill(rect(card.left + 4, card.top + 2, card.right - 4, card.top + kRow - 2), 8, D2D1::ColorF(light_ ? 0xFFFFFF : 0x3A3A3F));
     if (focus_ == static_cast<int>(index)) canvas_.outline(rect(card.left + 1, card.top + 1, card.right - 1, card.top + kRow - 1), 8, colors.high);
 
     if (item.kind == Item::Kind::segments) {
@@ -795,7 +802,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     float label_right = card.right - 16;
     if (item.kind == Item::Kind::slider) label_right = control.left - 12;
     else if (item.kind == Item::Kind::toggle || item.kind == Item::Kind::choice || item.kind == Item::Kind::field ||
-             item.kind == Item::Kind::time) label_right = control.left - 12;
+             item.kind == Item::Kind::time || item.kind == Item::Kind::place) label_right = control.left - 12;
     else if (item.kind == Item::Kind::key && item.clicked) label_right = control.left - 12;
     else label_right = button.left - 12;
     const std::wstring& detail = hint_id_ == item.id ? hint_ : capturing_ == item.id ? text_.press_a_key : item.detail;
@@ -823,6 +830,9 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         canvas_.circle({control.left + 11 + 22 * t, (control.top + control.bottom) / 2}, 7 + hover, colors.thumb);
         break;
     }
+    case Item::Kind::place:
+        canvas_.glyph(L'\uE76F', {(control.left + control.right) / 2, (control.top + control.bottom) / 2}, 16, item.id == carried_ ? colors.high : colors.secondary);
+        break;
     case Item::Kind::choice: {
         // The value and an arrow; the options open under the row.
         const bool turning = expanded_ == item.id || (expanded_.empty() && closing_ == item.id);
@@ -939,9 +949,17 @@ void SettingsWindow::draw_tiles(std::size_t index, D2D1_RECT_F card) {
         auto back = colors.hover;
         if (pointed) back.a *= 2;
         canvas_.fill(tile, 7, chosen ? colors.high : back);
-        canvas_.text(item.options[o], rect(tile.left + 10, tile.top, tile.right - 10, tile.bottom),
+        float from = tile.left + 10;
+        if (o < static_cast<int>(item.pictures.size())) {
+            const float middle = (tile.top + tile.bottom) / 2, words = canvas_.text_width(item.options[o], Canvas::Font::strong);
+            const float start = std::max(from, (tile.left + tile.right - words - kPicture - 8) / 2);
+            canvas_.image(item.pictures[o], rect(start, middle - kPicture / 2, start + kPicture, middle + kPicture / 2));
+            from = start + kPicture + 8;
+        }
+        const bool pictured = from > tile.left + 10;
+        canvas_.text(item.options[o], rect(from, tile.top, tile.right - 10, tile.bottom),
                      chosen ? Canvas::Font::strong : Canvas::Font::text, chosen ? D2D1::ColorF(0x1B1B1F) : colors.text,
-                     Canvas::Align::center);
+                     pictured ? Canvas::Align::leading : Canvas::Align::center);
         if (pointed && chosen) canvas_.outline(tile, 7, colors.sun);
     }
 }
@@ -1146,6 +1164,34 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
     if (item.fold == 1 || expanded_ == item.id) reveal(item.id);
 }
 
+std::pair<std::size_t, std::size_t> SettingsWindow::places(std::size_t index) const {
+    std::size_t first = index, last = index;
+    while (first > 0 && items_[first - 1].kind == Item::Kind::place) --first;
+    while (last + 1 < items_.size() && items_[last + 1].kind == Item::Kind::place) ++last;
+    return {first, last};
+}
+
+bool SettingsWindow::move_place(std::size_t index, int to) {
+    const auto [first, last] = places(index);
+    const auto changed = items_[index].changed;  // the callback rebuilds the rows
+    if (!changed || to == items_[index].selected || to < 0 || to > static_cast<int>(last - first)) return false;
+    changed(to);
+    refresh();
+    return true;
+}
+
+// The row follows the pointer; as soon as it covers half of another, the two change places.
+void SettingsWindow::carry(float y) {
+    const auto index = find(carried_);
+    if (!index) return;
+    const auto [first, last] = places(*index);
+    const float start = placed_[first].card.top, end = placed_[last].card.top;
+    const float top = std::clamp(y - carry_grab_, start, end);
+    tops_[carried_].set(top);
+    if (last > first) move_place(*index, static_cast<int>(std::lround((top - start) * (last - first) / (end - start))));
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
 void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
     if (asking_) {
         if (const int button = question_button_at(at); button >= 0) answer(button == 1);
@@ -1229,6 +1275,10 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
         }
     } else if (item.kind == Item::Kind::action) {
         if (reacts(*index, content)) activate(*index, content);
+    } else if (item.kind == Item::Kind::place) {
+        carried_ = item.id;
+        carry_grab_ = content.y - p.card.top;
+        SetCapture(window_);
     } else if (item.kind == Item::Kind::segments) {
         if (inside(p.control, content)) activate(*index, content);
     } else if (const int tile = tile_at(*index, content); tile >= 0) {
@@ -1316,6 +1366,13 @@ void SettingsWindow::key_down(int key) {
     }
     if (key == VK_TAB && control) {
         select_page((page_ + (shift ? static_cast<int>(pages_.size()) - 1 : 1)) % static_cast<int>(pages_.size()));
+        return;
+    }
+    if (control && focus_ >= 0 && focus_ < static_cast<int>(items_.size()) && (key == VK_UP || key == VK_DOWN) && items_[focus_].kind == Item::Kind::place) {
+        const std::wstring id = items_[focus_].id;
+        move_place(focus_, items_[focus_].selected + (key == VK_DOWN ? 1 : -1));
+        if (const auto index = find(id)) focus_ = static_cast<int>(*index);
+        animate();
         return;
     }
     if (key == VK_TAB || (focus_ >= 0 && (key == VK_UP || key == VK_DOWN))) {
@@ -1416,6 +1473,10 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             drag_bar(at.y);
             return 0;
         }
+        if (!carried_.empty()) {
+            carry(at.y + page_scroll());
+            return 0;
+        }
         if (!dragging_.empty()) {
             if (const auto index = find(dragging_)) set_slider(*index, at.x);
             return 0;
@@ -1483,10 +1544,15 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         animate();
         return 0;
     case WM_LBUTTONUP:
-        if (!dragging_.empty() || selecting_ || bar_held_ != Bar::none) ReleaseCapture();
+        if (!dragging_.empty() || !carried_.empty() || selecting_ || bar_held_ != Bar::none) ReleaseCapture();
         return 0;
     case WM_CAPTURECHANGED:
         release_bar();
+        if (!carried_.empty()) {
+            carried_.clear();
+            layout();  // it settles where it belongs
+            animate();
+        }
         if (!dragging_.empty()) {
             dragging_.clear();
             refresh();

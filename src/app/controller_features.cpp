@@ -78,6 +78,7 @@ void Controller::features_changed() {
     if (!has(Feature::battery) && battery_profile_) restore_held();
     use_battery_profile();
     watch_room_light();
+    watch_attached();
     update_awake();
     apply_key_settings();
     watch_programs();

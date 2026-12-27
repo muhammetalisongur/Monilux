@@ -96,6 +96,8 @@ void Controller::comfort_rows(std::vector<Item>& items) {
     heading.label = tr("comfort");
     items.push_back(heading);
 
+    awake_rows(items);
+    idle_rows(items);
     Item focus;
     focus.id = L"focus.on";
     focus.kind = Item::Kind::toggle;

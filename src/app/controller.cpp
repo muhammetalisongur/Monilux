@@ -178,6 +178,9 @@ Controller::~Controller() {
     flyout_.close();
     tray_.remove();
     if (icon_) DestroyIcon(icon_);
+    for (const HICON picture : tray_pictures_) {
+        if (picture) DestroyIcon(picture);
+    }
 }
 void Controller::show_icon(const TrayLook& look) {
     const HICON icon = make_tray_icon(instance_, look);

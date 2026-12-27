@@ -213,7 +213,8 @@ What the sliders, the wheel or the keys changed can be taken back with a button 
 ### Order of the monitors
 A card of the panel is taken by its name and carried up or down; the others make room. Ctrl with the
 arrow keys does the same. An open card moves with all that is under it, a group with its monitors.
-Until then the monitors are listed from left to right as they stand.
+Until then the monitors are listed from left to right as they stand. The Monitors page has the same order
+as a list to drag, and a switch for dragging in the panel.
 
 ### Games
 One profile can be chosen for every game. A program counts as one when it lies in the folder of a game
