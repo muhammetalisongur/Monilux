@@ -20,7 +20,7 @@ From the [releases page](https://github.com/muhammetalisongur/Monilux/releases):
 | `Monilux-x.y.z-portable.zip` | Trying it out, or computers where nothing may be installed. Unpack and start. |
 
 Both are the same program and keep their settings in `%APPDATA%\Monilux`. `SHA256SUMS.txt` on the
-same page has the checksums.
+same page has the checksums. The files are not signed, so Windows may warn about an unknown publisher.
 
 Monitors are controlled over DDC/CI. Some need it switched on in their own menu, and some docks
 and adapters do not pass it through; those can still be dimmed.
@@ -81,16 +81,12 @@ ctest --preset release
 
 The program is `build\Release\Monilux.exe`; it needs no runtime to be installed.
 `tools\package.ps1 -Version 1.0.0` makes the installer and the zip; it needs
-[NSIS](https://nsis.sourceforge.io). How it all works is in [docs/design.md](docs/design.md).
+[NSIS](https://nsis.sourceforge.io).
 
 ## Privacy
 
 Monilux collects nothing and goes online only when you ask it to. See the
 [privacy policy](docs/privacy.md).
-
-## Code signing policy
-
-How releases are built, approved and signed is in the [code signing policy](docs/code-signing.md).
 
 ## License
 
