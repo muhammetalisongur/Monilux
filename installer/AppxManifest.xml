@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store package. tools/package.ps1 -Step store fills in the @...@ values. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 desktop rescap">
+  <Identity Name="@IDENTITY@" Publisher="@PUBLISHER@" Version="@VERSION@.0" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>Monilux</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_NAME@</PublisherDisplayName>
+    <Logo>images\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Resources>
+    <Resource Language="en"/>
+    <Resource Language="tr"/>
+    <Resource Language="de"/>
+    <Resource Language="fr"/>
+    <Resource Language="es"/>
+    <Resource Language="pt-BR"/>
+    <Resource Language="ru"/>
+    <Resource Language="ja"/>
+    <Resource Language="zh-Hans"/>
+    <Resource Language="hi"/>
+    <Resource Language="ar"/>
+  </Resources>
+  <Applications>
+    <Application Id="Monilux" Executable="Monilux.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Monilux" Description="Monitor brightness and power, from the notification area."
+                          BackgroundColor="transparent" Square150x150Logo="images\Square150x150Logo.png"
+                          Square44x44Logo="images\Square44x44Logo.png"/>
+      <Extensions>
+        <!-- Off until the user turns it on; the id is the one in src/platform/package.cpp. -->
+        <desktop:Extension Category="windows.startupTask" Executable="Monilux.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="Monilux" Enabled="false" DisplayName="Monilux"/>
+        </desktop:Extension>
+        <!-- The command line, from any terminal. -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="Monilux.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="monilux.exe"/>
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust"/>
+    <DeviceCapability Name="location"/>
+  </Capabilities>
+</Package>

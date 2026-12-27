@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "core/clock_schedule.h"
+#include "platform/package.h"
 
 namespace monilux {
 namespace {
@@ -172,10 +173,16 @@ constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Ru
 }
 
 bool autostart_enabled() {
+    if (is_packaged()) return startup_task_enabled();
     return RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"Monilux", RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
 }
 
 void set_autostart(bool enabled) {
+    if (is_packaged()) {
+        // Turned off in Windows, it can only be turned on again there.
+        if (!set_startup_task(enabled) && enabled) ShellExecuteW(nullptr, L"open", L"ms-settings:startupapps", nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
     if (!enabled) {
         RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"Monilux");
         return;

@@ -10,6 +10,7 @@
 #include "core/profiles.h"
 #include "core/version.h"
 #include "platform/http.h"
+#include "platform/package.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -47,7 +48,7 @@ void Controller::check_updates() {
 }
 
 void Controller::daily_update_check() {
-    if (!settings_.get_int("update", "auto", 0)) return;
+    if (is_packaged() || !settings_.get_int("update", "auto", 0)) return;  // the Store brings its own updates
     if (settings_.get_int("update", "day", 0) == today()) return;
     store("update", "day", std::to_string(today()));
     check_updates();
@@ -98,12 +99,7 @@ void Controller::replace_settings(const Settings& next) {
     load_details();
 }
 
-void Controller::about_page(std::vector<Item>& items) {
-    items.push_back(make(Item::Kind::heading, L"h.about", L"Monilux " MONILUX_VERSION_W));
-    items.push_back(make(Item::Kind::note, L"about", tr("about_text")));
-    items.push_back(make(Item::Kind::note, L"license", tr("license")));
-    items.push_back(make(Item::Kind::note, L"privacy", tr("privacy")));
-
+void Controller::update_rows(std::vector<Item>& items) {
     Item check = make(Item::Kind::action, L"update.check", tr("update_check"));
     check.button = tr("check");
     check.icon = L'\uE895';
@@ -121,7 +117,15 @@ void Controller::about_page(std::vector<Item>& items) {
     automatic.joined = true;
     automatic.detail = tr("update_auto_detail");
     items.push_back(automatic);
+}
 
+void Controller::about_page(std::vector<Item>& items) {
+    items.push_back(make(Item::Kind::heading, L"h.about", L"Monilux " MONILUX_VERSION_W));
+    items.push_back(make(Item::Kind::note, L"about", tr("about_text")));
+    items.push_back(make(Item::Kind::note, L"license", tr("license")));
+    items.push_back(make(Item::Kind::note, L"privacy", tr("privacy")));
+
+    if (!is_packaged()) update_rows(items);
     project_rows(items);
 
     Item welcome = make(Item::Kind::action, L"about.welcome", tr("welcome_again"));

@@ -57,7 +57,7 @@ std::vector<SettingsPage> Controller::pages() const {
     std::vector<SettingsPage> pages{{kGeneral, L'\uE713', tr("page_general")},
                                     {kMonitors, L'\uE7F4', tr("page_monitors")}};
     if (has(Feature::schedule) || (has(Feature::light_sensor) && feature_possible(Feature::light_sensor))) pages.push_back({kSchedule, L'\uE706', tr("page_sun")});
-    if (has(Feature::theme) || has(Feature::night_light)) pages.push_back({kTheme, L'\uE771', tr("page_theme")});
+    if (has(Feature::theme) || has(Feature::night_light)) pages.push_back({kTheme, L'\uE771', tr(has(Feature::night_light) ? "page_theme" : "theme")});
     if (has(Feature::profiles)) pages.push_back({kProfiles, L'\uE734', tr("page_profiles")});
     pages.push_back({kKeys, L'\uE765', tr("page_keys")});
     pages.push_back({kFeatures, L'\uE71D', tr("page_features")});

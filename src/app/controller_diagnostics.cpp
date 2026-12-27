@@ -12,6 +12,7 @@
 #include "core/event_log.h"
 #include "platform/files.h"
 #include "platform/light_sensor.h"
+#include "platform/package.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -86,6 +87,7 @@ std::string Controller::diagnostics() const {
     if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory))) {
         text += "private_kb=" + std::to_string(memory.PrivateUsage / 1024) + "\n";
     }
+    text += "packaged=" + yes(is_packaged()) + "\n";
     text += "battery=" + yes(has_battery()) + "\nlight_sensor=" + yes(has_light_sensor()) + "\n";
     text += "panel=" + value_or_none(state_.panel) + "\n";
     text += "active_profile=" + std::to_string(active_profile_) + "\nheld=" + yes(held_.has_value()) + "\nfocus=" + yes(focus_) + "\npresenting=" + yes(presenting_) +

@@ -1,8 +1,9 @@
 # -AppIcon writes res/monilux.ico (kept in git). -TrayOut <folder> writes the one-colour
 # tray icons and tray-icons.rc there; the build does this. -SetupOut <file> draws the picture
 # beside the first and the last page of the installer; tools/package.ps1 does this.
+# -StoreOut <folder> draws the pictures of the Store package.
 # Art: a sun (day) or crescent (night) rising over a slider with a ring knob.
-param([switch]$AppIcon, [string]$TrayOut, [string]$SetupOut)
+param([switch]$AppIcon, [string]$TrayOut, [string]$SetupOut, [string]$StoreOut)
 
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'
@@ -122,6 +123,30 @@ if ($SetupOut) {
     $g.Dispose()
     $side.Save($SetupOut, [System.Drawing.Imaging.ImageFormat]::Bmp)
     $side.Dispose()
+}
+if ($StoreOut) {
+    New-Item -ItemType Directory -Force $StoreOut | Out-Null
+    # The picture fills "share" of the square; the rest stays clear.
+    function Save-Tile([string]$name, [int]$size, [double]$share) {
+        $tile = [System.Drawing.Bitmap]::new($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $g = [System.Drawing.Graphics]::FromImage($tile)
+        $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'Half'
+        $g.TranslateTransform([single]($size * (1 - $share) / 2), [single]($size * (1 - $share) / 2))
+        $g.ScaleTransform([single]($size * $share / 256), [single]($size * $share / 256))
+        & $appArt $g
+        $g.Dispose()
+        $tile.Save((Join-Path $StoreOut $name), [System.Drawing.Imaging.ImageFormat]::Png)
+        $tile.Dispose()
+    }
+    foreach ($scale in 100, 125, 150, 200, 400) {
+        Save-Tile "StoreLogo.scale-$scale.png" ([math]::Round(50 * $scale / 100)) 1
+        Save-Tile "Square44x44Logo.scale-$scale.png" ([math]::Round(44 * $scale / 100)) 1
+        Save-Tile "Square150x150Logo.scale-$scale.png" ([math]::Round(150 * $scale / 100)) 0.66
+    }
+    # The taskbar and the Start list: without a plate behind them, on dark and on light.
+    foreach ($size in 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256) {
+        foreach ($form in '', '_altform-unplated', '_altform-lightunplated') { Save-Tile "Square44x44Logo.targetsize-$size$form.png" $size 1 }
+    }
 }
 if (-not $TrayOut) { return }
 

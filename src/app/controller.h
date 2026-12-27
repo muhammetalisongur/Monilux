@@ -172,6 +172,7 @@ private:
     POINT flyout_anchor() const;
     // controller_about.cpp
     void about_page(std::vector<Item>& items);
+    void update_rows(std::vector<Item>& items);
     void check_updates();
     void daily_update_check();
     void on_update(std::unique_ptr<std::string> found);
@@ -193,10 +194,11 @@ private:
     CommandResult run_command(const std::vector<std::string>& arguments, std::string& answer);
 
     // controller_features.cpp
-    bool has(Feature feature) const { return feature_on(settings_, feature); }
+    bool has(Feature feature) const { return feature_on(settings_, feature) && !night_out_of_reach(feature); }
     void features_page(std::vector<Item>& items);
     void features_changed();  // stops or starts what depends on them
     // controller_ambient.cpp
+    static bool night_out_of_reach(Feature feature);  // a package cannot switch the night light
     bool feature_possible(Feature feature) const;  // this computer has what it needs
     bool light_on() const;
     void watch_room_light();

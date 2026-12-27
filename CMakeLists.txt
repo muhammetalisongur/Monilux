@@ -104,6 +104,7 @@ add_executable(Monilux WIN32
     ${GENERATED_DIR}/languages.rc
     src/app/keys.cpp
     src/platform/location.cpp
+    src/platform/package.cpp
     src/app/main.cpp
     src/app/monitor_service.cpp
     src/app/tray.cpp

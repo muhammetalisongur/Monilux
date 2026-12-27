@@ -52,7 +52,7 @@ bool full_screen_in_front();
 
 namespace monilux {
 
-// HKCU Run entry of this executable.
+// HKCU Run entry of this executable, or the startup task of the package it runs from.
 bool autostart_enabled();
 void set_autostart(bool enabled);
 
