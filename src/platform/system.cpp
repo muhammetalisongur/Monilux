@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "core/clock_schedule.h"
+#include "platform/links.h"
 #include "platform/package.h"
 
 namespace monilux {
@@ -180,7 +181,7 @@ bool autostart_enabled() {
 void set_autostart(bool enabled) {
     if (is_packaged()) {
         // Turned off in Windows, it can only be turned on again there.
-        if (!set_startup_task(enabled) && enabled) ShellExecuteW(nullptr, L"open", L"ms-settings:startupapps", nullptr, nullptr, SW_SHOWNORMAL);
+        if (!set_startup_task(enabled) && enabled) open_link(L"ms-settings:startupapps");
         return;
     }
     if (!enabled) {

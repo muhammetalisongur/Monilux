@@ -2,7 +2,6 @@
 #include "app/controller.h"
 
 #include <psapi.h>
-#include <shellapi.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -12,6 +11,7 @@
 #include "core/event_log.h"
 #include "platform/files.h"
 #include "platform/light_sensor.h"
+#include "platform/links.h"
 #include "platform/package.h"
 #include "platform/system.h"
 
@@ -37,7 +37,7 @@ void Controller::project_rows(std::vector<Item>& items) {
         item.button = tr("open_page");
         item.icon = icon;
         item.quiet = true;
-        item.clicked = [page] { ShellExecuteW(nullptr, L"open", page, nullptr, nullptr, SW_SHOWNORMAL); };
+        item.clicked = [page] { open_link(page); };
         items.push_back(item);
     };
     row(L"about.source", "source_code", std::wstring(kSourcePage).substr(8), L'\uE943', kSourcePage);

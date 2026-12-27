@@ -103,6 +103,7 @@ add_executable(Monilux WIN32
     src/ui/settings_window.cpp
     ${GENERATED_DIR}/languages.rc
     src/app/keys.cpp
+    src/platform/links.cpp
     src/platform/location.cpp
     src/platform/package.cpp
     src/app/main.cpp

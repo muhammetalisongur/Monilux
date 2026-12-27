@@ -1,8 +1,6 @@
 // The About page: the version, looking for a newer one, and starting over.
 #include "app/controller.h"
 
-#include <shellapi.h>
-
 #include <chrono>
 
 #include "app/language.h"
@@ -10,6 +8,7 @@
 #include "core/profiles.h"
 #include "core/version.h"
 #include "platform/http.h"
+#include "platform/links.h"
 #include "platform/package.h"
 #include "platform/system.h"
 
@@ -110,7 +109,7 @@ void Controller::update_rows(std::vector<Item>& items) {
         check.detail = tr("update_found") + L" " + widen(newer_);
         check.button = tr("download");
         check.quiet = false;
-        check.clicked = [] { ShellExecuteW(nullptr, L"open", kReleasesPage, nullptr, nullptr, SW_SHOWNORMAL); };
+        check.clicked = [] { open_link(kReleasesPage); };
     }
     items.push_back(check);
     Item automatic = toggle(L"update.auto", "update_auto", "update", "auto", false, [this] { daily_update_check(); });
