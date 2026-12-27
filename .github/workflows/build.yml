@@ -1,0 +1,143 @@
+# Builds and tests every change; a tag v1.2.3 also makes a draft release, signed once the
+# SignPath variables and the token are there.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['README.md', 'docs/**']  # read by no step
+  pull_request:
+    paths-ignore: ['README.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        id: version
+        run: |
+          $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(Monilux VERSION ([\d.]+)').Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "The tag is $env:GITHUB_REF_NAME, CMakeLists.txt says $version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # Without a generator CMake takes the newest Visual Studio of the image.
+      - name: Build
+        run: |
+          cmake -S . -B build -A x64
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Get NSIS
+        run: ./tools/get-nsis.ps1 -Folder "$env:RUNNER_TEMP\nsis"
+
+      - name: Installer
+        run: ./tools/package.ps1 -Version ${{ steps.version.outputs.version }} -MakeNsis "$env:RUNNER_TEMP\nsis\makensis.exe" -Step programs,packages
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: |
+            build/package/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 350  # signing waits for a person to approve it
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          cmake -S . -B build -A x64
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --config Release --parallel --target Monilux
+
+      - name: Get NSIS
+        run: ./tools/get-nsis.ps1 -Folder "$env:RUNNER_TEMP\nsis"
+
+      - name: Programs
+        run: ./tools/package.ps1 -Version $env:VERSION -MakeNsis "$env:RUNNER_TEMP\nsis\makensis.exe" -Step programs
+
+      # First the program and its uninstaller, then the installer they are packed into.
+      - name: Hand in the programs
+        id: programs
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: programs
+          path: build/programs/*
+
+      - name: Sign the programs
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: build/programs
+
+      - name: Packages
+        run: ./tools/package.ps1 -Version $env:VERSION -MakeNsis "$env:RUNNER_TEMP\nsis\makensis.exe" -Step packages
+
+      - name: Hand in the installer
+        id: installer
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: build/package/*-setup.exe
+
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: build/package
+
+      # A draft: a person looks at it and publishes it.
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./tools/package.ps1 -Version $env:VERSION -Step sums
+          gh release create $env:GITHUB_REF_NAME --draft --verify-tag --title "Monilux $env:VERSION" --generate-notes (Get-ChildItem build/package -File).FullName

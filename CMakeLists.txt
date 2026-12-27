@@ -120,6 +120,7 @@ add_executable(Monilux WIN32
     res/monilux.rc
     res/monilux.manifest)
 set_source_files_properties(${GENERATED_DIR}/tray-icons.rc PROPERTIES HEADER_FILE_ONLY ON)
+configure_file(res/version.h.in ${GENERATED_DIR}/version.h @ONLY)
 target_include_directories(Monilux PRIVATE ${GENERATED_DIR})
 target_link_libraries(Monilux PRIVATE monilux_core cfgmgr32 comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 powrprof shcore shell32 shlwapi uiautomationcore wbemuuid windowsapp winhttp wtsapi32)
 target_link_options(Monilux PRIVATE "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
