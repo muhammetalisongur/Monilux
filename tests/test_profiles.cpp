@@ -207,3 +207,25 @@ TEST_CASE("only the program's screen: a choice that needs a program") {
     CHECK(profile_here_only(settings, 1));
     CHECK(any_profile_here_only(settings));
 }
+
+TEST_CASE("a set of monitors has one profile") {
+    Settings settings;
+    const int home = add_profile(settings), work = add_profile(settings);
+    CHECK_FALSE(any_profile_set(settings));
+    CHECK_FALSE(profile_for_set(settings, {}));
+    set_profile_set(settings, home, {"b", "a", "b"});
+    CHECK(profile_set(settings, home) == std::vector<std::string>{"a", "b"});
+    CHECK(profile_for_set(settings, {"b", "a"}) == home);  // the order does not matter
+    CHECK_FALSE(profile_for_set(settings, {"a"}));         // a part of it is another set
+    CHECK_FALSE(profile_for_set(settings, {"a", "b", "c"}));
+    set_profile_set(settings, work, {"a", "b"});
+    CHECK(profile_for_set(settings, {"a", "b"}) == work);
+    CHECK(profile_set(settings, home).empty());
+    set_profile_set(settings, home, {"a"});
+    set_profile_set(settings, work, {});
+    CHECK(any_profile_set(settings));
+    remove_profile(settings, home);
+    CHECK_FALSE(any_profile_set(settings));
+    set_attached_set(settings, {"b", "a"});
+    CHECK(attached_set(settings) == monitor_set({"a", "b"}));
+}

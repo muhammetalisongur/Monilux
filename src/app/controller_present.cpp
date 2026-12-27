@@ -50,6 +50,7 @@ void Controller::set_presenting(bool on) {
     if (!on) {
         run_schedule();  // what fell due meanwhile
         use_battery_profile();
+        watch_attached();
     }
 }
 

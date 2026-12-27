@@ -34,7 +34,7 @@ inline constexpr UINT kSearchMessage = WM_APP + 13;
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
 inline constexpr UINT kUpdateMessage = WM_APP + 16;
 inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8, kBreakTimer = 9, kLightTimer = 10,
-                          kAwakeTimer = 11, kFullScreenTimer = 12;
+                          kAwakeTimer = 11, kFullScreenTimer = 12, kAttachedTimer = 13;
 inline constexpr int kAwakeMinutes[] = {30, 60, 120, 240};  // offered in the menu
 inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
@@ -88,6 +88,11 @@ private:
     void pair_monitor(const std::wstring& id);  // its button in the panel
     FlyoutRow group_row(const std::vector<const MonitorState*>& members) const;
     void group_rows(std::vector<Item>& items);
+    // controller_attached.cpp
+    std::vector<std::string> attached_monitors() const;
+    void watch_attached();
+    void on_attached_timer();
+    void attached_row(std::vector<Item>& items, int id);
     // controller_present.cpp
     int present_level() const;
     void set_presenting(bool on);

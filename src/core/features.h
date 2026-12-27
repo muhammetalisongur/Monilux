@@ -12,7 +12,7 @@ namespace monilux {
 enum class Feature {
     // parts of the application
     schedule, theme, wallpaper, night_light, profiles, shortcuts, power, dimming, contrast, volume, input, match, group, game,
-    light_sensor, battery, awake, present, cleaning, commands,
+    light_sensor, battery, awake, present, cleaning, attached, commands,
     // what the brightness panel shows
     panel_profiles, panel_dimming, panel_contrast, panel_volume, panel_input, panel_power,
     panel_screens_off, panel_theme, panel_refresh, panel_link, panel_settings, panel_order, panel_undo, panel_hold,

@@ -145,6 +145,7 @@ void Controller::end_idle() {
     flyout_.update(rows(), linked_);
     settings_window_.refresh();
     run_schedule();  // a change that fell due meanwhile
+    watch_attached();
     arm_idle();
 }
 

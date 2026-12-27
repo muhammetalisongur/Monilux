@@ -20,6 +20,7 @@ Native C++ and Win32: no .NET, no web view, nothing running while there is nothi
   diagnostic file for problem reports.
 - Changes of the schedule spread over up to an hour, too slow to notice.
 - A profile that comes up with any game and leaves with it.
+- A profile that is applied when its set of monitors is attached.
 - Undo for a brightness that was changed by mistake, also with Ctrl+Z.
 - Times of the schedule for every day, for workdays or for the weekend.
 - Black screens and a locked keyboard for cleaning them.

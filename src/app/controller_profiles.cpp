@@ -515,6 +515,7 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
 
     const int minutes = settings_.get_int(section_name, "minutes", 0);
     std::wstring automatic = minutes > 0 ? std::to_wstring(minutes) + L" " + tr("minutes_short") : tr("profile_stays");
+    if (has(Feature::attached) && !profile_set(settings_, id).empty()) automatic += L"  ·  " + tr("attached");
     for (const std::string& app : profile_apps(settings_, id)) automatic += L"  ·  " + widen(app);
     if (section(items, L"fold.auto" + suffix, tr("profile_auto"), automatic)) profile_auto_rows(items, id);
     items.push_back(remove);
@@ -627,6 +628,7 @@ void Controller::profile_auto_rows(std::vector<Item>& items, int id) {
         if (chosen >= 0 && chosen < 5) store(section, "minutes", std::to_string(kMinutes[chosen]));
     };
     items.push_back(time);
+    attached_row(items, id);
 
     for (const std::string& app : profile_apps(settings_, id)) {
         Item item = make(Item::Kind::action, L"profile.app" + suffix + L"." + widen(app), widen(app));

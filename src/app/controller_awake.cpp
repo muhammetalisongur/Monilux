@@ -78,6 +78,7 @@ void Controller::on_display_power(LPARAM lparam) {
     const DisplayPower news = read_display_power(lparam);
     if (news.timeout) screen_timeout_ = *news.timeout;
     if (news.on) screens_on_ = *news.on;
+    if (news.on && *news.on) watch_attached();
     if (news.timeout || news.on) arm_full_screen();
 }
 

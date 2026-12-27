@@ -63,6 +63,7 @@ void Controller::start_events() {
     watch_room_light();
     on_power();
     update_awake();
+    watch_attached();
 }
 
 void Controller::stop_events() {
@@ -147,6 +148,7 @@ void Controller::on_lock(bool locked) {
         arm_break();  // the time away was the break
         run_schedule();
         use_battery_profile();
+        watch_attached();
         if (std::exchange(focus_after_unlock_, false)) set_focus_mode(true);
     }
 }
@@ -264,6 +266,8 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
             restore_held();
         } else if (wparam == kAwakeTimer) {
             update_awake();
+        } else if (wparam == kAttachedTimer) {
+            on_attached_timer();
         } else if (wparam == kFullScreenTimer) {
             on_full_screen_timer();
         } else if (wparam == kLightTimer) {

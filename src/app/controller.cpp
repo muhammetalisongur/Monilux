@@ -741,6 +741,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         log_event("displays changed");
         monitors_.displays_changed();
         layers_.displays_changed();
+        watch_attached();
         details_.clear();
         details_requested_ = false;
         details_ready_ = false;

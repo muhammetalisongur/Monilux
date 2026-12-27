@@ -143,6 +143,10 @@ the sun (dawn, sunrise, solar noon, golden hour, sunset start, sunset, dusk, nig
 clock time, and holds one level or one per monitor. The morning and the evening can each be
 moved by up to three hours. A level is applied once when its entry starts, at once or over
 three seconds, so manual changes stay until the next one. Sun entries wait for a location.
+An entry is for every day, for workdays (Monday to Friday) or for the weekend; the last one that started
+counts, however many days ago. The schedule can wait for an hour, three, until tomorrow or until it is
+resumed, from the panel, the menu or the settings; this survives a restart, and what fell due is applied
+afterwards.
 Times are shown the way Windows shows them, with 12 or 24 hours, and stored as `HH:MM`. They are
 local time; a changed clock or time zone is noticed at once.
 
@@ -183,10 +187,28 @@ Automatic changes pause while a full-screen application is in front (can be turn
 Brought up by a program, a profile can keep to the screen the program is on (clones included).
 A window dragged to another screen gives the first one its values back.
 
+A profile can belong to a set of monitors, the ones attached when it was chosen. Eight seconds after
+Windows reports a change the set is compared with the last one, also at start; if it is another one and
+has a profile, that is applied once, as if chosen by hand. Screens that are only dark or switched off by
+Monilux do not count as unplugged.
+
 ### Focus mode and breaks
 Focus mode keeps the screen with the window in front bright and dims the others; it follows
 foreground changes reported by Windows. The break reminder is one timer and one notification,
 skipped after five minutes away and during a full screen. Both are off by default.
+
+### Presentation mode
+Raises what is darker than the chosen level, keeps the screens on, and holds back the schedule, automatic
+profiles, idle dimming and the break reminder. At the end every monitor goes back to what it had, unless
+it was changed by hand meanwhile. It ends with Monilux, and focus mode ends it.
+
+### Cleaning the screens
+Black windows over every screen and a keyboard hook that swallows key presses, for 30 seconds to two
+minutes. A button on the main screen ends it. The hook exists only then; without the timer that ends it
+there is no hook. Windows keeps Ctrl+Alt+Del and Win+L.
+
+### Undo
+What the sliders, the wheel or the keys changed can be taken back with a button in the panel or Ctrl+Z.
 
 ### Order of the monitors
 A card of the panel is taken by its name and carried up or down; the others make room. Ctrl with the

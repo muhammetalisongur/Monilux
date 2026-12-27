@@ -64,6 +64,17 @@ void add_profile_app(Settings& settings, int id, std::string_view program);
 void remove_profile_app(Settings& settings, int id, std::string_view program);
 std::optional<int> profile_for_app(const Settings& settings, std::string_view program);
 bool any_profile_apps(const Settings& settings);
+// The monitors, by id, that bring a profile up once they are the ones attached. A set has one
+// profile: given to another it moves there. Empty: none.
+std::vector<std::string> monitor_set(std::vector<std::string> ids);  // in order, each once
+std::vector<std::string> profile_set(const Settings& settings, int id);
+void set_profile_set(Settings& settings, int id, const std::vector<std::string>& monitors);
+std::optional<int> profile_for_set(const Settings& settings, const std::vector<std::string>& monitors);
+bool any_profile_set(const Settings& settings);
+// The set seen last, so that a change while Monilux was closed is noticed too.
+std::vector<std::string> attached_set(const Settings& settings);
+void set_attached_set(Settings& settings, const std::vector<std::string>& monitors);
+
 // Brought up by a program, it changes only the screen the program is on.
 bool profile_here_only(const Settings& settings, int id);
 bool any_profile_here_only(const Settings& settings);

@@ -22,6 +22,23 @@ std::string lower(std::string_view text) {
     return result;
 }
 
+// '|' cannot be part of a device path either.
+std::string joined(const std::vector<std::string>& parts) {
+    std::string text;
+    for (const std::string& part : parts) text += (text.empty() ? "" : "|") + part;
+    return text;
+}
+
+std::vector<std::string> split(const std::string& text) {
+    std::vector<std::string> parts;
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = std::min(text.find('|', at), text.size());
+        if (end > at) parts.push_back(text.substr(at, end - at));
+        at = end + 1;
+    }
+    return parts;
+}
+
 // '|' cannot be part of a file name.
 void store_apps(Settings& settings, int id, const std::vector<std::string>& apps) {
     std::string text;
@@ -228,6 +245,42 @@ std::optional<int> profile_for_app(const Settings& settings, std::string_view pr
 bool any_profile_apps(const Settings& settings) {
     const auto ids = profile_ids(settings);
     return std::any_of(ids.begin(), ids.end(), [&](int id) { return !settings.get(profile_section(id), "apps").empty(); });
+}
+
+std::vector<std::string> monitor_set(std::vector<std::string> ids) {
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    return ids;
+}
+
+std::vector<std::string> profile_set(const Settings& settings, int id) { return split(settings.get(profile_section(id), "attached")); }
+
+void set_profile_set(Settings& settings, int id, const std::vector<std::string>& monitors) {
+    const auto wanted = monitor_set(monitors);
+    for (const int other : profile_ids(settings)) {
+        if (other != id && !wanted.empty() && profile_set(settings, other) == wanted) settings.set(profile_section(other), "attached", "");
+    }
+    settings.set(profile_section(id), "attached", joined(wanted));
+}
+
+std::optional<int> profile_for_set(const Settings& settings, const std::vector<std::string>& monitors) {
+    const auto wanted = monitor_set(monitors);
+    if (wanted.empty()) return std::nullopt;
+    for (const int id : profile_ids(settings)) {
+        if (profile_set(settings, id) == wanted) return id;
+    }
+    return std::nullopt;
+}
+
+bool any_profile_set(const Settings& settings) {
+    const auto ids = profile_ids(settings);
+    return std::any_of(ids.begin(), ids.end(), [&](int id) { return !settings.get(profile_section(id), "attached").empty(); });
+}
+
+std::vector<std::string> attached_set(const Settings& settings) { return split(settings.get("profiles", "attached")); }
+
+void set_attached_set(Settings& settings, const std::vector<std::string>& monitors) {
+    settings.set("profiles", "attached", joined(monitor_set(monitors)));
 }
 
 bool profile_here_only(const Settings& settings, int id) {
