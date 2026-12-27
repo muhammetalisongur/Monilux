@@ -72,9 +72,12 @@ Rect pair_rect(const RowShapes& rows, int row) {
     return {kRight - kPairSize, r.top + 9, kRight, r.top + 9 + kPairSize};
 }
 
+// The buttons of a line share its width, so that a line that is not full leaves room for longer words.
 Rect choice_rect(const RowShapes& rows, int row, int choice) {
     const Rect r = row_rect(rows, row);
-    const int width = (kWidth - 2 * kPadding - (kChoicesPerLine - 1) * kChoiceGap) / kChoicesPerLine;
+    const int before = choice / kChoicesPerLine * kChoicesPerLine;
+    const int in_line = std::clamp(rows[row].count - before, 1, kChoicesPerLine);
+    const int width = (kWidth - 2 * kPadding - (in_line - 1) * kChoiceGap) / in_line;
     const int left = kPadding + choice % kChoicesPerLine * (width + kChoiceGap);
     const int top = r.top + 4 + choice / kChoicesPerLine * (kChoiceHeight + kChoiceGap);
     return {left, top, left + width, top + kChoiceHeight};

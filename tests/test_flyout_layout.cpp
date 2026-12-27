@@ -121,3 +121,19 @@ TEST_CASE("a carried card takes the place it was brought to") {
     CHECK(carry_card(heights, 0, 9999).place == 2);
     CHECK(carry_card({72}, 0, 500).place == 0);
 }
+
+TEST_CASE("the buttons of a card's last line share its width") {
+    const auto width = [](int count, int choice) {
+        const RowShapes rows{{RowShape::Kind::choices, count, true}};
+        const Rect r = choice_rect(rows, 0, choice);
+        const Rect card = row_rect(rows, 0);
+        CHECK(r.left > card.left);
+        CHECK(r.right < card.right);
+        return r.right - r.left;
+    };
+    CHECK(width(1, 0) > 2 * width(2, 0));
+    CHECK(width(2, 0) == width(2, 1));
+    CHECK(width(2, 0) > width(3, 0));
+    CHECK(width(4, 0) == width(3, 0));  // a full line keeps its three equal buttons
+    CHECK(width(4, 3) == width(1, 0));
+}
