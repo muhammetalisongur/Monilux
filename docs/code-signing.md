@@ -2,7 +2,7 @@
 
 **Releases are not signed yet.** Windows may therefore warn about an unknown publisher; compare the
 download with `SHA256SUMS.txt` on the release page. An application to the
-[SignPath Foundation](https://signpath.org) is being prepared.
+[SignPath Foundation](https://signpath.org) has been submitted.
 
 - Releases are built on GitHub from the source in this repository, by the
   [build workflow](../.github/workflows/build.yml). Nothing built elsewhere is published.
