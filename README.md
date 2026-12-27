@@ -80,7 +80,7 @@ ctest --preset release
 ```
 
 The program is `build\Release\Monilux.exe`; it needs no runtime to be installed.
-`tools\package.ps1 -Version 0.1.0` makes the installer and the zip; it needs
+`tools\package.ps1 -Version 1.0.0` makes the installer and the zip; it needs
 [NSIS](https://nsis.sourceforge.io). How it all works is in [docs/design.md](docs/design.md).
 
 ## Privacy
