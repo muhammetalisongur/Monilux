@@ -73,7 +73,7 @@ void Controller::stop_events() {
     WTSUnRegisterSessionNotification(window_);
     keys_.reset();
     end_idle();
-    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer, kLightTimer, kAwakeTimer, kFullScreenTimer}) KillTimer(window_, timer);
+    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer, kLightTimer, kAwakeTimer, kFullScreenTimer, kWarmthTimer}) KillTimer(window_, timer);
 }
 
 // With a panel in use Windows moves it itself and its events bring the others along.
@@ -270,6 +270,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
             on_attached_timer();
         } else if (wparam == kFullScreenTimer) {
             on_full_screen_timer();
+        } else if (wparam == kWarmthTimer) {
+            end_preview();
+            sync_warmth();
         } else if (wparam == kLightTimer) {
             apply_light();
         } else if (wparam == kRampTimer) {

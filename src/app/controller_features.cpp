@@ -83,6 +83,7 @@ void Controller::features_changed() {
     apply_key_settings();
     watch_programs();
     run_schedule();
+    sync_warmth();
     flyout_.update(rows(), linked_);
 }
 

@@ -30,6 +30,11 @@ std::string export_settings(Settings settings) {
     settings.set("update", "day", "");
     settings.set("awake", "mode", "");
     settings.set("awake", "until", "");
+    // What the monitors of this computer were before the night light.
+    settings.set("night", "warm", "");
+    for (const std::string& section : settings.sections()) {
+        if (section.starts_with(kMonitor)) settings.set(section, "gains", "");
+    }
     return settings.serialize();
 }
 

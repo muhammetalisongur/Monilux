@@ -32,10 +32,12 @@
 namespace monilux {
 
 inline constexpr UINT kSearchMessage = WM_APP + 13;
+inline constexpr UINT kColoursMessage = WM_APP + 27;  // WPARAM: MonitorService::Colours, LPARAM: std::wstring*, the monitor
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
 inline constexpr UINT kUpdateMessage = WM_APP + 16;
 inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8, kBreakTimer = 9, kLightTimer = 10,
-                          kAwakeTimer = 11, kFullScreenTimer = 12, kAttachedTimer = 13;
+                          kAwakeTimer = 11, kFullScreenTimer = 12, kAttachedTimer = 13, kWarmthTimer = 14;
+inline constexpr int kMostReads = 4;  // of what a monitor can do: then it has nothing to say
 inline constexpr int kAwakeMinutes[] = {30, 60, 120, 240};  // offered in the menu
 inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
@@ -194,11 +196,10 @@ private:
     CommandResult run_command(const std::vector<std::string>& arguments, std::string& answer);
 
     // controller_features.cpp
-    bool has(Feature feature) const { return feature_on(settings_, feature) && !night_out_of_reach(feature); }
+    bool has(Feature feature) const { return feature_on(settings_, feature); }
     void features_page(std::vector<Item>& items);
     void features_changed();  // stops or starts what depends on them
     // controller_ambient.cpp
-    static bool night_out_of_reach(Feature feature);  // a package cannot switch the night light
     bool feature_possible(Feature feature) const;  // this computer has what it needs
     bool light_on() const;
     void watch_room_light();
@@ -210,6 +211,20 @@ private:
     void battery_row(std::vector<Item>& items);
     std::optional<int> game_profile() const;  // the one that comes up with any game
     void game_row(std::vector<Item>& items);
+    // controller_warmth.cpp
+    bool warm_by_monitors() const;  // the night light: by their colours, not by Windows
+    bool night_possible() const;    // in a package it takes a monitor that can change its colours
+    int warmth() const;
+    std::optional<bool> night_on() const;
+    bool switch_night(bool on);
+    void end_preview();
+    void sync_warmth();
+    void load_colours();
+    void read_details();
+    void on_colours(const std::wstring& id, MonitorService::Colours outcome);
+    void give_colours_back();
+    void choose_night_source(bool monitors);
+    void warmth_rows(std::vector<Item>& items, bool joined);
     // controller_awake.cpp
     void update_awake();
     void watch_awake_programs();
@@ -385,6 +400,9 @@ private:
     std::vector<std::wstring> expanded_;  // monitors with their further sliders in the flyout
     bool details_requested_ = false;
     bool details_ready_ = false;  // the answer is in, even if it is empty
+    bool colours_asked_ = false, details_have_colours_ = false;  // read only for the night light
+    std::map<std::wstring, int> warmed_;  // monitors made warmer, and how much
+    bool preview_warmth_ = false;
     int details_reads_ = 0;       // some monitors only answer the second time
     // The last reset to factory values: what it is about, what became of it, what was there.
     std::wstring factory_monitor_;

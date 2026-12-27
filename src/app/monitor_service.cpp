@@ -12,6 +12,13 @@
 #include "core/vcp.h"
 
 namespace monilux {
+namespace {
+
+constexpr DWORD kPresetMs = 400;  // a monitor takes this long to change its colour preset
+constexpr DWORD kSettleMs = 1500;  // and this long to load what it kept for that preset, over what was sent
+constexpr int kWriteTries = 3;
+
+}  // namespace
 
 MonitorService::MonitorService(HWND window, UINT message) : window_(window), message_(message) {
     worker_.post("com", [this] {
@@ -36,16 +43,21 @@ void MonitorService::refresh() {
     worker_.post("refresh", [this] { read_all(); });
 }
 
-void MonitorService::read_details(UINT message) {
-    worker_.post("details", [this, message] {
+void MonitorService::read_details(UINT message, bool colours) {
+    worker_.post("details", [this, message, colours] {
         open_ddc();
         auto result = std::make_unique<std::vector<MonitorDetails>>();
         for (const Display& display : active_displays()) {
             if (display.internal) continue;
             auto known = capabilities_.find(display.id);
             if (known == capabilities_.end()) {
-                const std::string text = ddc_.capabilities(display.id);
+                std::string text = ddc_.capabilities(display.id);
                 auto parsed = parse_capabilities(text);
+                if (!parsed && colours) {  // needed now, not when the user looks
+                    Sleep(kSettleMs);
+                    text = ddc_.capabilities(display.id);
+                    parsed = parse_capabilities(text);
+                }
                 if (!parsed) {
                     log_event("capabilities unreadable, " + std::to_string(text.size()) + " characters");
                     continue;
@@ -68,6 +80,15 @@ void MonitorService::read_details(UINT message) {
             details.volume = percent(vcp::kVolume);
             if (supports.supports(vcp::kMute)) {
                 if (const auto value = ddc_.get(display.id, vcp::kMute)) details.muted = (value->current & 0xFF) == 1;
+            }
+            details.colours_read = colours;
+            if (colours && supports.supports(vcp::kRed) && supports.supports(vcp::kGreen) && supports.supports(vcp::kBlue)) {
+                const auto red = ddc_.get(display.id, vcp::kRed), green = ddc_.get(display.id, vcp::kGreen), blue = ddc_.get(display.id, vcp::kBlue);
+                const auto preset = supports.supports(vcp::kPreset) ? ddc_.get(display.id, vcp::kPreset) : std::nullopt;
+                if (red && green && blue && green->current && blue->current) {
+                    details.gains = Gains{preset ? preset->current & 0xFF : 0, red->current, green->current, blue->current};
+                }
+                details.colours_missed = !red || !green || !blue;
             }
             details.power = power_support(supports);
             details.reset = factory_reset_code(supports).value_or(0);
@@ -94,6 +115,75 @@ void MonitorService::set_feature(const std::wstring& id, std::uint8_t code, int 
             known = feature_maximum_.emplace(id + static_cast<wchar_t>(code), value->maximum).first;
         }
         ddc_.set(id, code, from_percent(percent, known->second));
+    });
+}
+
+bool MonitorService::write_gains(const std::wstring& id, const Gains& gains) {
+    const bool red = ddc_.set(id, vcp::kRed, gains.red), green = ddc_.set(id, vcp::kGreen, gains.green);
+    return ddc_.set(id, vcp::kBlue, gains.blue) && red && green;
+}
+
+void MonitorService::tell_colours(const std::wstring& id, Colours outcome, UINT message) {
+    if (!message) return;
+    auto name = std::make_unique<std::wstring>(id);
+    if (PostMessageW(window_, message, static_cast<WPARAM>(outcome), reinterpret_cast<LPARAM>(name.get()))) name.release();
+}
+
+void MonitorService::set_gains(const std::wstring& id, const Gains& gains, bool back, UINT message) {
+    worker_.post("gains:" + std::to_string(std::hash<std::wstring>{}(id)), [this, id, gains, back, message] {
+        open_ddc();
+        if (!back) {
+            if (!warm_.contains(id)) {
+                auto [entry, added] = warming_.try_emplace(id);
+                Warming& warming = entry->second;
+                if (added) {
+                    warming.green = ddc_.get(id, vcp::kGreen);
+                    warming.blue = ddc_.get(id, vcp::kBlue);
+                }
+                warming.wanted = gains;
+                warming.tries = kWriteTries;
+                warming.at = GetTickCount64();
+                check_gains(id, message);
+            }
+            write_gains(id, gains);  // one that is warm already needs no look: a slider must not wait
+            return;
+        }
+        warm_.erase(id);
+        warming_.erase(id);
+        for (int tries = kWriteTries; tries > 0; --tries) {
+            const bool sent = write_gains(id, gains);
+            Sleep(kPresetMs);  // the change of a colour may still be moving it to another preset
+            const auto preset = gains.preset ? ddc_.get(id, vcp::kPreset) : std::nullopt;
+            if (preset && (preset->current & 0xFF) != gains.preset && !ddc_.set(id, vcp::kPreset, gains.preset)) continue;
+            const auto green = ddc_.get(id, vcp::kGreen), blue = ddc_.get(id, vcp::kBlue);
+            if (sent && green && blue && green->current == gains.green && blue->current == gains.blue) return tell_colours(id, Colours::back, message);
+        }
+        tell_colours(id, Colours::lost, message);
+    });
+}
+
+// Behind the writes for the other monitors, so that they all change together. What is sent while
+// a monitor moves to another preset can be lost: it is sent again then.
+void MonitorService::check_gains(const std::wstring& id, UINT message) {
+    worker_.post("gains-check:" + std::to_string(std::hash<std::wstring>{}(id)), [this, id, message] {
+        const auto found = warming_.find(id);
+        if (found == warming_.end()) return;  // has its own colours again
+        Warming& warming = found->second;
+        if (const ULONGLONG passed = GetTickCount64() - warming.at; passed < kSettleMs) Sleep(static_cast<DWORD>(kSettleMs - passed));
+        const auto green = ddc_.get(id, vcp::kGreen), blue = ddc_.get(id, vcp::kBlue);
+        if (green && blue && green->current == warming.wanted.green && blue->current == warming.wanted.blue) {
+            warm_.insert(id);
+            warming_.erase(found);
+            return;
+        }
+        if (--warming.tries > 0) {
+            write_gains(id, warming.wanted);
+            warming.at = GetTickCount64();
+            return check_gains(id, message);
+        }
+        const bool same = green && blue && warming.green && warming.blue && green->current == warming.green->current && blue->current == warming.blue->current;
+        warming_.erase(found);
+        if (same) tell_colours(id, Colours::refused, message);
     });
 }
 
@@ -148,6 +238,8 @@ void MonitorService::try_full_off(const std::wstring& id, UINT message) {
 void MonitorService::factory_reset(const std::wstring& id, std::uint8_t code, UINT message) {
     worker_.post("factory", [this, id, code, message] {
         open_ddc();
+        warm_.erase(id);
+        warming_.erase(id);
         auto result = std::make_unique<FactoryResult>();
         result->id = id;
         result->accepted = ddc_.set(id, code, 1);
@@ -173,6 +265,8 @@ void MonitorService::displays_changed() {
     worker_.post("displays", [this] {
         ddc_.close();
         open_ = false;
+        warm_.clear();
+        warming_.clear();
     });
 }
 

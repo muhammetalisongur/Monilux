@@ -4,10 +4,12 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "core/vcp.h"
+#include "core/warmth.h"
 #include "core/worker.h"
 #include "platform/ddc.h"
 #include "platform/panel.h"
@@ -33,6 +35,9 @@ struct MonitorDetails {
     std::vector<std::uint8_t> inputs;
     std::string power;  // power_support()
     std::string capabilities;  // as the monitor wrote them, for diagnostics
+    bool colours_read = false;   // asked for its colours; without `gains` it has none to change
+    std::optional<Gains> gains;
+    bool colours_missed = false;  // it has them but did not answer
     std::uint8_t reset = 0;  // factory_reset_code(), 0 when it has none
 };
 
@@ -60,7 +65,12 @@ public:
     void refresh();
     void set_brightness(const std::wstring& id, bool internal, int percent);
     // Posts `message` with a std::vector<MonitorDetails>* in LPARAM.
-    void read_details(UINT message);
+    // Its colours take longer and are read only where they are needed.
+    void read_details(UINT message, bool colours);
+    // `back`: its own colours, with the preset they belong to. Posts `message`, unless it is 0, with a
+    // std::wstring* (the id) in LPARAM and what became of it in WPARAM.
+    enum class Colours { back, refused, lost };  // refused: some answer yes and change nothing; lost: not back yet
+    void set_gains(const std::wstring& id, const Gains& gains, bool back, UINT message);
     void set_feature(const std::wstring& id, std::uint8_t code, int percent);  // contrast, volume
     void set_raw(const std::wstring& id, std::uint8_t code, std::uint32_t value);  // mute, input
     // Any code, as the user wrote it. Posts `message`, unless it is 0: WPARAM accepted, LPARAM the value read back or -1.
@@ -95,6 +105,17 @@ private:
     std::map<std::wstring, std::uint32_t> maximum_;
     std::map<std::wstring, std::uint32_t> feature_maximum_;  // key: id + code
     std::map<std::wstring, Capabilities> capabilities_;
+    std::set<std::wstring> warm_;  // seen to have taken warmer colours
+    struct Warming {  // told to, not seen yet
+        std::optional<VcpValue> green, blue;  // before
+        Gains wanted;
+        int tries = 0;
+        ULONGLONG at = 0;
+    };
+    std::map<std::wstring, Warming> warming_;
+    bool write_gains(const std::wstring& id, const Gains& gains);
+    void check_gains(const std::wstring& id, UINT message);
+    void tell_colours(const std::wstring& id, Colours outcome, UINT message);
     std::map<std::wstring, std::uint32_t> off_values_;
     bool open_ = false;
     bool com_ = false;

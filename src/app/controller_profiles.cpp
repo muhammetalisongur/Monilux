@@ -139,7 +139,7 @@ void Controller::apply_profile(int id, bool hold) {
     pending_hold_ = true;
     details_requested_ = true;
     refresh();
-    monitors_.read_details(kDetailsMessage);  // answered after the refresh
+    read_details();  // answered after the refresh
 }
 
 void Controller::cancel_pending() { pending_profile_ = 0; }
@@ -202,7 +202,7 @@ void Controller::apply_now(int id, bool hold) {
             if (kept == held_->monitors.end()) held_->monitors.emplace_back(monitor.id, back);
             else keep_first(kept->second, back);
         }
-        if (!night.empty() && !held_->night) held_->night = night_light();
+        if (!night.empty() && !held_->night) held_->night = night_on();
         if (!theme.empty() && !held_->light) held_->light = light_theme();
     }
 
@@ -223,7 +223,8 @@ void Controller::apply_now(int id, bool hold) {
     if (!plan.sleep.empty()) monitors_.set_profile_power({}, plan.sleep);
     if (levels) move_panel(linked_level());
     if (focus_) focus_on(focused_);  // dims the others again, over the new levels
-    if (night == "on" || night == "off") set_night_light(night == "on");
+    if (night == "on" || night == "off") switch_night(night == "on");
+    else sync_warmth();  // those it woke up
     if (theme == "light" || theme == "dark") show_theme(theme == "light");
 
     active_profile_ = id;
@@ -243,7 +244,10 @@ void Controller::changed_by_hand(const std::vector<std::wstring>& ids) {
         std::erase_if(before_focus_, [&](const auto& entry) { return entry.first == id; });
         if (std::erase(profile_off_, id)) wake.push_back(id);
     }
-    if (!wake.empty()) monitors_.set_profile_power(wake, {});
+    if (!wake.empty()) {
+        monitors_.set_profile_power(wake, {});
+        sync_warmth();  // left alone while they were off
+    }
     active_profile_ = 0;
 }
 
@@ -292,7 +296,7 @@ void Controller::restore_held() {
     }
     if (levels) move_panel(linked_level());
     if (focus_) focus_on(focused_);
-    if (held.night && night_light() != held.night) set_night_light(*held.night);
+    if (held.night && night_on() != held.night) switch_night(*held.night);
     if (held.light && light_theme() != *held.light) show_theme(*held.light);
     update_icon();
     flyout_.update(rows(), linked_);
@@ -393,7 +397,7 @@ void Controller::profiles_page(std::vector<Item>& items) {
     // Contrast, volume and inputs have to be known to be kept.
     if (!details_requested_) {
         details_requested_ = true;
-        monitors_.read_details(kDetailsMessage);
+        read_details();
     }
     const auto ids = profile_ids(settings_);
     const auto add = [this, &items] {

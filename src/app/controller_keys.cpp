@@ -94,6 +94,7 @@ void Controller::toggle_power(const std::vector<std::wstring>& ids) {
     // The key decides about these now, not a profile.
     std::erase_if(profile_off_, [&](const std::wstring& id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); });
     monitors_.toggle_power(ids);
+    sync_warmth();
 }
 
 void Controller::run_shortcut(const Shortcut& shortcut) {
@@ -144,9 +145,9 @@ bool Controller::run_step(const ShortcutStep& step) {
         toggle_power(all_switched_);
         return false;
     case Action::night: {
-        const auto now = night_light();
-        if (step.amount != 0) set_night_light(step.amount == 1);
-        else if (now) set_night_light(!*now);
+        const auto now = night_on();
+        if (step.amount != 0) switch_night(step.amount == 1);
+        else if (now) switch_night(!*now);
         return false;
     }
     case Action::theme:

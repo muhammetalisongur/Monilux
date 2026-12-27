@@ -7,7 +7,6 @@
 #include "core/event_log.h"
 #include "core/ambient.h"
 #include "platform/light_sensor.h"
-#include "platform/package.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -19,12 +18,7 @@ constexpr int kDark = 30, kBright = 100;
 
 }  // namespace
 
-bool Controller::night_out_of_reach(Feature feature) {
-    return (feature == Feature::night_light || feature == Feature::menu_night) && is_packaged();
-}
-
 bool Controller::feature_possible(Feature feature) const {
-    if (night_out_of_reach(feature)) return false;
     if (feature == Feature::light_sensor) return has_light_sensor();
     if (feature == Feature::battery) return has_battery();
     return true;

@@ -122,6 +122,9 @@ void Controller::on_factory_reset(std::unique_ptr<FactoryResult> result) {
     settings_.set(own, "max", "");
     settings_.set(own, "match_at", "");
     settings_.set(own, "match_level", "");
+    settings_.set(own, "gains", "");  // its colours are the factory ones now
+    warmed_.erase(result->id);
+    if (details_have_colours_) load_colours();
     gate_.changed();
     for (MonitorState& monitor : state_.monitors) {
         if (monitor.id == result->id && result->brightness) monitor.percent = *result->brightness;

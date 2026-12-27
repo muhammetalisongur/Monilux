@@ -37,6 +37,7 @@ add_library(monilux_core STATIC
     src/core/tween.cpp
     src/core/vcp.cpp
     src/core/version.cpp
+    src/core/warmth.cpp
     src/core/welcome_scene.cpp
     src/core/worker.cpp)
 target_include_directories(monilux_core PUBLIC src)
@@ -79,6 +80,7 @@ add_executable(Monilux WIN32
     src/platform/light_sensor.cpp
     src/app/controller_commands.cpp
     src/app/controller_transfer.cpp
+    src/app/controller_warmth.cpp
     src/app/controller_diagnostics.cpp
     src/app/command_client.cpp
     src/platform/files.cpp
@@ -160,6 +162,7 @@ add_executable(monilux_tests
     tests/test_tween.cpp
     tests/test_vcp.cpp
     tests/test_version.cpp
+    tests/test_warmth.cpp
     tests/test_welcome_scene.cpp
     tests/test_worker.cpp)
 target_link_libraries(monilux_tests PRIVATE monilux_core)

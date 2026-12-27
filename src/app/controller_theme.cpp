@@ -51,12 +51,13 @@ std::optional<DayNight> Controller::day_night() const {
 // manual change stays until then. Returns the seconds until it wants to look again.
 std::int64_t Controller::apply_appearance() {
     const auto now = day_night();
+    sync_warmth();
     if (!now) return apply_theme(std::nullopt), 6 * 3600;
     if (!locked_) {
         const std::string phase = now->night ? "night" : "day";
         if (!now->night && settings_.get_int("night", "skip", 0)) store("night", "skip", "0");
         if (night_follows() && settings_.get("night", "applied") != phase) {
-            if (set_night_light(now->night && !settings_.get_int("night", "skip", 0))) store("night", "applied", phase);
+            if (switch_night(now->night && !settings_.get_int("night", "skip", 0))) store("night", "applied", phase);
         }
     }
     apply_theme(now->night);
@@ -138,6 +139,11 @@ void Controller::day_night_rows(std::vector<Item>& items) {
         };
         time(L"daynight.day", "day_from", "day", "07:00");
         time(L"daynight.night", "night_from", "night", "19:00");
+        if (!day_night()) {
+            Item same = make(Item::Kind::note, L"daynight.same", tr("same_times"));
+            same.joined = true;
+            items.push_back(same);
+        }
     } else {
         location_rows(items);
     }
@@ -164,9 +170,9 @@ void Controller::theme_page(std::vector<Item>& items) {
         if (mode != "leave" && has(Feature::wallpaper)) wallpaper_rows(items);
     }
 
-    if (!has(Feature::night_light)) {
-        // not asked for
-    } else if (!night_light()) {
+    if (!has(Feature::night_light) || !night_possible()) {
+        // not asked for, or only by Windows itself
+    } else if (!night_on()) {
         items.push_back(make(Item::Kind::note, L"night.unknown", tr("night_unknown")));
     } else {
         Item follow = make(Item::Kind::toggle, L"night.follow", tr("night_light"));
@@ -176,6 +182,7 @@ void Controller::theme_page(std::vector<Item>& items) {
         follow.toggled = [this, again](bool on) {
             store("night", "follow", on ? "1" : "0");
             store("night", "skip", "0");
+            if (!on && warm_by_monitors()) switch_night(false);
             again();
         };
         items.push_back(follow);
@@ -188,15 +195,9 @@ void Controller::theme_page(std::vector<Item>& items) {
         }
     }
 
-    if (const auto strength = night_light_strength(); strength && has(Feature::night_light)) {
-        Item warmth = make(Item::Kind::slider, L"night.strength", tr("night_strength"));
-        warmth.joined = night_light().has_value();
-        warmth.level = *strength;
-        warmth.changed = [](int percent) { set_night_light_strength(percent); };
-        items.push_back(warmth);
-    }
+    if (has(Feature::night_light)) warmth_rows(items, night_on().has_value());
 
-    if ((has(Feature::theme) && mode == "auto") || night_follows()) day_night_rows(items);
+    if ((has(Feature::theme) && mode == "auto") || (night_follows() && night_possible())) day_night_rows(items);
 }
 
 void Controller::choose_wallpaper(bool light) {

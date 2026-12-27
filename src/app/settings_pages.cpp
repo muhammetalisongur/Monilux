@@ -388,7 +388,7 @@ void Controller::detail_rows(std::vector<Item>& items, const MonitorState& monit
     }
     if (!details_requested_) {
         details_requested_ = true;
-        monitors_.read_details(kDetailsMessage);
+        read_details();
     }
     if (!details) {
         if (details_.empty()) items.push_back(row(Item::Kind::note, L"reading", "refreshing"));

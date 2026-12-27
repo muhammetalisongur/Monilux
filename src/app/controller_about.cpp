@@ -78,6 +78,7 @@ void Controller::replace_settings(const Settings& next) {
     battery_wanted_ = false;
     restore_held();
     wake_profile_screens();
+    give_colours_back();
     backup_settings();
     settings_ = next;
     save_settings(settings_);

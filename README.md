@@ -38,7 +38,8 @@ and adapters do not pass it through; those can still be dimmed.
 **By itself**
 - A schedule by the sun or the clock, for every day, workdays or the weekend, at once or too slowly
   to notice. It can wait for an hour, or until tomorrow.
-- Night light with its warmth, light and dark theme, and a picture or slideshow for each.
+- Night light by Windows or by the colours of the monitors themselves, light and dark theme, and a
+  picture or slideshow for each.
 - Idle dimming that leaves films, calls and full-screen programs alone.
 - The light in the room, where the computer has a sensor.
 

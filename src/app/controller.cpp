@@ -166,6 +166,7 @@ void Controller::shut_down() {
     // Nobody is left to wake them later.
     if (!profile_off_.empty()) monitors_.set_profile_power(profile_off_, {});
     profile_off_.clear();
+    give_colours_back();
 }
 
 Controller::~Controller() {
@@ -375,7 +376,7 @@ void Controller::choose_in_card(const std::wstring& id, int choice) {
 void Controller::load_details() {
     if (details_requested_) return;
     details_requested_ = true;
-    monitors_.read_details(kDetailsMessage);
+    read_details();
 }
 
 // Some monitors do not answer the first time, for example while they wake up.
@@ -433,8 +434,11 @@ void Controller::apply_monitor_settings() {
 void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details) {
     details_ = std::move(*details);
     details_ready_ = true;
-    constexpr int kMostReads = 4;  // then it has nothing to say
+    details_have_colours_ = std::any_of(details_.begin(), details_.end(), [](const MonitorDetails& found) { return found.colours_read; }) || details_.empty();
+    colours_asked_ = false;
     if (++details_reads_ < kMostReads && details_missing()) details_requested_ = false;  // asked again when next needed
+    const bool missed = std::any_of(details_.begin(), details_.end(), [](const MonitorDetails& found) { return found.colours_missed; });
+    if (details_reads_ < kMostReads && (missed || (warm_by_monitors() && details_missing()))) load_colours();
     bool learned = false;  // kept: the lock key has no time to ask
     for (const MonitorDetails& found : details_) {
         const std::string section = monitor_section(found.id);
@@ -446,6 +450,7 @@ void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details
         save_settings(settings_);
         apply_monitor_settings();
     }
+    sync_warmth();
     if (const int id = std::exchange(pending_profile_, 0)) apply_now(id, pending_hold_);
     settings_window_.refresh();
     flyout_.update(rows(), linked_);
@@ -571,6 +576,8 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     if (!dimmed_ && !before_idle_.empty()) restore_idle();  // one that was still waking up then
     // While dimmed the values read back are the dimmed ones: that is what they are.
     synced_at_ = GetTickCount64();
+    // One that did not answer while the others were made warmer.
+    if (warm_by_monitors() && night_on().value_or(false) && details_ready_ && details_reads_ < kMostReads && details_missing()) load_colours();
     update_icon();
     flyout_.update(rows(), linked_);
     flyout_.set_busy(false);
@@ -692,6 +699,9 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kSnapshotMessage:
         on_snapshot(std::unique_ptr<Snapshot>(reinterpret_cast<Snapshot*>(lparam)));
         return true;
+    case kColoursMessage:
+        on_colours(*std::unique_ptr<std::wstring>(reinterpret_cast<std::wstring*>(lparam)), static_cast<MonitorService::Colours>(wparam));
+        return true;
     case kDetailsMessage:
         on_details(std::unique_ptr<std::vector<MonitorDetails>>(reinterpret_cast<std::vector<MonitorDetails>*>(lparam)));
         return true;
@@ -753,6 +763,8 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         details_.clear();
         details_requested_ = false;
         details_ready_ = false;
+        warmed_.clear();
+        colours_asked_ = false;
         details_reads_ = 0;
         cancel_ramp();
         gate_.changed();
