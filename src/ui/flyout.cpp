@@ -28,6 +28,7 @@ constexpr std::uint32_t kHoverMs = 120;
 constexpr std::uint32_t kOpenMs = 250;
 constexpr std::uint32_t kCloseMs = 167;
 constexpr UINT kSlideMessage = WM_APP + 1;
+constexpr UINT kPressMessage = WM_APP + 2;  // WPARAM: a button to press once the caller has been answered
 constexpr std::uint32_t kTurnMs = 600;
 constexpr std::uint32_t kMinBusyMs = kTurnMs;      // one whole turn
 constexpr std::uint32_t kDoneMs = 1200;
@@ -702,7 +703,8 @@ std::vector<AccessNode> Flyout::access_nodes() const {
 
 void Flyout::access_invoke(const std::wstring& id) {
     const int number = static_cast<int>(std::wcstol(id.c_str() + id.find(L':') + 1, nullptr, 10));
-    if (id.starts_with(L"button:") && number >= 0 && number < buttons()) press(number);
+    // One of them opens a menu, and a screen reader must not wait until that is closed.
+    if (id.starts_with(L"button:") && number >= 0 && number < buttons()) PostMessageW(window_, kPressMessage, number, 0);
     if (id.starts_with(L"choice:")) press(number);
     if (id.starts_with(L"more:") && number >= 0 && number < rows()) press(buttons() + number);
     if (id.starts_with(L"pair:") && number >= 0 && number < rows()) press(pair_control(number) - rows());
@@ -991,6 +993,9 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         frame();
         return 0;
     }
+    case kPressMessage:
+        if (static_cast<int>(wparam) < buttons()) press(static_cast<int>(wparam));
+        return 0;
     case kSlideMessage:
         pacing_ = false;
         if (FAILED(DwmFlush())) Sleep(kFrameMs);

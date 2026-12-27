@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <chrono>
 #include <iterator>
+#include <string_view>
+#include <utility>
 
 #include "app/language.h"
 #include "core/clock_schedule.h"
@@ -197,6 +199,18 @@ void Controller::theme_page(std::vector<Item>& items) {
     if ((has(Feature::theme) && mode == "auto") || night_follows()) day_night_rows(items);
 }
 
+void Controller::choose_wallpaper(bool light) {
+    if (std::exchange(transferring_, true)) return;  // a dialog is open already
+    const bool slides = settings_.get("wallpaper", "mode") == "slides";
+    const HWND owner = settings_window_.handle();
+    const std::wstring chosen = slides ? choose_folder(owner) : choose_picture(owner);
+    transferring_ = false;
+    if (chosen.empty()) return;
+    store("wallpaper", std::string(light ? "light" : "dark") + (slides ? "_folder" : ""), narrow(chosen));
+    appearance_again();
+    settings_window_.refresh();
+}
+
 void Controller::wallpaper_rows(std::vector<Item>& items) {
     const auto again = [this] { appearance_again(); };
     const std::string wallpaper = settings_.get("wallpaper", "mode", "leave");
@@ -218,12 +232,8 @@ void Controller::wallpaper_rows(std::vector<Item>& items) {
         item.detail = path.empty() ? tr("none_chosen") : file_name(path);
         item.button = tr("choose");
         item.joined = true;
-        item.clicked = [this, again, slides, key = std::string(key)] {
-            const std::wstring chosen = slides ? choose_folder(GetActiveWindow()) : choose_picture(GetActiveWindow());
-            if (chosen.empty()) return;
-            store("wallpaper", key, narrow(chosen));
-            again();
-        };
+        // The dialog opens after this press has returned: a screen reader waits for that.
+        item.clicked = [this, light = std::string_view(key).starts_with("light")] { PostMessageW(window_, kPictureMessage, light, 0); };
         items.push_back(item);
     };
     if (slides) {

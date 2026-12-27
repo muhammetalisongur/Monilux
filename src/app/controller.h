@@ -40,6 +40,7 @@ inline constexpr int kAwakeMinutes[] = {30, 60, 120, 240};  // offered in the me
 inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 inline constexpr UINT kRunningMessage = WM_APP + 23;  // WPARAM: a program that kept the screen on has ended
+inline constexpr UINT kPictureMessage = WM_APP + 25;  // WPARAM: 1 choose the wallpaper of the light theme, 0 of the dark one
 inline constexpr UINT kCleanedMessage = WM_APP + 24;  // the black screens are gone
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
 inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
@@ -241,6 +242,7 @@ private:
     void search(const std::wstring& query);
     void theme_page(std::vector<Item>& items);
     void wallpaper_rows(std::vector<Item>& items);
+    void choose_wallpaper(bool light);
     void day_night_rows(std::vector<Item>& items);
     void appearance_again();
     // controller_profiles.cpp

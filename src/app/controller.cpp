@@ -704,6 +704,9 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case WM_COPYDATA:
         return on_command(reinterpret_cast<HWND>(wparam), *reinterpret_cast<const COPYDATASTRUCT*>(lparam));
+    case kPictureMessage:
+        choose_wallpaper(wparam != 0);
+        return true;
     case kFactoryMessage:
         on_factory_reset(std::unique_ptr<FactoryResult>(reinterpret_cast<FactoryResult*>(lparam)));
         return true;
