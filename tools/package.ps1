@@ -15,6 +15,8 @@ $programs = Join-Path $build 'programs'
 $package = Join-Path $build 'package'
 $script = Join-Path $root 'installer\monilux.nsi'
 
+& (Join-Path $PSScriptRoot 'make-icon.ps1') -SetupOut (Join-Path $build 'setup-side.bmp')
+
 function Invoke-Nsis([string[]]$Options) {
     & $MakeNsis /V2 /WX "/DVERSION=$Version" @Options $script
     if ($LASTEXITCODE) { throw "makensis failed: $LASTEXITCODE" }
@@ -23,9 +25,7 @@ function Invoke-Nsis([string[]]$Options) {
 if ($Step -contains 'programs') {
     Remove-Item $programs -Recurse -Force -ErrorAction Ignore
     New-Item -ItemType Directory $programs | Out-Null
-    Invoke-Nsis '/DUNINSTALLER_ONLY'
-    Start-Process (Join-Path $build 'write-uninstaller.exe') -Wait
-    Move-Item (Join-Path $build 'uninstall.exe') $programs
+    Invoke-Nsis "/DUNINSTALLER_OUT=$programs\uninstall.exe"
     Copy-Item (Join-Path $build 'Release\Monilux.exe') $programs
 }
 if ($Step -contains 'packages') {

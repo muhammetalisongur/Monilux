@@ -1,7 +1,8 @@
 # -AppIcon writes res/monilux.ico (kept in git). -TrayOut <folder> writes the one-colour
-# tray icons and tray-icons.rc there; the build does this.
+# tray icons and tray-icons.rc there; the build does this. -SetupOut <file> draws the picture
+# beside the first and the last page of the installer; tools/package.ps1 does this.
 # Art: a sun (day) or crescent (night) rising over a slider with a ring knob.
-param([switch]$AppIcon, [string]$TrayOut)
+param([switch]$AppIcon, [string]$TrayOut, [string]$SetupOut)
 
 Add-Type -AssemblyName System.Drawing
 $ErrorActionPreference = 'Stop'
@@ -102,6 +103,26 @@ function Save-Icon($draw, [int[]]$sizes, $path) {
 }
 
 if ($AppIcon) { Save-Icon $appArt @(16, 20, 24, 32, 40, 48, 64, 256) (Join-Path $PSScriptRoot '..\res\monilux.ico') }
+if ($SetupOut) {
+    # Twice the size of its place, so that it stays sharp on scaled screens.
+    $width = 328; $height = 628; $tile = 208
+    $side = [System.Drawing.Bitmap]::new($width, $height, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g = [System.Drawing.Graphics]::FromImage($side)
+    $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'Half'; $g.TextRenderingHint = 'AntiAlias'
+    $area = [System.Drawing.Rectangle]::new(0, 0, $width, $height)
+    $g.FillRectangle([System.Drawing.Drawing2D.LinearGradientBrush]::new($area, (New-Color '#17132B'), (New-Color '#2A1B4F'), [single]90), $area)
+    $before = $g.Save()
+    $g.TranslateTransform([single](($width - $tile) / 2), 150)
+    $g.ScaleTransform([single]($tile / 256), [single]($tile / 256))
+    & $appArt $g
+    $g.Restore($before)
+    $middle = [System.Drawing.StringFormat]::new(); $middle.Alignment = 'Center'
+    $font = [System.Drawing.Font]::new('Segoe UI Semibold', 44, [System.Drawing.GraphicsUnit]::Pixel)
+    $g.DrawString('Monilux', $font, (New-Brush '#FFFFFF'), [System.Drawing.RectangleF]::new(0, 380, $width, 70), $middle)
+    $g.Dispose()
+    $side.Save($SetupOut, [System.Drawing.Imaging.ImageFormat]::Bmp)
+    $side.Dispose()
+}
 if (-not $TrayOut) { return }
 
 # "dark" and "light" name the taskbar the icon is for. Resource ids follow tray_icon_index().

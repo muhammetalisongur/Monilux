@@ -1,8 +1,8 @@
 ; Per-user installer: no administrator rights, silent with /S.
-; makensis /DVERSION=0.1.0 installer\monilux.nsi   (after the release build)
+; Built by tools\package.ps1, which also draws the picture of the first and the last page.
 ;
-; To sign the uninstaller as well it has to exist first: /DUNINSTALLER_ONLY makes a program that
-; only writes uninstall.exe beside itself, and /DUNINSTALLER=<path> packs the signed one.
+; To sign the uninstaller as well it has to exist first: /DUNINSTALLER_OUT=<path> puts a copy of it
+; there while compiling, and /DUNINSTALLER=<path> packs the signed one.
 Unicode true
 !include "MUI2.nsh"
 
@@ -17,14 +17,14 @@ Unicode true
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 
 Name "${APP}"
-!ifdef UNINSTALLER_ONLY
-  OutFile "..\build\write-uninstaller.exe"
-  SilentInstall silent
-!else
-  OutFile "..\build\${APP}-${VERSION}-setup.exe"
+OutFile "..\build\${APP}-${VERSION}-setup.exe"
+!ifdef UNINSTALLER_OUT
+  !uninstfinalize 'cmd /c copy /y "%1" "${UNINSTALLER_OUT}"' = 0
 !endif
 InstallDir "$LOCALAPPDATA\Programs\${APP}"
 RequestExecutionLevel user
+ManifestDPIAware true
+BrandingText "${APP} ${VERSION}"
 SetCompressor /SOLID lzma
 
 VIProductVersion "${VERSION}.0"
@@ -37,14 +37,31 @@ VIAddVersionKey "CompanyName" "Muhammet Ali Songur"
 VIAddVersionKey "LegalCopyright" "Copyright (c) Muhammet Ali Songur, MIT License"
 
 !define MUI_ICON "..\res\monilux.ico"
+!define MUI_UNICON "..\res\monilux.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "..\build\setup-side.bmp"
+!define MUI_WELCOMEPAGE_TITLE "$(WelcomeTitle)"
+!define MUI_WELCOMEPAGE_TEXT "$(WelcomeText)"
+!define MUI_FINISHPAGE_TITLE "$(FinishTitle)"
+!define MUI_FINISHPAGE_TEXT "$(FinishText)"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP}.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "$(FinishRun)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "..\LICENSE"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !ifndef UNINSTALLER
-  !insertmacro MUI_UNPAGE_CONFIRM
+  Var DeleteBox
+  Var DeleteSettings
+  !define MUI_UNWELCOMEFINISHPAGE_BITMAP "..\build\setup-side.bmp"
+  !define MUI_WELCOMEPAGE_TITLE "$(RemoveTitle)"
+  !define MUI_WELCOMEPAGE_TEXT " "
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ShowRemove
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.LeaveRemove
+  !insertmacro MUI_UNPAGE_WELCOME
   !insertmacro MUI_UNPAGE_INSTFILES
+  !define MUI_FINISHPAGE_TITLE "$(RemovedTitle)"
+  !define MUI_FINISHPAGE_TEXT "$(RemovedText)"
+  !insertmacro MUI_UNPAGE_FINISH
 !endif
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Turkish"
@@ -57,6 +74,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) Muhammet Ali Songur, MIT License
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "Hindi"
 !insertmacro MUI_LANGUAGE "Arabic"
+!include "texts.nsh"
 
 ; A running copy holds its file open; its hidden window closes it cleanly.
 !macro CloseRunning
@@ -66,13 +84,6 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) Muhammet Ali Songur, MIT License
     Sleep 1000
   ${EndIf}
 !macroend
-
-!ifdef UNINSTALLER_ONLY
-Function .onInit
-  WriteUninstaller "$EXEDIR\uninstall.exe"
-  Quit
-FunctionEnd
-!endif
 
 Section
   !insertmacro CloseRunning
@@ -97,7 +108,23 @@ SectionEnd
 
 ; With /DUNINSTALLER the finished one is packed, so its script is left out.
 !ifndef UNINSTALLER
-; Settings in %APPDATA%\Monilux stay: they are the user's.
+; The page's own text would cover the box, so a shorter one takes its place.
+Function un.ShowRemove
+  ShowWindow $mui.WelcomePage.Text ${SW_HIDE}
+  ${NSD_CreateLabel} 120u 45u 195u 58u "$(RemoveText)"
+  Pop $0
+  SetCtlColors $0 "" "${MUI_BGCOLOR}"
+  ${NSD_CreateCheckbox} 120u 108u 195u 10u "$(RemoveSettings)"
+  Pop $DeleteBox
+  SetCtlColors $DeleteBox "" "${MUI_BGCOLOR}"
+  ${NSD_SetState} $DeleteBox $DeleteSettings
+FunctionEnd
+
+Function un.LeaveRemove
+  ${NSD_GetState} $DeleteBox $DeleteSettings
+FunctionEnd
+
+; Settings in %APPDATA%\Monilux stay unless the box is ticked; a silent removal keeps them.
 Section "Uninstall"
   !insertmacro CloseRunning
   Delete "$INSTDIR\${APP}.exe"
@@ -107,5 +134,12 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP}.lnk"
   DeleteRegValue HKCU "${RUN}" "${APP}"
   DeleteRegKey HKCU "${UNINSTALL}"
+  ${If} $DeleteSettings = ${BST_CHECKED}
+    Delete "$APPDATA\${APP}\settings.ini"
+    Delete "$APPDATA\${APP}\settings.bak.ini"
+    Delete "$APPDATA\${APP}\settings.bad.ini"
+    Delete "$APPDATA\${APP}\settings.tmp"
+    RMDir "$APPDATA\${APP}"
+  ${EndIf}
 SectionEnd
 !endif
