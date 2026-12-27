@@ -1,42 +1,59 @@
 # Monilux
 
-Monitor brightness and power for Windows 10 and 11, from the notification area.
-Native C++ and Win32: no .NET, no web view, nothing running while there is nothing to do.
+**Monitor brightness and power for Windows 10 and 11, from the notification area.**
 
-## What it does
+[![Build](https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml/badge.svg)](https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-- A slider for every monitor (DDC/CI) and for the built-in panel, one slider for all, and the
-  mouse wheel over the tray icon. Contrast and speaker volume where the monitor offers them.
+![The panel: sliders for three monitors, one card opened for contrast, volume and input](docs/images/panel.gif)
+
+Native C++ and Win32. No .NET, no web view, and nothing running while there is nothing to do:
+about 3 MB of memory and no measurable processor time when idle.
+
+## Download
+
+From the [releases page](https://github.com/muhammetalisongur/Monilux/releases):
+
+| File | For |
+|---|---|
+| `Monilux-x.y.z-setup.exe` | Most people. Installs for you alone, without administrator rights, and can be removed in Windows' settings. |
+| `Monilux-x.y.z-portable.zip` | Trying it out, or computers where nothing may be installed. Unpack and start. |
+
+Both are the same program and keep their settings in `%APPDATA%\Monilux`. `SHA256SUMS.txt` on the
+same page has the checksums.
+
+Monitors are controlled over DDC/CI. Some need it switched on in their own menu, and some docks
+and adapters do not pass it through; those can still be dimmed.
+
+## Features
+
+**Brightness**
+- A slider for every monitor and for the built-in panel, one for all, or one for a group of your
+  choice; the mouse wheel over the icon; keys of your own.
+- Contrast, speaker volume and input, where the monitor offers them.
 - Darker than the monitor goes by itself, and dimming for monitors without DDC/CI.
-- Back to a monitor's factory values, after showing what will change.
-- Every feature, and every part of the panel and the menu, can be turned off.
-- Schedule by the sun or the clock, or the light in the room where the computer has a sensor;
-  idle dimming, night light with its warmth, and light / dark theme
-  with a picture or a slideshow for each.
-- Profiles: per monitor brightness, contrast, volume, input or off; for a while, or while a
-  chosen program is in front (all screens, or only the one it is on), or on battery; from the
-  flyout or a key.
-- Inputs with names of your own, settings to a file and back, a command line, and a
-  diagnostic file for problem reports.
-- Changes of the schedule spread over up to an hour, too slow to notice.
-- A profile that comes up with any game and leaves with it.
-- A profile that is applied when its set of monitors is attached.
-- Undo for a brightness that was changed by mistake, also with Ctrl+Z.
-- Times of the schedule for every day, for workdays or for the weekend.
-- Black screens and a locked keyboard for cleaning them.
-- Presentation mode: bright screens that stay on, no reminders, everything back afterwards.
-- The schedule can wait for an hour, for three or until tomorrow and goes on by itself.
-- The cards of the panel in your own order: drag them, or Ctrl with the arrow keys.
-- Chosen monitors under one slider while the others keep their own.
 - Different monitors matched by eye, so that the same percent looks equally bright.
-- The screen kept on for a while, always, while a chosen program runs or something is in full screen.
-- Focus mode, which keeps only the screen in use bright, and a break reminder.
-- Selected monitors off on lock and back on unlock.
-- Keyboard and screen reader access; English, Turkish, German, French, Spanish, Portuguese
-  (Brazil), Russian, Japanese, Chinese (Simplified), Hindi and Arabic.
+- Undo for a change made by mistake.
 
-Monitors are found at run time. Some need DDC/CI switched on in their own menu, and some
-docks and adapters do not pass it through.
+**By itself**
+- A schedule by the sun or the clock, for every day, workdays or the weekend, at once or too slowly
+  to notice. It can wait for an hour, or until tomorrow.
+- Night light with its warmth, light and dark theme, and a picture or slideshow for each.
+- Idle dimming that leaves films, calls and full-screen programs alone.
+- The light in the room, where the computer has a sensor.
+
+**Profiles**
+- Brightness, contrast, volume, input or off for each monitor, from the panel, a key or a command.
+- For a while, with a program, with any game, on battery, or when a set of monitors is attached.
+
+**Comfort**
+- Focus mode, presentation mode, a break reminder, and the screen kept on when you need it.
+- Chosen monitors off on lock and back on unlock.
+- Black screens and a locked keyboard for cleaning them.
+
+Every feature, and every part of the panel and the menu, can be turned off. Monilux works with the
+keyboard and with screen readers, in English, Turkish, German, French, Spanish, Portuguese (Brazil),
+Russian, Japanese, Chinese (Simplified), Hindi and Arabic.
 
 ## Command line
 
@@ -54,7 +71,7 @@ or profile, 4 refused (locked, or the feature is turned off).
 
 ## Build
 
-Visual Studio Build Tools 2026 with the C++ workload (it brings CMake).
+Visual Studio 2026 or its Build Tools, with the C++ workload (it brings CMake).
 
 ```
 cmake --preset x64
@@ -62,16 +79,18 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-The program is `build\Release\Monilux.exe`; it needs no runtime to be installed. The installer
-is built with NSIS: `makensis /DVERSION=0.1.0 installer\monilux.nsi`.
+The program is `build\Release\Monilux.exe`; it needs no runtime to be installed.
+`tools\package.ps1 -Version 0.1.0` makes the installer and the zip; it needs
+[NSIS](https://nsis.sourceforge.io). How it all works is in [docs/design.md](docs/design.md).
 
 ## Privacy
 
-Monilux collects nothing. It uses the network only when asked: the city search sends what is
-typed to a [Photon](https://photon.komoot.io) server (map data © OpenStreetMap contributors),
-and the update check, off unless turned on or pressed, asks GitHub for the latest release.
+Monilux collects nothing and goes online only when you ask it to. See the
+[privacy policy](docs/privacy.md).
 
-Settings are in `%APPDATA%\Monilux\settings.ini`.
+## Code signing policy
+
+How releases are built, approved and signed is in the [code signing policy](docs/code-signing.md).
 
 ## License
 
