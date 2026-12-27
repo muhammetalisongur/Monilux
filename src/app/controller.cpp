@@ -195,7 +195,8 @@ void Controller::update_icon() {
     TrayLook look = look_;
     look.style = parse_tray_style(settings_.get("tray", "style"));
     look.light_taskbar = light_theme() == apps_are_light() ? taskbar_is_light() : light_theme();
-    look.night = !light_theme();  // a moon in dark mode, a sun in light mode
+    // A moon in dark mode, a sun in light mode; the Windows sun is always a sun.
+    look.night = !light_theme() && look.style != TrayStyle::sun;
     look.scale = 100;
     look.angle = 0;
 

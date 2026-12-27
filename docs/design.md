@@ -86,7 +86,7 @@ night. These icons are drawn ahead of time and embedded.
 
 The settings window offers two other icons, the Windows sun and the Windows monitor glyph,
 drawn from the installed icon font. The sun has long rays from 50 % up and short ones below,
-and becomes a crescent at night. One switch decides whether the icon moves with the brightness:
+and stays a sun in dark mode. One switch decides whether the icon moves with the brightness:
 the knob glides, the sun turns by one ray, the monitor grows, never while idle. Turned off, the
 knob rests where the application icon has it.
 The tray menu has Open the panel, Settings, Exit and, when night light follows day and night, Not
