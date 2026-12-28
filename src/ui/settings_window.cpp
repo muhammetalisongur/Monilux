@@ -17,7 +17,8 @@ namespace monilux {
 namespace {
 
 constexpr wchar_t kClass[] = L"Monilux.Settings";
-constexpr UINT_PTR kFrameTimer = 1, kCaretTimer = 2, kHintTimer = 3, kScrollTimer = 4;
+constexpr UINT_PTR kFrameTimer = 1, kCaretTimer = 2, kHintTimer = 3, kScrollTimer = 4, kColourTimer = 5;
+constexpr UINT kColourMs = 30;
 constexpr UINT kRepeatDelayMs = 350, kRepeatMs = 70;
 constexpr float kBarWidth = 18, kArrow = 18;
 constexpr std::uint32_t kRowDelay = 45, kRowMs = 360, kSlide = 260, kListMs = 340;
@@ -33,6 +34,7 @@ constexpr float kTile = 38, kTileGap = 6;  // the options under an open choice
 constexpr float kGridGap = 8;  // between the pictures of a grid
 constexpr float kInset = 52;               // words beside an icon
 constexpr float kPicture = 18, kPreviewWidth = 64, kPreviewHeight = 36;
+constexpr float kColourField = 168, kColourSide = 92;  // height of a field of hues, width of the two colours beside it
 constexpr float kSegmentArrow = 40;  // beside segments that do not all fit
 constexpr float kRemove = 30;  // the cross in a key's chip
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
@@ -264,6 +266,9 @@ void SettingsWindow::layout() {
             p.columns = std::max(1, static_cast<int>(detail_width / item.picture_width));
             height = (static_cast<int>(item.pictures.size()) + p.columns - 1) / p.columns * item.picture_height + 24;
             break;
+        case Item::Kind::colour:
+            height = kColourField + 24;
+            break;
         case Item::Kind::field:
             // Results lie under it too, one to a line: their names are long.
             if (!item.options.empty() && (item.id == expanded_ || item.id == closing_)) {
@@ -290,6 +295,10 @@ void SettingsWindow::layout() {
             p.control = rect(right - choice_width - taken, middle - 17, right - taken, middle + 17);
             break;
         }
+        case Item::Kind::colour:
+            p.control = rect(left_ + p.inset, y + 12, right - kColourSide - 12, y + 12 + kColourField);
+            p.button = rect(right - kColourSide, y + 12, right, y + 12 + kColourField);
+            break;
         case Item::Kind::segments: p.control = rect(left_ + (p.inset > 16 ? p.inset : 12.0f), middle - 18, right + 4, middle + 18); break;
         case Item::Kind::slider: {
             const float taken = item.button.empty() ? 0.0f : 42.0f;
@@ -840,6 +849,27 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         return;
     }
 
+    if (item.kind == Item::Kind::colour) {
+        if (!item.pictures.empty()) canvas_.image(item.pictures.front(), control);
+        const D2D1_POINT_2F at{control.left + item.across * (control.right - control.left), control.top + item.down * (control.bottom - control.top)};
+        canvas_.circle(at, 11, D2D1::ColorF(0x000000, 0.45f));
+        canvas_.circle(at, 10, D2D1::ColorF(0xFFFFFF));
+        canvas_.circle(at, 7, D2D1::ColorF(item.colour));
+        // Now above, before below.
+        const float middle = (button.top + button.bottom) / 2;
+        const auto swatch = [&](const D2D1_RECT_F& area, unsigned colour, const std::wstring& words) {
+            canvas_.fill(area, 8, D2D1::ColorF(colour));
+            canvas_.outline(area, 8, colors.track, 1);
+            const unsigned light = (colour >> 16 & 0xFF) * 299 + (colour >> 8 & 0xFF) * 587 + (colour & 0xFF) * 114;
+            canvas_.text(words, area, Canvas::Font::caption, D2D1::ColorF(light > 140'000 ? 0x000000 : 0xFFFFFF), Canvas::Align::center);
+        };
+        if (item.options.size() > 3) {
+            swatch(rect(button.left, button.top, button.right, middle - 4), item.colour, item.options[2]);
+            swatch(rect(button.left, middle + 4, button.right, button.bottom), item.colour_before, item.options[3]);
+        }
+        return;
+    }
+
     if (item.kind == Item::Kind::segments) {
         canvas_.fill(control, 8, colors.hover);
         const float pill = picks_.contains(item.id) ? picks_.at(item.id).at(now) : static_cast<float>(item.selected);
@@ -1054,8 +1084,9 @@ void SettingsWindow::draw_tiles(std::size_t index, D2D1_RECT_F card) {
         const bool results = item.kind == Item::Kind::field;
         const bool chosen = !results && o == (item.grid ? item.selected : std::max(item.selected, 0));
         const bool pointed = o == list_hover_ && (!item.grid || focus_ == static_cast<int>(index) || hovered_ == item.id);
-        if (item.views) {
-            canvas_.image(item.views(o), tile);
+        if (item.views || !item.colours.empty()) {
+            if (item.views) canvas_.image(item.views(o), tile);
+            else canvas_.fill(tile, 5, D2D1::ColorF(item.colours[o]));
             // Always an edge: a dark colour would be lost on a dark card.
             canvas_.outline(tile, 5, chosen ? colors.high : pointed ? colors.text : colors.track, chosen ? 3.0f : pointed ? 1.5f : 1.0f);
             continue;
@@ -1098,6 +1129,7 @@ bool SettingsWindow::reacts(std::size_t index, D2D1_POINT_2F content) const {
     const Item& item = items_[index];
     const Placed& p = placed_[index];
     if (item.kind == Item::Kind::action) return item.fold || item.anywhere || inside(p.button, content);
+    if (item.kind == Item::Kind::colour) return inside(p.control, content) || inside(p.button, content);
     if (item.kind == Item::Kind::key) return inside(p.button, content) || (item.clicked && inside(p.control, content));
     return true;
 }
@@ -1154,6 +1186,55 @@ void SettingsWindow::set_slider(std::size_t index, float x) {
     if (const auto changed = item.changed) changed(level);  // may rebuild the rows
 }
 
+void SettingsWindow::set_colour(std::size_t index, D2D1_POINT_2F content) {
+    Item& item = items_[index];
+    const D2D1_RECT_F control = placed_[index].control;
+    item.across = std::clamp((content.x - control.left) / (control.right - control.left), 0.0f, 1.0f);
+    item.down = std::clamp((content.y - control.top) / (control.bottom - control.top), 0.0f, 1.0f);
+    // Drawn when it is told, not for every step of the mouse: the whole page is drawn each time.
+    const bool waiting = std::exchange(colour_waits_, true);
+    if (GetTickCount64() - colour_told_ >= kColourMs) {
+        tell_colour();
+        UpdateWindow(window_);  // a fast mouse would leave no time for painting
+        colour_told_ = GetTickCount64();
+    } else if (!waiting) {
+        SetTimer(window_, kColourTimer, kColourMs, nullptr);  // the last step, when the hand rests
+    }
+}
+
+void SettingsWindow::tell_colour() {
+    KillTimer(window_, kColourTimer);
+    const auto index = find(dragging_);
+    if (!std::exchange(colour_waits_, false) || !index) return;
+    if (const auto pointed = items_[*index].pointed) pointed(items_[*index].across, items_[*index].down);
+}
+
+void SettingsWindow::change(const std::wstring& id, const std::function<void(Item&)>& edit) {
+    const auto index = window_ ? find(id) : std::nullopt;
+    if (!index) return;
+    Item& item = items_[*index];
+    edit(item);
+    if (item.kind == Item::Kind::field && id != focused_field_) {
+        TextEdit text(item.field_kind);
+        text.set(item.value);
+        edits_.insert_or_assign(id, std::move(text));
+    }
+    InvalidateRect(window_, nullptr, FALSE);
+}
+
+// All four arrows move in the field; Tab leaves it.
+bool SettingsWindow::colour_key(int key) {
+    if (focus_ < 0 || focus_ >= static_cast<int>(items_.size()) || items_[focus_].kind != Item::Kind::colour) return false;
+    const Item item = items_[focus_];
+    constexpr float kStep = 0.02f;
+    const float across = key == VK_RIGHT ? kStep : key == VK_LEFT ? -kStep : 0, down = key == VK_DOWN ? kStep : key == VK_UP ? -kStep : 0;
+    if ((!across && !down) || !item.pointed) return false;
+    item.pointed(std::clamp(item.across + (rtl_ ? -across : across), 0.0f, 1.0f), std::clamp(item.down + down, 0.0f, 1.0f));
+    if (item.released) item.released();
+    refresh();
+    return true;
+}
+
 void SettingsWindow::focus_field(const std::wstring& id) {
     if (focused_field_ == id) return;
     leave_field();
@@ -1195,7 +1276,7 @@ void SettingsWindow::type(const std::wstring& text) {
     const auto index = find(focused_field_);
     if (edit == edits_.end() || !index) return;
     if (!edit->second.insert(text) && items_[*index].field_kind != FieldKind::text) {
-        show_hint(focused_field_, items_[*index].field_kind == FieldKind::hex ? text_.hex_only : text_.numbers_only);
+        show_hint(focused_field_, items_[*index].field_kind == FieldKind::hex || items_[*index].field_kind == FieldKind::colour ? text_.hex_only : text_.numbers_only);
     }
     caret_on_ = true;
     close_list();  // the results no longer match the text
@@ -1273,6 +1354,8 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
     }
     case Item::Kind::action:
         if (item.clicked) item.clicked();
+        break;
+    case Item::Kind::colour:
         break;
     case Item::Kind::key:
         if (capturing_ == item.id) {
@@ -1374,6 +1457,16 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
             dragging_ = item.id;
             SetCapture(window_);
             set_slider(*index, content.x);
+        }
+    } else if (item.kind == Item::Kind::colour) {
+        if (inside(p.control, content)) {
+            dragging_ = item.id;
+            SetCapture(window_);
+            set_colour(*index, content);
+        } else if (inside(rect(p.button.left, (p.button.top + p.button.bottom) / 2, p.button.right, p.button.bottom), content)) {
+            if (const auto back = item.clicked) back();
+            refresh();
+            return;
         }
     } else if (item.kind == Item::Kind::field) {
         if (const int tile = tile_at(*index, content); tile >= 0) {
@@ -1525,7 +1618,7 @@ void SettingsWindow::key_down(int key) {
         animate();
         return;
     }
-    if (focused_field_.empty() && grid_key(key)) return;
+    if (focused_field_.empty() && (grid_key(key) || colour_key(key))) return;
     if (key == VK_TAB || (focus_ >= 0 && (key == VK_UP || key == VK_DOWN))) {
         list_hover_ = -1;
         const bool back = key == VK_UP || (key == VK_TAB && shift);
@@ -1556,7 +1649,11 @@ void SettingsWindow::key_down(int key) {
         const Item item = items_[focus_];
         if (item.kind == Item::Kind::slider) {
             const int step = key == VK_LEFT ? -1 : key == VK_RIGHT ? 1 : key == VK_PRIOR ? 10 : key == VK_NEXT ? -10 : 0;
-            if (step && item.changed) item.changed(std::clamp(item.level + step, 0, 100)), refresh();
+            if (step && item.changed) {
+                item.changed(std::clamp(item.level + step, 0, 100));
+                if (item.released) item.released();
+                refresh();
+            }
         } else if ((item.kind == Item::Kind::choice || item.kind == Item::Kind::segments) && (key == VK_LEFT || key == VK_RIGHT)) {
             const int count = static_cast<int>(item.options.size());
             if (count && item.selected >= 0 && item.changed) item.changed((item.selected + (key == VK_RIGHT ? 1 : count - 1)) % count), refresh();
@@ -1602,6 +1699,9 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (wparam == kScrollTimer) {
             step_bar();
             SetTimer(window_, kScrollTimer, kRepeatMs, nullptr);
+        } else if (wparam == kColourTimer) {
+            tell_colour();
+            return 0;
         } else if (wparam == kCaretTimer) {
             caret_on_ = !caret_on_;
         } else if (wparam == kHintTimer) {
@@ -1640,7 +1740,8 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         if (!dragging_.empty()) {
-            if (const auto index = find(dragging_)) set_slider(*index, at.x);
+            if (const auto index = find(dragging_); index && items_[*index].kind == Item::Kind::colour) set_colour(*index, {at.x, at.y + page_scroll()});
+            else if (index) set_slider(*index, at.x);
             return 0;
         }
         if (const Bar over = bar_at(at); over != bar_hover_) {
@@ -1714,7 +1815,11 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             animate();
         }
         if (!dragging_.empty()) {
+            tell_colour();
+            const auto index = find(dragging_);
+            const auto released = index ? items_[*index].released : nullptr;
             dragging_.clear();
+            if (released) released();
             refresh();
         }
         selecting_ = false;

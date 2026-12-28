@@ -1,6 +1,5 @@
 #include "platform/looks.h"
 
-#include <commdlg.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <wincodec.h>
@@ -355,17 +354,6 @@ void set_automatic_accent(AccentPlaces places) {
         write_number(kFrameKey, kPrevalence, places.titles ? L"1" : L"0");
         announce_colours();
     });
-}
-
-std::optional<unsigned> ask_colour(HWND owner, unsigned colour) {
-    static COLORREF own[16]{};
-    CHOOSECOLORW dialog{sizeof(dialog)};
-    dialog.hwndOwner = owner;
-    dialog.rgbResult = RGB(colour >> 16 & 0xFF, colour >> 8 & 0xFF, colour & 0xFF);
-    dialog.lpCustColors = own;
-    dialog.Flags = CC_FULLOPEN | CC_RGBINIT | CC_ANYCOLOR;
-    if (!ChooseColorW(&dialog)) return std::nullopt;
-    return GetRValue(dialog.rgbResult) << 16 | GetGValue(dialog.rgbResult) << 8 | GetBValue(dialog.rgbResult);
 }
 
 void set_accent(unsigned colour, AccentPlaces places) {

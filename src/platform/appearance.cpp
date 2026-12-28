@@ -233,8 +233,8 @@ namespace {
 constexpr int kWidth = 160, kHeight = 90;  // of a preview
 
 // Cuts the corners round and makes an icon of it.
-HICON preview_icon(HBITMAP view, std::uint32_t* pixels, int width = kWidth, int height = kHeight) {
-    const float round = std::min(width * 0.075f, 24.0f);
+HICON preview_icon(HBITMAP view, std::uint32_t* pixels, int width = kWidth, int height = kHeight, float corner = 24) {
+    const float round = std::min(width * 0.075f, corner);
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             const float dx = std::max({round - x - 0.5f, x + 0.5f - (width - round), 0.0f}), dy = std::max({round - y - 0.5f, y + 0.5f - (height - round), 0.0f});
@@ -257,12 +257,12 @@ HBITMAP preview_bitmap(std::uint32_t*& pixels, int width = kWidth, int height = 
 }
 }  // namespace
 
-HICON drawn_preview(const std::function<unsigned(float across, float down)>& pixel, int width, int height) {
+HICON drawn_preview(const std::function<unsigned(float across, float down)>& pixel, int width, int height, float round) {
     std::uint32_t* pixels = nullptr;
     const HBITMAP view = preview_bitmap(pixels, width, height);
     if (!view) return nullptr;
     for (int i = 0; i < width * height; ++i) pixels[i] = pixel(static_cast<float>(i % width) / width, static_cast<float>(i / width) / height);
-    const HICON icon = preview_icon(view, pixels, width, height);
+    const HICON icon = preview_icon(view, pixels, width, height, round);
     DeleteObject(view);
     return icon;
 }

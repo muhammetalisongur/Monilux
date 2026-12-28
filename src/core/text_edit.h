@@ -7,8 +7,8 @@
 namespace monilux {
 
 // number: digits, one leading minus, one separator. digits: only those. time: up to "23:59".
-// hex: a byte, two characters.
-enum class FieldKind { text, number, digits, time, hex };
+// hex: a byte, two characters. colour: six of them, a # before them is dropped.
+enum class FieldKind { text, number, digits, time, hex, colour };
 
 // Content, caret and selection of a single line field. Typing and pasting both go through
 // insert(), so a number field can never hold letters.

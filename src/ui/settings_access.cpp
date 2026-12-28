@@ -11,6 +11,7 @@ namespace monilux {
 namespace {
 
 constexpr wchar_t kPage[] = L"page:", kEntry[] = L"entry:", kOption[] = L"option:", kClear[] = L"clear:";
+constexpr wchar_t kAcross[] = L"across:", kDown[] = L"down:", kBefore[] = L"before:";
 
 // Row and option of "option:3:row-id" or "entry:3:row-id".
 std::pair<int, std::wstring> split(const std::wstring& id) {
@@ -86,6 +87,21 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
         case Item::Kind::strip:
             node.type = UIA_ImageControlTypeId;
             break;
+        case Item::Kind::colour: {
+            if (item.options.size() < 4) continue;
+            for (const bool across : {true, false}) {
+                AccessNode part{(across ? kAcross : kDown) + item.id, item.options[across ? 0 : 1], UIA_SliderControlTypeId, pixels(placed.control, scroll)};
+                part.focused = node.focused && across;
+                part.range = static_cast<int>(std::lround((across ? item.across : 1 - item.down) * 100));
+                nodes.push_back(std::move(part));
+            }
+            const D2D1_RECT_F side = placed.button;
+            AccessNode back{kBefore + item.id, item.options[3], UIA_ButtonControlTypeId,
+                            pixels(D2D1::RectF(side.left, (side.top + side.bottom) / 2, side.right, side.bottom), scroll)};
+            back.invokable = true;
+            nodes.push_back(std::move(back));
+            continue;
+        }
         case Item::Kind::slider:
             node.type = UIA_SliderControlTypeId;
             node.range = item.level;
@@ -153,6 +169,12 @@ void SettingsWindow::access_invoke(const std::wstring& id) {
         const auto remove = items_[*index].clicked;
         remove();
         refresh();
+    } else if (id.starts_with(kBefore)) {
+        const auto index = find(id.substr(std::size(kBefore) - 1));
+        if (!index || !items_[*index].clicked) return;
+        const auto back = items_[*index].clicked;
+        back();
+        refresh();
     } else if (id.starts_with(kEntry)) {
         const auto [option, row] = split(id);
         if (const auto index = find(row)) choose(*index, option);
@@ -167,10 +189,23 @@ void SettingsWindow::access_invoke(const std::wstring& id) {
 }
 
 void SettingsWindow::access_set(const std::wstring& id, int value) {
+    if (id.starts_with(kAcross) || id.starts_with(kDown)) {
+        const bool across = id.starts_with(kAcross);
+        const auto field = find(id.substr(id.find(L':') + 1));
+        if (!field || !items_[*field].pointed) return;
+        const Item item = items_[*field];
+        const float part = std::clamp(value, 0, 100) / 100.0f;
+        item.pointed(across ? part : item.across, across ? item.down : 1 - part);
+        if (item.released) item.released();
+        refresh();
+        return;
+    }
     const auto index = find(id);
     if (!index || items_[*index].kind != Item::Kind::slider) return;
     const D2D1_RECT_F control = placed_[*index].control;
+    const auto released = items_[*index].released;
     set_slider(*index, control.left + value * (control.right - control.left) / 100);
+    if (released) released();
     refresh();  // a summary above may name the value
 }
 

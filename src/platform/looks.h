@@ -30,7 +30,6 @@ std::wstring with_places(const std::wstring& state, AccentPlaces places);
 void set_accent(unsigned colour, AccentPlaces places);
 // Windows takes it from the wallpaper from now on, each time one is set.
 void set_automatic_accent(AccentPlaces places);
-std::optional<unsigned> ask_colour(HWND owner, unsigned colour);  // the dialog of Windows
 void restore_accent(const std::wstring& state);
 unsigned accent_of(const std::wstring& state);  // 0xRRGGBB
 

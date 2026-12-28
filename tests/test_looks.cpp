@@ -97,3 +97,20 @@ TEST_CASE("the sample shows the accent where Windows does") {
     sample.light_bar = true;  // a light taskbar stays as it is, as in Windows
     CHECK(sample_pixel(sample, 0.02f, 0.98f) == 0xEEEEEE);
 }
+
+TEST_CASE("a colour stays the same by way of its hue") {
+    for (unsigned r = 0; r < 256; r += 15) {
+        for (unsigned g = 0; g < 256; g += 15) {
+            for (unsigned b = 0; b < 256; b += 15) {
+                const unsigned colour = r << 16 | g << 8 | b;
+                if (colour_of(hue_of(colour)) != colour) FAIL(colour);
+            }
+        }
+    }
+    for (const unsigned colour : accents()) CHECK(colour_of(hue_of(colour)) == colour);
+    CHECK(colour_of({0, 1, 1}) == 0xFF0000);
+    CHECK(colour_of({1, 1, 1}) == 0xFF0000);
+    CHECK(colour_of({1 / 3.0f, 1, 1}) == 0x00FF00);
+    CHECK(colour_of({0.5f, 0, 1}) == 0xFFFFFF);
+    CHECK(colour_of({0.5f, 1, 0}) == 0x000000);
+}

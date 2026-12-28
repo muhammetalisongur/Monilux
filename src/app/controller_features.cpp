@@ -87,6 +87,8 @@ void Controller::features_changed() {
     apply_key_settings();
     sync_sound_share();
     watch_programs();
+    release_night();
+    release_wallpaper();
     run_schedule();
     apply_looks();
     sync_warmth();

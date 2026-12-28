@@ -3,6 +3,7 @@
 #include "app/controller.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "app/language.h"
@@ -122,7 +123,7 @@ AccentPlaces Controller::accent_shown(bool light) const {
 }
 
 // Large, so only the last one of each theme is kept.
-HICON Controller::accent_view(unsigned colour, bool light) {
+HICON Controller::accent_view(unsigned colour, bool light, bool moving) {
     const std::wstring start = light ? L"accent:light:" : L"accent:dark:";
     AccentSample sample;
     sample.colour = colour;
@@ -131,7 +132,7 @@ HICON Controller::accent_view(unsigned colour, bool light) {
     const AccentPlaces places = accent_shown(light);
     sample.on_taskbar = places.taskbar;
     sample.on_titles = places.titles;
-    const std::wstring key = start + colour_text(colour) + (sample.light_bar ? L"l" : L"d") + (sample.on_taskbar ? L"b" : L"") + (sample.on_titles ? L"t" : L"");
+    const std::wstring key = start + colour_text(colour) + (sample.light_bar ? L"l" : L"d") + (sample.on_taskbar ? L"b" : L"") + (sample.on_titles ? L"t" : L"") + (moving ? L"m" : L"");
     if (const auto known = previews_.find(key); known != previews_.end()) return known->second;
     std::erase_if(previews_, [&](const auto& entry) {
         if (!entry.first.starts_with(start)) return false;
@@ -139,22 +140,81 @@ HICON Controller::accent_view(unsigned colour, bool light) {
         return true;
     });
     const auto pixel = [&](float across, float down) { return sample_pixel(sample, across, down); };
-    return previews_.emplace(key, drawn_preview(pixel, 560, 315)).first->second;
+    // Under the hand a coarser one will do: it is drawn many times a second.
+    return previews_.emplace(key, moving ? drawn_preview(pixel, 280, 158, 12) : drawn_preview(pixel, 560, 315)).first->second;
 }
 
-void Controller::choose_accent() {
-    if (std::exchange(transferring_, true)) return;  // a dialog is open already
-    const std::string theme = key_of(accent_light_);
-    const auto now = parse_colour(widen(settings_.get("accent", theme)));
-    const auto chosen = ask_colour(settings_window_.handle(), now.value_or(accent_of(widen(settings_.get("accent", "before")))));
-    transferring_ = false;
-    if (!chosen) return;
-    store("accent", theme, narrow(colour_text(*chosen)));
-    if (accent_light_ == light_theme()) {
-        store("accent", "applied", "");
-        apply_looks();
-    }
-    settings_window_.refresh();
+// A field of hues, how bright, and the digits. Only the sample follows; Windows gets the colour once,
+// by the button, because every program draws itself anew for it.
+void Controller::own_accent_rows(std::vector<Item>& items, bool light, unsigned colour, std::function<void(const std::string&)> pick) {
+    const auto release = [this] { settings_window_.refresh(); };  // the fine sample again
+    const auto choose = [this](unsigned chosen) {
+        accent_hue_ = hue_of(chosen);
+        accent_moves_ = true;
+        settings_window_.refresh();
+    };
+    // Only what shows the colour: building the page anew for every step of the hand is far too much.
+    const auto follow = [this, light] {
+        accent_moves_ = true;
+        const unsigned now = colour_of(*accent_hue_);
+        settings_window_.change(L"accent.field", [&](Item& item) { item.colour = now; });
+        settings_window_.change(L"accent.sample", [&](Item& item) { item.pictures = {accent_view(now, light, true)}; });
+        settings_window_.change(L"accent.own", [&](Item& item) { item.detail = colour_choice_text(now); });
+        settings_window_.change(L"accent.digits", [&](Item& item) { item.value = item.placeholder = colour_text(now); });
+        settings_window_.change(L"accent.use", [&](Item& item) {
+            item.enabled = now != accent_was_;
+            item.quiet = !item.enabled;
+        });
+        settings_window_.change(L"accent.colours", [&](Item& item) { item.selected = -1; });
+    };
+    Item field = make(Item::Kind::colour, L"accent.field", tr("accent_custom"));
+    const std::wstring key = L"accent.field";
+    if (!previews_.contains(key)) previews_.emplace(key, drawn_preview([](float across, float down) { return colour_of({across, 1 - down, 1}); }, 512, 168, 8));
+    field.pictures = {previews_.at(key)};
+    field.options = {tr("colour_hue"), tr("colour_fullness"), tr("colour_now"), tr("colour_before")};
+    field.across = accent_hue_->hue;
+    field.down = 1 - accent_hue_->fullness;
+    field.colour = colour;
+    field.colour_before = *accent_was_;
+    field.pointed = [this, follow](float across, float down) {
+        accent_hue_ = Hue{across, 1 - down, accent_hue_->brightness > 0 ? accent_hue_->brightness : 1};
+        follow();
+    };
+    field.released = release;
+    field.clicked = [choose, was = *accent_was_] { choose(was); };
+    items.push_back(field);
+
+    Item bright = make(Item::Kind::slider, L"accent.brightness", tr("brightness"));
+    bright.level = static_cast<int>(std::lround(accent_hue_->brightness * 100));
+    bright.changed = [this, follow](int percent) {
+        accent_hue_->brightness = percent / 100.0f;
+        follow();
+    };
+    bright.released = release;
+    items.push_back(bright);
+
+    Item digits = make(Item::Kind::field, L"accent.digits", tr("colour_code"));
+    digits.field_kind = FieldKind::colour;
+    digits.value = colour_text(colour);
+    digits.placeholder = digits.value;
+    digits.submitted = [this, choose, shown = digits.value](const std::wstring& text) {
+        const auto typed = parse_colour(text);
+        if (typed && text != shown) choose(*typed);
+        else settings_window_.refresh();  // back to what it was
+    };
+    items.push_back(digits);
+
+    Item use = make(Item::Kind::action, L"accent.use", tr("colour_use"));
+    use.button = tr("apply");
+    use.enabled = accent_moves_ && colour != *accent_was_;
+    use.quiet = !use.enabled;
+    use.clicked = [this, pick] {
+        const std::string chosen = narrow(colour_text(colour_of(*accent_hue_)));
+        open_.erase(L"accent.own");
+        accent_moves_ = false;
+        pick(chosen);
+    };
+    items.push_back(use);
 }
 
 void Controller::looks_rows(std::vector<Item>& items) {
@@ -175,11 +235,26 @@ void Controller::accent_rows(std::vector<Item>& items) {
     if (!on.on) return;
     const std::size_t from = items.size();
     const std::wstring before = widen(settings_.get("accent", "before"));
-    const bool light = theme_tab(items, "accent");
+    const bool light = theme_tab(items, "accent", [this](bool) {
+        accent_was_.reset();  // the other theme has its own
+        accent_moves_ = false;
+    });
     const std::string theme = key_of(light), chosen = settings_.get("accent", theme);
     const bool automatic = chosen == "auto";
-    const auto colour = automatic ? parse_colour(widen(settings_.get("accent", "found_" + theme))) : std::optional(parse_colour(widen(chosen)).value_or(accent_of(before)));
+    auto colour = automatic ? parse_colour(widen(settings_.get("accent", "found_" + theme))) : std::optional(parse_colour(widen(chosen)).value_or(accent_of(before)));
+    // The field of the own colour starts with the one in use.
+    const bool own_open = !automatic && open_.contains(L"accent.own");
+    if (!own_open) {
+        accent_was_.reset();
+        accent_moves_ = false;
+    } else {
+        if (!accent_was_) accent_was_ = *colour;
+        if (accent_moves_ && accent_hue_) colour = colour_of(*accent_hue_);
+        else if (!accent_hue_ || colour_of(*accent_hue_) != *colour) accent_hue_ = hue_of(*colour);
+    }
     const auto pick = [this, again, theme, light](const std::string& value) {
+        accent_moves_ = false;
+        accent_was_.reset();
         store("accent", theme, value);
         if (light == light_theme()) again();
     };
@@ -205,23 +280,10 @@ void Controller::accent_rows(std::vector<Item>& items) {
             if (each == *colour) grid.selected = static_cast<int>(grid.options.size());
             grid.options.push_back(colour_choice_text(each));
         }
-        grid.views = [this](int index) {
-            const std::wstring key = L"accent.square:" + std::to_wstring(index);
-            const auto known = previews_.find(key);
-            if (known != previews_.end()) return known->second;
-            return previews_.emplace(key, drawn_preview([index](float, float) { return accents()[index]; }, 64, 64)).first->second;
-        };
+        grid.colours.assign(accents().begin(), accents().end());
         grid.changed = [pick](int index) { pick(narrow(colour_text(accents()[index]))); };
         items.push_back(grid);
-        Item own = make(Item::Kind::action, L"accent.own", tr("accent_custom"));
-        own.detail = colour_choice_text(*colour);
-        own.button = tr("choose");
-        own.quiet = true;
-        own.clicked = [this, light] {
-            accent_light_ = light;
-            PostMessageW(window_, kColourMessage, 0, 0);
-        };
-        items.push_back(own);
+        if (section(items, L"accent.own", tr("accent_custom"), colour_choice_text(*colour))) own_accent_rows(items, light, *colour, pick);
     }
     const auto place = [&](const wchar_t* id, const char* label, const std::string& key, bool shown) {
         Item item = make(Item::Kind::toggle, id, tr(label));

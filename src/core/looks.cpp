@@ -142,6 +142,7 @@ unsigned sample_pixel(const AccentSample& sample, float across, float down) {
     const float x = across * 320, y = down * 180;
     // How much of the place a rounded box covers, soft at its edge.
     const auto box = [&](float left, float top, float right, float bottom, float round) {
+        if (x < left - 1 || x > right + 1 || y < top - 1 || y > bottom + 1) return 0.0f;
         const float dx = std::max({left + round - x, x - (right - round), 0.0f}), dy = std::max({top + round - y, y - (bottom - round), 0.0f});
         const float inside = std::min({x - left, right - x, y - top, bottom - y});
         const float edge = dx > 0 && dy > 0 ? round - std::sqrt(dx * dx + dy * dy) : inside;
@@ -195,6 +196,26 @@ std::int64_t theme_wait(const ThemeChange& change) {
     if (change.postponed > change.now) return change.postponed - change.now;
     if (change.playing) return 60;
     return std::max<std::int64_t>(change.wanted_unused - change.unused, 0);
+}
+
+Hue hue_of(unsigned colour) {
+    const float r = (colour >> 16 & 0xFF) / 255.0f, g = (colour >> 8 & 0xFF) / 255.0f, b = (colour & 0xFF) / 255.0f;
+    const float most = std::max({r, g, b}), span = most - std::min({r, g, b});
+    Hue found{0, most > 0 ? span / most : 0, most};
+    if (span <= 0) return found;
+    const float part = most == r ? (g - b) / span : most == g ? 2 + (b - r) / span : 4 + (r - g) / span;
+    found.hue = part < 0 ? part / 6 + 1 : part / 6;
+    return found;
+}
+
+unsigned colour_of(const Hue& hue) {
+    const auto channel = [&](float turn) {
+        float at = std::fmod(hue.hue * 6 + turn, 6.0f);
+        at = std::clamp(std::min(at, 4 - at), 0.0f, 1.0f);
+        const float value = hue.brightness * (1 - hue.fullness * at);
+        return static_cast<unsigned>(std::clamp(value, 0.0f, 1.0f) * 255 + 0.5f);
+    };
+    return channel(5) << 16 | channel(3) << 8 | channel(1);
 }
 
 }  // namespace monilux

@@ -121,28 +121,15 @@ void Controller::use_battery_profile() {
     apply_profile(id, true);
 }
 
-void Controller::battery_row(std::vector<Item>& items) {
-    const auto ids = saved_profiles();
-    if (!has(Feature::battery) || !has_battery() || ids.empty()) return;
-    Item item;
-    item.kind = Item::Kind::choice;
-    item.id = L"battery.profile";
-    item.label = tr("battery");
-    item.detail = tr("battery_detail");
-    item.icon = L'\uE83F';
-    item.options = {tr("leave")};
-    for (std::size_t i = 0; i < ids.size(); ++i) {
-        item.options.push_back(profile_name(ids[i]));
-        if (ids[i] == settings_.get_int("battery", "profile", 0)) item.selected = static_cast<int>(i) + 1;
-    }
-    item.changed = [this, ids](int chosen) {
+void Controller::battery_row(std::vector<Item>& items, int id) {
+    if (!has(Feature::battery) || !has_battery()) return;
+    items.push_back(only_profile(L"profile.battery.", "battery", "battery", "battery_detail", id, [this](int chosen) {
         battery_wanted_ = false;
         if (battery_profile_) restore_held();
-        store("battery", "profile", chosen > 0 && chosen <= static_cast<int>(ids.size()) ? std::to_string(ids[chosen - 1]) : "");
+        store("battery", "profile", chosen ? std::to_string(chosen) : "");
         battery_wanted_ = on_battery_;
         use_battery_profile();
-    };
-    items.push_back(item);
+    }));
 }
 
 }  // namespace monilux

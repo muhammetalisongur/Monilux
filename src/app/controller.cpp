@@ -838,9 +838,6 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kPictureMessage:
         choose_wallpaper();
         return true;
-    case kColourMessage:
-        choose_accent();
-        return true;
     case kProgramMessage:
         choose_program(static_cast<int>(wparam));
         return true;

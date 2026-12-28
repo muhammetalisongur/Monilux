@@ -144,6 +144,21 @@ void Controller::keep_wallpaper() {
     set_session_mark(kWallpaperMark, true);
 }
 
+void Controller::release_wallpaper() {
+    if (has(Feature::wallpaper)) {
+        // Back again: what is there now is what the next time gives back.
+        const bool used = settings_.get("theme", "mode", "leave") != "leave" && settings_.get("wallpaper", "mode", "leave") != "leave";
+        if (used && settings_.get("wallpaper", "applied").empty() && settings_.get("wallpaper", "before").empty()) keep_wallpaper();
+        return;
+    }
+    const auto before = parse_wallpaper(widen(settings_.get("wallpaper", "before")));
+    const auto shown = current_wallpaper();
+    if (!before || !shown || !own_wallpaper(*shown)) return;  // chosen in Windows meanwhile
+    restore_wallpaper(*before);
+    settings_.set("wallpaper", "applied", "");
+    store("wallpaper", "before", "");
+}
+
 bool Controller::theme_tab(std::vector<Item>& items, const std::string& card, std::function<void(bool)> chosen) {
     const auto known = theme_tabs_.find(card);
     const bool light = known != theme_tabs_.end() ? known->second : light_theme();

@@ -41,7 +41,7 @@ void restore_wallpaper(const Wallpaper& wallpaper);
 HICON picture_preview(const std::wstring& path);
 // A plain desktop; 0xRRGGBB.
 void set_wallpaper_colour(unsigned colour);
-HICON drawn_preview(const std::function<unsigned(float across, float down)>& pixel, int width = 160, int height = 90);
+HICON drawn_preview(const std::function<unsigned(float across, float down)>& pixel, int width = 160, int height = 90, float round = 24);
 std::vector<std::wstring> windows_pictures();  // all that come with Windows, its own two first
 std::wstring windows_wallpaper(bool light);  // the picture that comes with Windows
 std::wstring choose_picture(HWND owner);     // empty when cancelled

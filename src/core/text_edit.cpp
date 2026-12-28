@@ -35,9 +35,10 @@ bool TextEdit::insert(std::wstring_view input) {
                      ((c >= L'0' && c <= L'9') || (c == L'-' && caret_ == 0) || (c == L'.' && text_.find(L'.') == std::wstring::npos));
         }
         if (kind_ == FieldKind::digits) accept = accept && c >= L'0' && c <= L'9';
-        if (kind_ == FieldKind::hex) {
+        if (kind_ == FieldKind::colour && c == L'#') continue;
+        if (kind_ == FieldKind::hex || kind_ == FieldKind::colour) {
             if (c >= L'a' && c <= L'f') c = static_cast<wchar_t>(c - L'a' + L'A');
-            accept = accept && text_.size() < 2 && ((c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'F'));
+            accept = accept && text_.size() < (kind_ == FieldKind::hex ? 2u : 6u) && ((c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'F'));
         }
         if (kind_ == FieldKind::time) {
             const bool separator = (c == L':' || c == L'.') && text_.find_first_of(L":.") == std::wstring::npos;

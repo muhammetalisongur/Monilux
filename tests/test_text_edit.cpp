@@ -68,3 +68,13 @@ TEST_CASE("a digits field takes digits only, a hex field one byte") {
     CHECK_FALSE(hex.insert(L"xdg6-1"));
     CHECK(hex.text() == L"D6");
 }
+
+TEST_CASE("a colour field takes six digits, also with a sign before them") {
+    TextEdit colour(FieldKind::colour);
+    CHECK(colour.insert(L"#0078d4"));
+    CHECK(colour.text() == L"0078D4");
+    CHECK_FALSE(colour.insert(L"1"));
+    colour.set(L"");
+    CHECK_FALSE(colour.insert(L"zx12"));
+    CHECK(colour.text() == L"12");
+}

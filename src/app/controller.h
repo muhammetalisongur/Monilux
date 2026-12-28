@@ -54,7 +54,6 @@ inline constexpr UINT kRunningMessage = WM_APP + 23;  // WPARAM: a program that 
 inline constexpr wchar_t kWallpaperMark[] = L"wallpaper.before";  // session mark: the wallpaper from before is known
 inline constexpr UINT kPictureMessage = WM_APP + 25;  // choose the wallpaper of picture_for_
 inline constexpr UINT kProgramMessage = WM_APP + 29;  // WPARAM: the profile a program is chosen for, 0 for keeping the screen on
-inline constexpr UINT kColourMessage = WM_APP + 33;  // choose the accent colour of accent_light_
 inline constexpr UINT kInputMessage = WM_APP + 30;  // WPARAM: the input a monitor shows, LPARAM: std::wstring*, the monitor
 inline constexpr UINT kSoundMessage = WM_APP + 31;   // the sound outputs or their volume changed
 inline constexpr UINT kSoundsMessage = WM_APP + 32;  // LPARAM: std::map<std::wstring, SoundOutput>*, by monitor
@@ -245,9 +244,11 @@ private:
     void light_rows(std::vector<Item>& items);
     void on_power();
     void use_battery_profile();
-    void battery_row(std::vector<Item>& items);
+    // The one profile for running on battery, and the one for games.
+    Item only_profile(const wchar_t* row, const char* section, const char* label, const char* detail, int id, std::function<void(int)> chosen);
+    void battery_row(std::vector<Item>& items, int id);
     std::optional<int> game_profile() const;  // the one that comes up with any game
-    void game_row(std::vector<Item>& items);
+    void game_row(std::vector<Item>& items, int id);
     // controller_warmth.cpp
     bool warm_by_monitors() const;  // the night light: by their colours, not by Windows
     bool night_possible() const;    // in a package it takes a monitor that can change its colours
@@ -338,13 +339,15 @@ private:
     void give_back_looks();  // as Windows had them before
     void looks_rows(std::vector<Item>& items);
     void apply_accent(bool wanted);
+    void release_wallpaper();  // turned off as a feature: the one from before comes back
+    void release_night();
     void remember_accent();  // the one Windows took from the wallpaper
-    void choose_accent();
+    void own_accent_rows(std::vector<Item>& items, bool light, unsigned colour, std::function<void(const std::string&)> pick);
     void accent_rows(std::vector<Item>& items);
     void pointer_rows(std::vector<Item>& items);
     void apply_pointers(bool wanted);
     HICON pointer_view(const std::wstring& file, int size);
-    HICON accent_view(unsigned colour, bool light);
+    HICON accent_view(unsigned colour, bool light, bool moving = false);
     AccentPlaces accent_shown(bool light) const;
     void clear_previews();
     void choose_wallpaper();
@@ -366,7 +369,8 @@ private:
     void apply_profile(int id);
     void apply_profile(int id, bool hold);
     void apply_now(int id, bool hold);
-    void choose_profile(int id);  // chip, menu or key: again on a temporary one goes back
+    void choose_profile(int id);  // chip, menu or key: again on the one in use goes back
+    bool can_go_back(int id) const;
     void cancel_pending();
     void wake_profile_screens();
     void delete_profile(int id);
@@ -395,6 +399,7 @@ private:
     ProfileMonitor current_values(const MonitorState& monitor) const;
     void set_values(MonitorState& monitor, const ProfileMonitor& values);
     void profile_monitor_rows(std::vector<Item>& items, int id, const MonitorState& monitor);
+    void profile_time_row(std::vector<Item>& items, int id);
     void profile_auto_rows(std::vector<Item>& items, int id);
     void profiles_page(std::vector<Item>& items);
     void profile_rows(std::vector<Item>& items, int id);
@@ -477,7 +482,9 @@ private:
     } picture_for_;          // the wallpaper being chosen in a dialog
     int gallery_kind_ = 0;   // the open category
     std::map<std::string, bool> theme_tabs_;  // by card, whether the light one is open
-    bool accent_light_ = false;               // whose colour is being chosen in a dialog
+    std::optional<Hue> accent_hue_;           // of the own colour: grey and black would lose it
+    std::optional<unsigned> accent_was_;      // when its field was opened
+    bool accent_moves_ = false;               // under the hand, not in Windows yet
     // Given back a moment ago, perhaps not yet in place: turned on again it is this that was there.
     struct GivenBack {
         std::wstring state;
@@ -583,9 +590,12 @@ private:
     struct Held {
         std::vector<std::pair<std::wstring, ProfileMonitor>> monitors;
         std::optional<bool> night, light;
+        std::vector<std::wstring> off;  // switched off by the profile before
         bool here_only = false;  // of one screen: the common level was not touched
     };
     std::optional<Held> held_;
+    std::optional<Held> before_profile_;  // the same for the one in use that stays, while active_profile_ is set
+    void give_back(const Held& held);
     std::vector<std::wstring> profile_off_;  // monitors a profile switched off
     int active_profile_ = 0;                 // 0 after any change by hand or by the schedule
     int app_profile_ = 0;                    // brought up by the program in front

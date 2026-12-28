@@ -3,6 +3,7 @@
 #include "app/controller.h"
 
 #include <algorithm>
+#include <ctime>
 
 #include "app/key_names.h"
 #include "app/language.h"
@@ -11,6 +12,7 @@
 #include "platform/cleaning.h"
 #include "platform/appearance.h"
 #include "platform/displays.h"
+#include "platform/light_sensor.h"
 #include "platform/programs.h"
 #include "platform/system.h"
 
@@ -116,6 +118,9 @@ void Controller::capture_profile(int id) {
         }
         set_profile_monitor(settings_, id, narrow(monitor.id), values);
     }
+    const std::string section = profile_section(id);
+    if (const auto night = night_on(); night && has(Feature::night_light)) settings_.set(section, "night", *night ? "on" : "off");
+    if (has(Feature::theme)) settings_.set(section, "theme", light_theme() ? "light" : "dark");
     save_settings(settings_);
 }
 
@@ -142,22 +147,31 @@ void Controller::set_values(MonitorState& monitor, const ProfileMonitor& values)
 
 void Controller::choose_profile(int id) {
     battery_wanted_ = false;  // a choice by hand outlasts the battery
-    if (id == active_profile_ && held_) restore_held();
-    else if (id != pending_profile_) apply_profile(id);  // one on its way is not asked for again
+    if (can_go_back(id)) {
+        if (held_) restore_held();
+        else give_back(Held(*before_profile_));
+    } else if (id != pending_profile_) {  // one on its way is not asked for again
+        apply_profile(id);
+    }
+}
+
+bool Controller::can_go_back(int id) const {
+    return id == active_profile_ && (held_ || before_profile_);
 }
 
 void Controller::apply_profile(int id) { apply_profile(id, settings_.get_int(profile_section(id), "minutes", 0) > 0); }
 
-// A temporary profile has to know what to give back, so the monitors are read first.
+// Every profile has to know what to give back. For a temporary one the monitors are read again
+// first; for the others what is known is enough, so that they come at once.
 void Controller::apply_profile(int id, bool hold) {
     if (!has(Feature::profiles) || locked_ || !profile_saved(id)) return;
     cancel_pending();
-    if (!hold) {
+    if (!hold && details_ready_) {
         apply_now(id, false);
         return;
     }
     pending_profile_ = id;
-    pending_hold_ = true;
+    pending_hold_ = hold;
     details_requested_ = true;
     refresh();
     read_details();  // answered after the refresh
@@ -208,23 +222,30 @@ void Controller::apply_now(int id, bool hold) {
 
     const std::string night = has(Feature::night_light) ? settings_.get(section, "night") : "";
     const std::string theme = has(Feature::theme) ? settings_.get(section, "theme") : "";
+    const auto keep = [&](Held& kept_values) {
+        for (const MonitorState& monitor : state_.monitors) {
+            const ProfileMonitor back = values_to_return(wanted_of(monitor.id), current_values(monitor));
+            if (!back.touches()) continue;
+            const auto kept = std::find_if(kept_values.monitors.begin(), kept_values.monitors.end(),
+                                           [&](const auto& entry) { return entry.first == monitor.id; });
+            if (kept == kept_values.monitors.end()) kept_values.monitors.emplace_back(monitor.id, back);
+            else keep_first(kept->second, back);
+        }
+        if (!night.empty() && !kept_values.night) kept_values.night = night_on();
+        if (!theme.empty() && !kept_values.light) kept_values.light = light_theme();
+    };
     if (hold) {
         if (!held_) {
             held_.emplace();
             held_->here_only = here_only;
+            held_->off = profile_off_;
         }
         held_->here_only = held_->here_only && here_only;
-        for (const MonitorState& monitor : state_.monitors) {
-            const ProfileMonitor back =
-                values_to_return(wanted_of(monitor.id), current_values(monitor));
-            if (!back.touches()) continue;
-            const auto kept = std::find_if(held_->monitors.begin(), held_->monitors.end(),
-                                           [&](const auto& entry) { return entry.first == monitor.id; });
-            if (kept == held_->monitors.end()) held_->monitors.emplace_back(monitor.id, back);
-            else keep_first(kept->second, back);
-        }
-        if (!night.empty() && !held_->night) held_->night = night_on();
-        if (!theme.empty() && !held_->light) held_->light = light_theme();
+        keep(*held_);
+    } else if (id != active_profile_) {  // applied once more it still goes back to the same
+        before_profile_.emplace();
+        before_profile_->off = profile_off_;
+        keep(*before_profile_);
     }
 
     const PowerPlan plan = power_plan(connected, wanted_off, profile_off_);
@@ -297,17 +318,40 @@ void Controller::restore_held() {
         SetTimer(window_, kProfileTimer, 5000, nullptr);
         return;
     }
+    give_back(Held(std::move(*held_)));
+}
+
+void Controller::give_back(const Held& held) {
+    if (locked_) return;
     end_idle();
-    const Held held = std::move(*held_);
     forget_held();
+    before_profile_.reset();
     active_profile_ = 0;
     cancel_ramp();
     gate_.changed();
-    wake_profile_screens();
+    // Screens the profile before had switched off go off again, but never the last one.
+    std::vector<std::wstring> connected;
+    std::vector<bool> off;
+    const auto was_off = [&](const std::wstring& id) { return std::find(held.off.begin(), held.off.end(), id) != held.off.end(); };
+    for (const MonitorState& monitor : state_.monitors) {
+        connected.push_back(monitor.id);
+        off.push_back(has(Feature::power) && was_off(monitor.id));
+    }
+    off = keep_one_on(std::move(off));
+    std::vector<std::wstring> wanted_off;
+    for (std::size_t i = 0; i < off.size(); ++i) {
+        if (off[i]) wanted_off.push_back(connected[i]);
+    }
+    for (const std::wstring& id : profile_off_) {  // off and no longer listed by Windows
+        if (std::find(connected.begin(), connected.end(), id) == connected.end() && was_off(id)) wanted_off.push_back(id);
+    }
+    const PowerPlan plan = power_plan(connected, wanted_off, profile_off_);
+    profile_off_ = plan.off_after;
+    if (!plan.wake.empty()) monitors_.set_profile_power(plan.wake, {});
     bool levels = false;
     for (const auto& [id, values] : held.monitors) {
         for (MonitorState& monitor : state_.monitors) {
-            if (monitor.id != id) continue;
+            if (monitor.id != id || std::find(wanted_off.begin(), wanted_off.end(), id) != wanted_off.end()) continue;
             if (values.level) {
                 levels = !held.here_only;
                 std::erase_if(before_focus_, [&](const auto& entry) { return entry.first == id; });
@@ -315,6 +359,7 @@ void Controller::restore_held() {
             set_values(monitor, values);
         }
     }
+    if (!plan.sleep.empty()) monitors_.set_profile_power({}, plan.sleep);
     if (levels) move_panel(linked_level());
     if (focus_) focus_on(focused_);
     if (held.night && night_on() != held.night) switch_night(*held.night);
@@ -347,27 +392,25 @@ std::optional<int> Controller::game_profile() const {
     return id;
 }
 
-void Controller::game_row(std::vector<Item>& items) {
-    const auto ids = saved_profiles();
+// On for one profile at most; turned on here it is taken from another.
+Item Controller::only_profile(const wchar_t* row, const char* section, const char* label, const char* detail, int id, std::function<void(int)> chosen) {
+    const int now = settings_.get_int(section, "profile", 0);
+    Item item = make(Item::Kind::toggle, row + std::to_wstring(id), tr(label));
+    item.joined = true;
+    item.on = now == id;
+    const bool other = now != id && now > 0 && profile_saved(now);
+    item.detail = other ? tr("profile_current") + L": " + profile_name(now) : tr(detail);
+    item.toggled = [chosen, id](bool on) { chosen(on ? id : 0); };
+    return item;
+}
+
+void Controller::game_row(std::vector<Item>& items, int id) {
     if (!has(Feature::game)) return;
-    if (ids.empty()) {  // said, or nobody would find it
-        items.push_back(make(Item::Kind::note, L"game.first", tr("game") + L": " + tr("game_first")));
-        return;
-    }
-    Item item = make(Item::Kind::choice, L"game.profile", tr("game"));
-    item.detail = tr("game_detail");
-    item.icon = L'\uE7FC';
-    item.options = {tr("leave")};
-    for (std::size_t i = 0; i < ids.size(); ++i) {
-        item.options.push_back(profile_name(ids[i]));
-        if (ids[i] == settings_.get_int("game", "profile", 0)) item.selected = static_cast<int>(i) + 1;
-    }
-    item.changed = [this, ids](int chosen) {
+    items.push_back(only_profile(L"profile.game.", "game", "game", "game_detail", id, [this](int chosen) {
         if (app_profile_) restore_held();
-        store("game", "profile", chosen > 0 && chosen <= static_cast<int>(ids.size()) ? std::to_string(ids[chosen - 1]) : "");
+        store("game", "profile", chosen ? std::to_string(chosen) : "");
         watch_programs();
-    };
-    items.push_back(item);
+    }));
 }
 
 void Controller::watch_programs() {
@@ -438,7 +481,6 @@ void Controller::profiles_page(std::vector<Item>& items) {
     if (ids.empty()) {
         items.push_back(make(Item::Kind::note, L"profile.about", tr("profile_about")));
         add();
-        game_row(items);
         return;
     }
     // A card for each profile; its settings open under it.
@@ -451,8 +493,6 @@ void Controller::profiles_page(std::vector<Item>& items) {
         join(items, from);
     }
     add();
-    game_row(items);
-    battery_row(items);
 }
 
 void Controller::profile_rows(std::vector<Item>& items, int id) {
@@ -500,9 +540,10 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
         items.push_back(remove);
         return;
     }
-    Item apply = make(Item::Kind::action, L"profile.apply" + suffix, tr("profile_apply"));
-    apply.button = tr("apply");
-    apply.clicked = [this, id] { apply_profile(id); };
+    const bool back = can_go_back(id);
+    Item apply = make(Item::Kind::action, L"profile.apply" + suffix, tr(back ? "profile_return" : "profile_apply"));
+    apply.button = tr(back ? "restore" : "apply");
+    apply.clicked = [this, id] { choose_profile(id); };
     items.push_back(apply);
 
     if (has(Feature::shortcuts)) items.push_back(key_row(L"profile.key" + suffix, tr("shortcut"), section_name, "key"));
@@ -541,11 +582,14 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
         if (themes) segments(L"profile.theme", "theme", "theme", "light", "dark", "theme_light", "theme_dark");
     }
 
-    const int minutes = settings_.get_int(section_name, "minutes", 0);
-    std::wstring automatic = minutes > 0 ? std::to_wstring(minutes) + L" " + tr("minutes_short") : tr("profile_stays");
+    profile_time_row(items, id);
+    std::wstring automatic;
     if (has(Feature::attached) && !profile_set(settings_, id).empty()) automatic += L"  ·  " + tr("attached");
+    if (has(Feature::game) && settings_.get_int("game", "profile", 0) == id) automatic += L"  ·  " + tr("game");
+    if (has(Feature::battery) && has_battery() && settings_.get_int("battery", "profile", 0) == id) automatic += L"  ·  " + tr("battery");
     for (const std::string& app : profile_apps(settings_, id)) automatic += L"  ·  " + chosen_face(app).name;
-    if (section(items, L"fold.auto" + suffix, tr("profile_auto"), automatic)) profile_auto_rows(items, id);
+    automatic = automatic.empty() ? tr("profile_by_hand") : automatic.substr(5);
+    if (section(items, L"fold.auto" + suffix, tr("profile_when"), automatic)) profile_auto_rows(items, id);
     items.push_back(remove);
 }
 
@@ -641,7 +685,7 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
     }
 }
 
-void Controller::profile_auto_rows(std::vector<Item>& items, int id) {
+void Controller::profile_time_row(std::vector<Item>& items, int id) {
     const std::string section = profile_section(id);
     const std::wstring suffix = L"." + std::to_wstring(id);
     constexpr int kMinutes[] = {0, 15, 30, 60, 120};
@@ -655,7 +699,19 @@ void Controller::profile_auto_rows(std::vector<Item>& items, int id) {
     time.changed = [this, section, kMinutes](int chosen) {
         if (chosen >= 0 && chosen < 5) store(section, "minutes", std::to_string(kMinutes[chosen]));
     };
+    // It stays, but its brightness only until the next time of day.
+    if (time.selected == 0 && schedule_on() && !paused_) {
+        if (const auto state = schedule_state(schedule_entries(settings_))) time.detail = tr("profile_until") + L": " + clock_of(std::time(nullptr) + state->wait_seconds + 30);
+    }
     items.push_back(time);
+}
+
+// What brings it up without a press.
+void Controller::profile_auto_rows(std::vector<Item>& items, int id) {
+    const std::string section = profile_section(id);
+    const std::wstring suffix = L"." + std::to_wstring(id);
+    game_row(items, id);
+    battery_row(items, id);
     attached_row(items, id);
 
     Item add = program_choice(L"profile.app.add" + suffix, "profile_app_add", id, profile_apps(settings_, id));

@@ -33,11 +33,26 @@ std::optional<bool> Controller::night_on() const {
 }
 
 bool Controller::switch_night(bool on) {
-    if (!warm_by_monitors()) return set_night_light(on);
+    if (!warm_by_monitors()) {
+        const bool was = night_on().value_or(false);
+        if (!set_night_light(on)) return false;
+        const std::string lit = !on ? "" : was ? settings_.get("night", "lit") : "1";  // by us, not in Windows
+        if (settings_.get("night", "lit") != lit) store("night", "lit", lit);
+        return true;
+    }
     if (night_on() != on) store("night", "warm", on ? "1" : "0");
     end_preview();
     sync_warmth();
     return true;
+}
+
+// The night light goes with the feature, unless it was turned on in Windows.
+void Controller::release_night() {
+    if (has(Feature::night_light)) return;
+    const bool followed = settings_.get_int("night", "follow", 0) && settings_.get("night", "applied") == "night";
+    const bool ours = warm_by_monitors() || followed || settings_.get_int("night", "lit", 0);
+    if (ours && night_on().value_or(false)) switch_night(false);
+    if (!settings_.get("night", "applied").empty()) store("night", "applied", "");  // turned on again it starts anew
 }
 
 void Controller::end_preview() {

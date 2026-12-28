@@ -22,7 +22,9 @@ struct Item {
     // place: a row dragged among the place rows beside it; selected is where it is, changed gets
     // where it goes.
     // strip: `pictures` beside each other, only to look at.
-    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time, place, strip };
+    // colour: a field of hues, drawn in the first of `pictures`, with the colour now and the one
+    // before beside it; a press on that is `clicked`.
+    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time, place, strip, colour };
     Kind kind = Kind::note;
     wchar_t icon = 0;      // of a card, in the icon font; the rows under it line up with its words
     HICON picture = nullptr;  // of a joined row, in place of a symbol; stays the caller's
@@ -35,6 +37,7 @@ struct Item {
     std::wstring placeholder;           // field: shown while empty
     std::vector<std::wstring> options;  // choice and segments; field: results, offered in a list
     std::vector<HICON> pictures;        // choice: one beside each option, or none; strip: all; they stay the caller's
+    std::vector<unsigned> colours;      // choice with a grid: plain ones in place of pictures
     std::function<HICON(int)> views;    // choice: the options are small pictures, 16 to 9, asked for when they are seen
     bool grid = false;     // choice with views: they are always there, larger, without a row of their own
     float picture_width = 100, picture_height = 56;  // strip and grid: of one; a grid may widen them to fill its lines
@@ -53,6 +56,12 @@ struct Item {
     int fold = 0;          // action: 1 a closed section, 2 an open one; 0 an ordinary row
     bool glyphs = false;   // segments: the options are icon-font symbols
     FieldKind field_kind = FieldKind::text;
+
+    // colour: where it is in the field, from 0 to 1; its options are the words for across, down, now and before.
+    float across = 0, down = 0;
+    unsigned colour = 0, colour_before = 0;
+    std::function<void(float, float)> pointed;
+    std::function<void()> released;  // slider and colour: the hand let go
 
     std::function<void(bool)> toggled;
     std::function<std::wstring(int)> says;              // slider: its detail, following the hand
@@ -105,6 +114,8 @@ public:
     void open();  // or bring to the front
     void show_page(int id);  // of the open window
     void refresh();  // the model changed
+    // One row alone, without asking the model for the page: for what follows the hand.
+    void change(const std::wstring& id, const std::function<void(Item&)>& edit);
     void hint(const std::wstring& id, const std::wstring& text) { show_hint(id, text); }  // beside a row, for a moment
     void ask(Question question);
     void captured_key(unsigned key, unsigned modifiers);  // ignored unless a key is being chosen
@@ -135,6 +146,9 @@ private:
     };
     Segments segment_cells(std::size_t index, float chosen) const;
     int segment_arrow(std::size_t index, D2D1_POINT_2F content) const;  // -1 back, 1 on, 0 neither
+    void set_colour(std::size_t index, D2D1_POINT_2F content);
+    void tell_colour();  // where the hand is now, a few times a second
+    bool colour_key(int key);
     bool grid_key(int key);  // the arrows and Enter among the pictures of a grid
     void draw_tiles(std::size_t index, D2D1_RECT_F card);
     std::optional<std::size_t> popup() const;  // the open list or picker that floats over the page
@@ -245,6 +259,8 @@ private:
     std::wstring hovered_;
     int hovered_page_ = -1;
     std::wstring offered_;  // the results already offered, so that a closed list stays closed
+    bool colour_waits_ = false;  // moved since it was told
+    ULONGLONG colour_told_ = 0;
     int arrow_hover_ = 0;  // of the segments under the mouse
     int list_hover_ = -1;  // highlighted entry of the open list
     float column_scroll_[3]{};   // of the picker

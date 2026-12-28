@@ -52,6 +52,13 @@ inline constexpr int kPointers = 17;
 extern const wchar_t* const kPointerNames[kPointers];  // of the registry values
 std::vector<std::wstring> pointer_files(std::wstring_view scheme);  // always kPointers of them
 // What was set before, as one line for the settings file; "|" cannot be part of a path.
+// A colour by its hue, how full and how bright it is, each from 0 to 1.
+struct Hue {
+    float hue = 0, fullness = 0, brightness = 0;
+};
+Hue hue_of(unsigned colour);
+unsigned colour_of(const Hue& hue);
+
 std::wstring joined(const std::vector<std::wstring>& parts);
 std::vector<std::wstring> parted(std::wstring_view text);
 
