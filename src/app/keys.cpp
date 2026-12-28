@@ -26,7 +26,7 @@ bool g_down[256]{};
 HHOOK g_capture = nullptr;
 UINT g_captured = 0;
 bool g_eaten[256]{};
-PadShift g_pad;
+NumericPad g_pad;
 unsigned g_choosing = 0, g_windows = 0;  // modifiers held while a key is chosen; which Windows keys
 HHOOK g_mouse = nullptr;
 HHOOK g_capture_mouse = nullptr;
@@ -216,16 +216,16 @@ LRESULT CALLBACK on_key(int code, WPARAM wparam, LPARAM lparam) {
         const bool pressed = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
         if (g_pad.hides(key.vkCode, key.scanCode)) return CallNextHookEx(nullptr, code, wparam, lparam);
         const KeyBinding real = g_pad.real({current_modifiers(), key_of(key)}, (key.flags & LLKHF_EXTENDED) != 0);
-        for (int action = 0; action < kActions; ++action) {
-            if (!g_hooked[action] || g_hooked[action]->key != real.key) continue;
-            if (pressed && g_hooked[action]->modifiers == real.modifiers) {
+        // By its code: the modifiers may have been let go first.
+        if (!pressed && g_down[key.vkCode & 0xFF]) {
+            g_down[key.vkCode & 0xFF] = false;
+            return 1;
+        }
+        for (int action = 0; pressed && action < kActions; ++action) {
+            if (g_hooked[action] && *g_hooked[action] == real) {
                 mask_windows_key();
                 if (g_repeats[action] || !g_down[key.vkCode & 0xFF]) PostMessageW(g_target, g_message, action, 0);
                 g_down[key.vkCode & 0xFF] = true;
-                return 1;
-            }
-            if (!pressed && g_down[key.vkCode & 0xFF]) {
-                g_down[key.vkCode & 0xFF] = false;
                 return 1;
             }
         }
@@ -276,12 +276,15 @@ void Keys::apply(bool brightness_keys, const std::vector<KeyJob>& jobs) {
             continue;
         }
         const UINT repeat = jobs[action].repeats ? 0 : MOD_NOREPEAT;
-        if (needs_pad_shift(*binding) || !RegisterHotKey(window_, kHotKeyBase + action, binding->modifiers | repeat, binding->key)) {
+        if (on_numeric_pad(*binding) || !RegisterHotKey(window_, kHotKeyBase + action, binding->modifiers | repeat, binding->key)) {
             g_hooked[action] = binding;
             need_hook = true;
         }
     }
-    if (need_hook) g_pad = {};
+    if (need_hook) {
+        g_pad = {};
+        std::fill(std::begin(g_down), std::end(g_down), false);
+    }
     if (need_hook) g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, on_key, GetModuleHandleW(nullptr), 0);
     if (need_mouse) g_mouse = SetWindowsHookExW(WH_MOUSE_LL, on_mouse, GetModuleHandleW(nullptr), 0);
     listen();
