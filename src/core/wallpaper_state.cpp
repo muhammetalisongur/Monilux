@@ -71,6 +71,25 @@ std::span<const unsigned> plain_colours(bool light) {
     return light ? std::span<const unsigned>(kLight) : std::span<const unsigned>(kDark);
 }
 
+Placement placed_picture(int layout, int width, int height, int screen_width, int screen_height) {
+    if (width <= 0 || height <= 0) return {};
+    if (layout == kLayoutTile) return {0, 0, width, height};
+    if (layout == kLayoutStretch) return {0, 0, screen_width, screen_height};
+    if (layout != kLayoutCenter) {
+        const double across = static_cast<double>(screen_width) / width, down = static_cast<double>(screen_height) / height;
+        const double scale = layout == kLayoutFit ? std::min(across, down) : std::max(across, down);
+        width = std::max(1, static_cast<int>(width * scale + 0.5));
+        height = std::max(1, static_cast<int>(height * scale + 0.5));
+    }
+    return {(screen_width - width) / 2, (screen_height - height) / 2, width, height};
+}
+
+std::span<const unsigned> windows_colours() {
+    static constexpr unsigned kColours[] = {0xFF8C00, 0xE81123, 0xD13438, 0xC30052, 0xBF0077, 0x9A0089, 0x881798, 0x744DA9, 0x10893E, 0x107C10, 0x018574, 0x2D7D9A,
+                                            0x0063B1, 0x6B69D6, 0x8E8CD8, 0x8764B8, 0x038387, 0x486860, 0x525E54, 0x7E735F, 0x4C4A48, 0x515C6B, 0x4A5459, 0x000000};
+    return kColours;
+}
+
 void migrate_wallpaper(Settings& settings) {
     const std::string mode = settings.get("wallpaper", "mode");
     if (mode == "windows") {

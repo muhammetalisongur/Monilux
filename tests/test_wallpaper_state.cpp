@@ -79,6 +79,22 @@ TEST_CASE("colours to choose from are as light or dark as their theme, each once
     }
 }
 
+TEST_CASE("a picture lies on its screen as Windows would lay it") {
+    const auto is = [](Placement p, int x, int y, int width, int height) { return p.x == x && p.y == y && p.width == width && p.height == height; };
+    CHECK(is(placed_picture(kLayoutFit, 1000, 1000, 1920, 1080), 420, 0, 1080, 1080));
+    CHECK(is(placed_picture(kLayoutFill, 1000, 1000, 1920, 1080), 0, -420, 1920, 1920));
+    CHECK(is(placed_picture(kLayoutStretch, 1000, 1000, 1920, 1080), 0, 0, 1920, 1080));
+    CHECK(is(placed_picture(kLayoutCenter, 1000, 500, 1920, 1080), 460, 290, 1000, 500));
+    CHECK(is(placed_picture(kLayoutCenter, 4000, 2000, 1920, 1080), -1040, -460, 4000, 2000));
+    CHECK(is(placed_picture(kLayoutTile, 300, 200, 1920, 1080), 0, 0, 300, 200));
+    CHECK(placed_picture(kLayoutFit, 5000, 1, 1920, 1080).height == 1);
+    CHECK(placed_picture(kLayoutFit, 0, 0, 1920, 1080).width == 0);
+}
+
+TEST_CASE("the solid colours of Windows are all there, each once") {
+    CHECK(std::set<unsigned>(windows_colours().begin(), windows_colours().end()).size() == 24);
+}
+
 TEST_CASE("the wallpaper from before stays on its computer") {
     Settings settings;
     settings.set("general", "language", "en");

@@ -30,16 +30,17 @@ constexpr float kTitle = 72;  // height of the page title
 constexpr int kPickerRows = 5;
 constexpr float kColumn = 72, kColumnArrow = 26;
 constexpr float kTile = 38, kTileGap = 6;  // the options under an open choice
-constexpr float kGridWidth = 100, kGridShape = 9.0f / 16, kGridGap = 8;  // the pictures of a grid: at least so wide
+constexpr float kGridGap = 8;  // between the pictures of a grid
 constexpr float kInset = 52;               // words beside an icon
 constexpr float kPicture = 18, kPreviewWidth = 64, kPreviewHeight = 36;
+constexpr float kSegmentArrow = 40;  // beside segments that do not all fit
 constexpr float kRemove = 30;  // the cross in a key's chip
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
 
 D2D1_RECT_F rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, r, b); }
 bool inside(const D2D1_RECT_F& r, D2D1_POINT_2F p) { return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom; }
 bool interactive(const Item& item) {
-    return item.enabled && item.kind != Item::Kind::heading && item.kind != Item::Kind::note;
+    return item.enabled && item.kind != Item::Kind::heading && item.kind != Item::Kind::note && item.kind != Item::Kind::strip;
 }
 
 std::wstring clipboard_text(HWND window) {
@@ -239,9 +240,9 @@ void SettingsWindow::layout() {
             break;
         case Item::Kind::choice:
             if (item.grid) {
-                p.columns = std::max(1, static_cast<int>((detail_width + kGridGap) / (kGridWidth + kGridGap)));
+                p.columns = std::max(1, static_cast<int>((detail_width + kGridGap) / (item.picture_width + kGridGap)));
                 p.tile_width = (detail_width - (p.columns - 1) * kGridGap) / p.columns;
-                height = (static_cast<int>(item.options.size()) + p.columns - 1) / p.columns * (p.tile_width * kGridShape + kGridGap) + 14;
+                height = (static_cast<int>(item.options.size()) + p.columns - 1) / p.columns * (p.tile_width * item.picture_height / item.picture_width + kGridGap) + 14;
                 break;
             }
             // Open, its options lie under it as tiles, as many beside each other as fit.
@@ -258,6 +259,10 @@ void SettingsWindow::layout() {
                 const int lines = (static_cast<int>(item.options.size()) + p.columns - 1) / p.columns;
                 if (item.id == expanded_) height += lines * (kTile + kTileGap) + 16;
             }
+            break;
+        case Item::Kind::strip:
+            p.columns = std::max(1, static_cast<int>(detail_width / item.picture_width));
+            height = (static_cast<int>(item.pictures.size()) + p.columns - 1) / p.columns * item.picture_height + 24;
             break;
         case Item::Kind::field:
             // Results lie under it too, one to a line: their names are long.
@@ -340,12 +345,62 @@ D2D1_RECT_F SettingsWindow::tile_rect(std::size_t index, int option) const {
     const Placed& p = placed_[index];
     if (items_[index].grid) {
         const float x = p.card.left + p.inset + (option % p.columns) * (p.tile_width + kGridGap);
-        const float tall = p.tile_width * kGridShape, y = p.card.top + 11 + (option / p.columns) * (tall + kGridGap);
+        const float tall = p.tile_width * items_[index].picture_height / items_[index].picture_width, y = p.card.top + 11 + (option / p.columns) * (tall + kGridGap);
         return rect(x, y, x + p.tile_width, y + tall);
     }
     const float left = p.card.left + p.inset + (option % p.columns) * (p.tile_width + kTileGap);
     const float top = p.card.top + kRow + 10 + (option / p.columns) * (kTile + kTileGap);
     return rect(left, top, left + p.tile_width, top + kTile);
+}
+
+SettingsWindow::Segments SettingsWindow::segment_cells(std::size_t index, float chosen) const {
+    const Item& item = items_[index];
+    D2D1_RECT_F control = placed_[index].control;
+    float room = control.right - control.left;
+    std::vector<float> widths;
+    float total = 0, widest = 0;
+    for (const auto& option : item.options) {
+        widths.push_back(item.glyphs ? 0 : canvas_.text_width(option, Canvas::Font::strong) + 30);
+        total += widths.back();
+        widest = std::max(widest, widths.back());
+    }
+    const float count = static_cast<float>(widths.size());
+    if (widest * count <= room) std::ranges::fill(widths, room / count);
+    else if (total < room) for (float& width : widths) width += (room - total) / count;
+    Segments found;
+    found.arrows = widest * count > room && total > room + 1;
+    if (found.arrows) {
+        control.left += kSegmentArrow;
+        control.right -= kSegmentArrow;
+        room -= 2 * kSegmentArrow;
+    }
+    found.area = control;
+    auto& cells = found.cells;
+    float left = control.left;
+    for (const float width : widths) {
+        cells.push_back(rect(left, control.top, left + width, control.bottom));
+        left += width;
+    }
+    if (!found.arrows) return found;
+    const int from = std::clamp(static_cast<int>(chosen), 0, static_cast<int>(cells.size()) - 1), to = std::min(from + 1, static_cast<int>(cells.size()) - 1);
+    const float part = std::clamp(chosen - from, 0.0f, 1.0f);
+    const auto middle = [&](int cell) { return (cells[cell].left + cells[cell].right) / 2 - control.left; };
+    const float moved = std::clamp(middle(from) + (middle(to) - middle(from)) * part - room / 2, 0.0f, left - control.left - room);
+    for (auto& cell : cells) {
+        cell.left -= moved;
+        cell.right -= moved;
+    }
+    return found;
+}
+
+int SettingsWindow::segment_arrow(std::size_t index, D2D1_POINT_2F content) const {
+    const Item& item = items_[index];
+    const D2D1_RECT_F control = placed_[index].control;
+    if (item.kind != Item::Kind::segments || !inside(control, content)) return 0;
+    const Segments row = segment_cells(index, static_cast<float>(item.selected));
+    if (!row.arrows) return 0;
+    if (content.x < row.area.left) return item.selected > 0 ? -1 : 0;
+    return content.x >= row.area.right && item.selected + 1 < static_cast<int>(item.options.size()) ? 1 : 0;
 }
 
 int SettingsWindow::tile_at(std::size_t index, D2D1_POINT_2F content) const {
@@ -777,18 +832,43 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     if (item.id == carried_) canvas_.fill(rect(card.left + 4, card.top + 2, card.right - 4, card.top + kRow - 2), 8, D2D1::ColorF(light_ ? 0xFFFFFF : 0x3A3A3F));
     if (focus_ == static_cast<int>(index)) canvas_.outline(rect(card.left + 1, card.top + 1, card.right - 1, item.grid ? card.bottom - 1 : card.top + kRow - 1), 8, colors.high);
     if (item.grid) return draw_tiles(index, card);
+    if (item.kind == Item::Kind::strip) {
+        for (int i = 0; i < static_cast<int>(item.pictures.size()); ++i) {
+            const float x = card.left + place.inset + i % place.columns * item.picture_width, y = card.top + 12 + i / place.columns * item.picture_height;
+            canvas_.image(item.pictures[i], rect(x, y, x + item.picture_width, y + item.picture_height));
+        }
+        return;
+    }
 
     if (item.kind == Item::Kind::segments) {
         canvas_.fill(control, 8, colors.hover);
-        const float width = (control.right - control.left) / item.options.size();
         const float pill = picks_.contains(item.id) ? picks_.at(item.id).at(now) : static_cast<float>(item.selected);
-        canvas_.fill(rect(control.left + pill * width + 3, control.top + 3, control.left + (pill + 1) * width - 3, control.bottom - 3), 6,
-                     colors.high);
-        for (std::size_t o = 0; o < item.options.size(); ++o) {
-            const D2D1_RECT_F cell = rect(control.left + o * width + 3, control.top + 3, control.left + (o + 1) * width - 3, control.bottom - 3);
+        auto [cells, area, arrows] = segment_cells(index, pill);
+        if (cells.empty()) return;
+        const float drop = control.top - place.control.top;
+        for (auto& cell : cells) cell = rect(cell.left + 3, cell.top + drop + 3, cell.right - 3, cell.bottom + drop - 3);
+        const float edge = arrows ? 0.0f : 2.0f;
+        canvas_.clip(rect(area.left + edge, control.top, area.right - edge, control.bottom));
+        const int from = std::clamp(static_cast<int>(pill), 0, static_cast<int>(cells.size()) - 1), to = std::min(from + 1, static_cast<int>(cells.size()) - 1);
+        const float part = std::clamp(pill - from, 0.0f, 1.0f);
+        canvas_.fill(rect(cells[from].left + (cells[to].left - cells[from].left) * part, cells[from].top, cells[from].right + (cells[to].right - cells[from].right) * part,
+                          cells[from].bottom), 6, colors.high);
+        for (std::size_t o = 0; o < cells.size(); ++o) {
             const bool chosen = static_cast<int>(o) == item.selected;
-            canvas_.text(item.options[o], cell, item.glyphs ? Canvas::Font::icon : chosen ? Canvas::Font::strong : Canvas::Font::text,
+            canvas_.text(item.options[o], cells[o], item.glyphs ? Canvas::Font::icon : chosen ? Canvas::Font::strong : Canvas::Font::text,
                          chosen ? D2D1::ColorF(0x1B1B1F) : colors.text, Canvas::Align::center);
+        }
+        canvas_.unclip();
+        if (!arrows) return;
+        // To the one before and the one after; pale at the ends.
+        for (const int step : {-1, 1}) {
+            const auto spot = step < 0 ? rect(control.left + 3, control.top + 3, area.left - 3, control.bottom - 3) : rect(area.right + 3, control.top + 3, control.right - 3, control.bottom - 3);
+            const bool possible = step < 0 ? item.selected > 0 : item.selected + 1 < static_cast<int>(cells.size());
+            if (possible && hovered_ == item.id && arrow_hover_ == step) canvas_.fill(spot, 6, colors.track);
+            auto ink = colors.text;
+            if (!possible) ink.a *= 0.3f;
+            const D2D1_POINT_2F middle{(spot.left + spot.right) / 2, (spot.top + spot.bottom) / 2};
+            canvas_.turned_text(L"\uE70D", spot, Canvas::Font::icon, ink, middle, (step < 0) != rtl_ ? 90.0f : -90.0f);
         }
         return;
     }
@@ -1182,8 +1262,12 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
         else open_list(index);
         break;
     case Item::Kind::segments: {
-        const D2D1_RECT_F control = placed_[index].control;
-        const int option = static_cast<int>((at.x - control.left) * item.options.size() / (control.right - control.left));
+        const auto [cells, control, arrows] = segment_cells(index, static_cast<float>(item.selected));
+        const int step = segment_arrow(index, at);
+        int option = step ? item.selected + step : -1;
+        for (int o = 0; o < static_cast<int>(cells.size()); ++o) {
+            if (at.x >= std::max(cells[o].left, control.left) && at.x < std::min(cells[o].right, control.right)) option = o;
+        }
         if (option >= 0 && option < static_cast<int>(item.options.size()) && option != item.selected && item.changed) item.changed(option);
         break;
     }
@@ -1593,6 +1677,8 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 InvalidateRect(window_, nullptr, FALSE);
             }
         }
+        const int arrow = index ? segment_arrow(*index, {at.x, at.y + page_scroll()}) : 0;
+        if (std::exchange(arrow_hover_, arrow) != arrow) InvalidateRect(window_, nullptr, FALSE);
         const std::wstring now_hovered = index && reacts(*index, {at.x, at.y + page_scroll()}) ? items_[*index].id : L"";
         int page = -1;
         for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
@@ -1611,6 +1697,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_MOUSELEAVE:
         tracking_ = false;
         bar_hover_ = Bar::none;
+        arrow_hover_ = 0;
         if (!hovered_.empty()) hovers_[hovered_].aim(0, GetTickCount64(), ms(kFast));
         hovered_.clear();
         hovered_page_ = -1;

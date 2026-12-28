@@ -22,6 +22,7 @@ struct AccessNode {
     std::optional<bool> toggled, selected;
     std::optional<int> range;  // 0 .. 100
     bool invokable = false, focused = false;
+    bool enabled = true;
 };
 
 struct AccessSource {

@@ -31,7 +31,7 @@ TEST_CASE("a chosen wallpaper is told apart by its text") {
     for (const bool light : {true, false}) {
         for (int i = 0; i < static_cast<int>(blends(light).size()); ++i) CHECK(chosen_blend(blend_choice_text(light, i)) == &blends(light)[i]);
     }
-    for (const wchar_t* text : {L"", L"blend:light:", L"blend:light:8", L"blend:dark:x", L"blend:dark:11", LR"(D:\blend:dark:1)"}) CHECK_FALSE(chosen_blend(text));
+    for (const wchar_t* text : {L"", L"blend:light:", L"blend:light:77", L"blend:dark:x", L"blend:dark:111", LR"(D:\blend:dark:1)"}) CHECK_FALSE(chosen_blend(text));
 }
 
 TEST_CASE("the pictures chosen last are kept, each once and not endlessly") {
@@ -84,4 +84,16 @@ TEST_CASE("an automatic change of the theme waits for what the user asked it to"
     CHECK(theme_wait(change) == 3600);
     change.by_hand = true;
     CHECK(theme_wait(change) == 0);
+}
+
+TEST_CASE("the sample shows the accent where Windows does") {
+    AccentSample sample;
+    sample.colour = 0xF7630C;
+    CHECK(sample_pixel(sample, 0.18f, 0.18f) == 0x202020);  // the title of a dark window
+    CHECK(sample_pixel(sample, 0.02f, 0.98f) == 0x1C1C1C);
+    sample.on_titles = sample.on_taskbar = true;
+    CHECK(sample_pixel(sample, 0.6f, 0.15f) == 0xF7630C);
+    CHECK(sample_pixel(sample, 0.02f, 0.98f) != 0x1C1C1C);
+    sample.light_bar = true;  // a light taskbar stays as it is, as in Windows
+    CHECK(sample_pixel(sample, 0.02f, 0.98f) == 0xEEEEEE);
 }

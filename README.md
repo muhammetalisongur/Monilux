@@ -46,8 +46,8 @@ menu, and some docks and adapters do not support it. Monilux dims such monitors 
 - A list of times with a brightness each, by the clock or, with a location, by sunrise and sunset.
 - Times for every day, workdays or weekends, with gradual transitions.
 - Night light through Windows or the colours of the monitors, with automatic light and dark theme.
-- Wallpapers for the light and dark theme, also one for each monitor: Windows pictures, gradients, solid colours, your own pictures or a slideshow.
-- Accent colour and mouse pointer for each theme, with conditions for when the theme may change.
+- Wallpapers for the light and dark theme, also one with a layout of its own for each monitor: Windows pictures, drawn landscapes, skies and waves, gradients, solid colours, your own pictures or a slideshow.
+- Accent colour, automatic or manual, and mouse pointer for each theme, with conditions for when the theme may change.
 - Idle dimming that respects video playback, calls and full-screen applications.
 - Ambient light adjustment on computers with a light sensor.
 

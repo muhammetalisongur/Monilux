@@ -165,6 +165,8 @@ Controller::Controller(HINSTANCE instance, HWND window)
       }) {
     record_events();
     migrate_wallpaper(settings_);
+    // The way back is there until the computer starts anew.
+    if (!settings_.get("wallpaper", "before").empty() && !session_mark(kWallpaperMark)) store("wallpaper", "before", "");
     load_language(settings_.get("general", "language"));
     update_icon();
     // At sign-in the taskbar may not exist yet; TaskbarCreated adds the icon then.
@@ -836,6 +838,9 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kPictureMessage:
         choose_wallpaper();
         return true;
+    case kColourMessage:
+        choose_accent();
+        return true;
     case kProgramMessage:
         choose_program(static_cast<int>(wparam));
         return true;
@@ -895,6 +900,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             update_icon();
             flyout_.theme_changed();
             apply_looks();
+            remember_accent();
         }
         // The way Windows writes the time may have changed.
         if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"intl") == 0) settings_window_.refresh();

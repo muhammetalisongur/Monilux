@@ -41,7 +41,21 @@ constexpr std::size_t kMostRecent = 12;
 const wchar_t* const kPointerNames[kPointers] = {L"Arrow", L"Help", L"AppStarting", L"Wait", L"Crosshair", L"IBeam", L"NWPen", L"No", L"SizeNS",
                                                  L"SizeWE", L"SizeNWSE", L"SizeNESW", L"SizeAll", L"UpArrow", L"Hand", L"Pin", L"Person"};
 
-std::span<const Blend> blends(bool light) { return light ? std::span<const Blend>(kLightBlends) : std::span<const Blend>(kDarkBlends); }
+std::span<const Blend> blends(bool light) {
+    // After the chosen ones, one for each colour Windows offers but black, going into its neighbour.
+    const auto all = [](std::span<const Blend> first, bool bright) {
+        std::vector<Blend> made(first.begin(), first.end());
+        const auto colours = windows_colours().first(windows_colours().size() - 1);
+        for (std::size_t i = 0; i < colours.size(); ++i) {
+            const unsigned colour = colours[i], next = colours[(i + 3) % colours.size()];
+            if (bright) made.push_back({toward(colour, 0xFFFFFF, 0.72f), toward(next, 0xFFFFFF, 0.80f), toward(colour, 0xFFFFFF, 0.92f), toward(next, 0xFFFFFF, 0.62f)});
+            else made.push_back({toward(colour, 0x000000, 0.82f), toward(next, 0x000000, 0.88f), toward(colour, 0x000000, 0.36f), toward(next, 0x000000, 0.62f)});
+        }
+        return made;
+    };
+    static const std::vector<Blend> lights = all(kLightBlends, true), darks = all(kDarkBlends, false);
+    return light ? lights : darks;
+}
 
 unsigned blend_pixel(const Blend& blend, float across, float down) {
     const float along = (across + down) / 2;
@@ -65,8 +79,9 @@ std::optional<unsigned> chosen_colour(std::wstring_view choice) { return choice.
 const Blend* chosen_blend(std::wstring_view choice) {
     for (const bool light : {true, false}) {
         const std::wstring_view start = light ? kBlendLight : kBlendDark;
-        if (!choice.starts_with(start) || choice.size() != start.size() + 1) continue;
-        const int index = choice.back() - L'0';
+        const std::wstring_view number = choice.substr(std::min(choice.size(), start.size()));
+        if (!choice.starts_with(start) || number.empty() || number.size() > 2 || number.find_first_not_of(L"0123456789") != std::wstring_view::npos) continue;
+        const int index = static_cast<int>(std::wcstol(std::wstring(number).c_str(), nullptr, 10));
         if (index >= 0 && index < static_cast<int>(blends(light).size())) return &blends(light)[index];
     }
     return nullptr;
@@ -103,8 +118,11 @@ std::wstring with_recent(std::wstring_view recent, const std::wstring& path) {
 }
 
 std::span<const unsigned> accents() {
-    static constexpr unsigned kAccents[] = {0x0078D4, 0x0063B1, 0x4F6BED, 0x6B69D6, 0x744DA9, 0x8764B8, 0xB146C2, 0xC239B3, 0xE3008C, 0xEA005E, 0xE81123, 0xD13438,
-                                            0xDA3B01, 0xF7630C, 0xFF8C00, 0xFFB900, 0x498205, 0x107C10, 0x10893E, 0x00B294, 0x038387, 0x00B7C3, 0x69797E, 0x5D5A58};
+    static constexpr unsigned kAccents[] = {
+        0xFFB900, 0xFF8C00, 0xF7630C, 0xCA5010, 0xDA3B01, 0xEF6950, 0xD13438, 0xFF4343, 0xE74856, 0xE81123, 0xEA005E, 0xC30052,
+        0xE3008C, 0xBF0077, 0xC239B3, 0x9A0089, 0x0078D4, 0x0063B1, 0x8E8CD8, 0x6B69D6, 0x8764B8, 0x744DA9, 0xB146C2, 0x881798,
+        0x0099BC, 0x2D7D9A, 0x00B7C3, 0x038387, 0x00B294, 0x018574, 0x00CC6A, 0x10893E, 0x7A7574, 0x5D5A58, 0x68768A, 0x515C6B,
+        0x567C73, 0x486860, 0x498205, 0x107C10, 0x767676, 0x4C4A48, 0x69797E, 0x4A5459, 0x647C64, 0x525E54, 0x847545, 0x7E735F};
     return kAccents;
 }
 
@@ -118,6 +136,44 @@ std::array<std::uint8_t, 32> accent_palette(unsigned colour) {
         bytes[i * 4 + 2] = static_cast<std::uint8_t>(shades[i]);
     }
     return bytes;
+}
+
+unsigned sample_pixel(const AccentSample& sample, float across, float down) {
+    const float x = across * 320, y = down * 180;
+    // How much of the place a rounded box covers, soft at its edge.
+    const auto box = [&](float left, float top, float right, float bottom, float round) {
+        const float dx = std::max({left + round - x, x - (right - round), 0.0f}), dy = std::max({top + round - y, y - (bottom - round), 0.0f});
+        const float inside = std::min({x - left, right - x, y - top, bottom - y});
+        const float edge = dx > 0 && dy > 0 ? round - std::sqrt(dx * dx + dy * dy) : inside;
+        return std::clamp(edge * 1.5f + 0.5f, 0.0f, 1.0f);
+    };
+    const unsigned white = 0xFFFFFF, black = 0x000000, base = sample.colour;
+    // Windows draws its controls lighter in the dark theme and darker in the light one.
+    const unsigned control = sample.light ? toward(base, black, 0.2f) : toward(base, white, 0.45f), on_control = sample.light ? white : black;
+    unsigned colour = toward(toward(base, black, 0.55f), toward(base, white, 0.35f), std::clamp((across + 1 - down) / 2, 0.0f, 1.0f));
+    const auto lay = [&](unsigned with, float share) { if (share > 0) colour = toward(colour, with, share); };
+    const unsigned paper = sample.light ? 0xF3F3F3 : 0x202020, card = sample.light ? 0xFFFFFF : 0x2D2D2D, ink = sample.light ? 0x1B1B1B : 0xF0F0F0;
+    const unsigned quiet = toward(paper, ink, 0.35f), title = sample.on_titles ? base : paper;
+    lay(black, box(52, 20, 268, 148, 10) * 0.25f);  // the shadow
+    const float window = box(54, 18, 266, 144, 8);
+    lay(y < 36 ? title : paper, window);
+    lay(sample.on_titles ? white : quiet, box(64, 25, 112, 29, 2));
+    lay(ink, box(68, 46, 142, 53, 3));                          // a heading
+    lay(card, box(68, 62, 252, 92, 5));
+    lay(quiet, box(78, 74, 150, 79, 2));
+    lay(control, box(218, 70, 244, 84, 7));                     // a switch that is on
+    lay(on_control, box(232, 72, 242, 82, 5));
+    lay(quiet, box(68, 104, 178, 107, 1.5f));                   // a slider
+    lay(control, box(68, 104, 136, 107, 1.5f));
+    lay(control, box(130, 99.5f, 142, 111.5f, 6));
+    lay(control, box(68, 122, 116, 136, 4));                    // a button
+    lay(on_control, box(78, 127, 106, 131, 2));
+    lay(control, box(126, 127, 176, 131, 2));                   // a link
+    const unsigned bar = sample.on_taskbar && !sample.light_bar ? toward(base, black, 0.2f) : sample.light_bar ? 0xEEEEEE : 0x1C1C1C;
+    if (y >= 160) colour = bar;
+    for (int i = 0; i < 4; ++i) lay(toward(bar, sample.light_bar ? black : white, 0.55f), box(128.0f + i * 18, 164.5f, 138.0f + i * 18, 174.5f, 2.5f));
+    lay(sample.light_bar ? toward(base, black, 0.2f) : toward(base, white, 0.45f), box(147, 176, 155, 178, 1));  // the open program
+    return colour;
 }
 
 std::vector<std::wstring> pointer_files(std::wstring_view scheme) {

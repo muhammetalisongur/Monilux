@@ -10,13 +10,15 @@
 
 #include "app/language.h"
 #include "core/looks.h"
+#include "core/scenes.h"
 #include "platform/appearance.h"
 #include "platform/looks.h"
+#include "platform/system.h"
 
 namespace monilux {
 namespace {
 
-enum Kind { kWindows, kBlends, kColours, kOwn };  // of the pictures in the gallery
+enum Kind { kWindows, kHills, kSky, kWaves, kBlends, kColours, kOwn };  // of the pictures in the gallery
 
 Item make(Item::Kind kind, const std::wstring& id, std::wstring label = {}) {
     Item item;
@@ -34,9 +36,12 @@ bool there(const std::wstring& path) { return GetFileAttributesW(path.c_str()) !
 int kind_of(const std::wstring& choice) {
     if (chosen_colour(choice)) return kColours;
     if (chosen_blend(choice)) return kBlends;
+    if (const Scene* scene = chosen_scene(choice)) return kHills + static_cast<int>(scene->kind);
     const auto all = windows_pictures();
     return std::ranges::any_of(all, [&](const std::wstring& path) { return same_path(path, choice); }) ? kWindows : kOwn;
 }
+
+const char* const kKindNames[] = {"", "wallpaper_hills", "wallpaper_sky", "wallpaper_waves", "wallpaper_blends", "wallpaper_plain", "wallpaper_own"};
 
 const char* key_of(bool light) { return light ? "light" : "dark"; }
 
@@ -50,6 +55,18 @@ std::wstring Controller::wallpaper_choice(bool light, const std::wstring& monito
     if (!monitor.empty()) chosen = settings_.get(monitor_section(monitor), std::string("wallpaper_") + key_of(light));
     if (chosen.empty()) chosen = settings_.get("wallpaper", key_of(light));
     return chosen.empty() ? windows_wallpaper(light) : widen(chosen);
+}
+
+int Controller::wallpaper_layout(bool light, const std::wstring& monitor) const {
+    const int all = std::clamp(settings_.get_int("wallpaper", "layout", kLayoutFill), 0, 5);
+    if (monitor.empty()) return all;
+    if (chosen_colour(wallpaper_choice(light, monitor))) return kLayoutFill;  // the same everywhere
+    const int own = std::clamp(settings_.get_int(monitor_section(monitor), std::string("layout_") + key_of(light), all), 0, 5);
+    return own == kLayoutSpan ? kLayoutFill : own;  // one monitor has nothing to span
+}
+
+bool Controller::layouts_differ(bool light) const {
+    return std::ranges::any_of(state_.monitors, [&](const MonitorState& monitor) { return wallpaper_layout(light, monitor.id) != wallpaper_layout(light, state_.monitors.front().id); });
 }
 
 void Controller::wallpaper_again() {
@@ -70,6 +87,10 @@ void Controller::apply_wallpaper() {
         for (const MonitorState& monitor : state_.monitors) {
             for (const wchar_t letter : monitor.id) mark = (mark ^ letter) * 16777619u;
         }
+        // Pictures laid out here fit one size of the screens.
+        if (layouts_differ(light)) {
+            for (const wchar_t letter : screen_sizes()) mark = (mark ^ letter) * 16777619u;
+        }
         wanted += "+" + std::to_string(mark);
     }
     if (settings_.get("wallpaper", "applied") == wanted) return;
@@ -78,7 +99,7 @@ void Controller::apply_wallpaper() {
 }
 
 void Controller::show_wallpaper(bool light) {
-    const int layout = std::clamp(settings_.get_int("wallpaper", "layout", DWPOS_FILL), 0, 5);
+    const int layout = wallpaper_layout(light, L"");
     if (settings_.get("wallpaper", "mode") == "slides") {
         return set_wallpaper_slides(widen(settings_.get("wallpaper", light ? "light_folder" : "dark_folder")),
                                     std::clamp(settings_.get_int("wallpaper", "minutes", 30), 1, 1440), settings_.get_int("wallpaper", "shuffle", 1) != 0, layout);
@@ -89,8 +110,13 @@ void Controller::show_wallpaper(bool light) {
         return set_wallpapers({{L"", picture_file(choice)}}, layout);
     }
     std::vector<std::pair<std::wstring, std::wstring>> pictures;
-    for (const MonitorState& monitor : state_.monitors) pictures.emplace_back(monitor.id, picture_file(wallpaper_choice(light, monitor.id)));
-    set_wallpapers(pictures, layout);
+    const bool differ = layouts_differ(light);
+    for (const MonitorState& monitor : state_.monitors) {
+        const std::wstring file = picture_file(wallpaper_choice(light, monitor.id));
+        const int own = wallpaper_layout(light, monitor.id);
+        pictures.emplace_back(monitor.id, differ && own != kLayoutFill && !file.empty() ? laid_picture(file, own, monitor.id, widen(key_of(light))) : file);
+    }
+    set_wallpapers(pictures, differ || state_.monitors.empty() ? kLayoutFill : wallpaper_layout(light, state_.monitors.front().id));
 }
 
 // Whether it is one that Monilux puts there.
@@ -115,6 +141,22 @@ void Controller::keep_wallpaper() {
     const auto shown = current_wallpaper();
     if (!shown || (!settings_.get("wallpaper", "before").empty() && own_wallpaper(*shown))) return;
     store("wallpaper", "before", narrow(wallpaper_text(*shown)));
+    set_session_mark(kWallpaperMark, true);
+}
+
+bool Controller::theme_tab(std::vector<Item>& items, const std::string& card, std::function<void(bool)> chosen) {
+    const auto known = theme_tabs_.find(card);
+    const bool light = known != theme_tabs_.end() ? known->second : light_theme();
+    Item tab = make(Item::Kind::segments, widen(card + ".tab"));
+    tab.joined = true;
+    tab.options = {tr("tab_light"), tr("tab_dark")};
+    tab.selected = light ? 0 : 1;
+    tab.changed = [this, card, chosen](int index) {
+        theme_tabs_[card] = index == 0;
+        if (chosen) chosen(index == 0);
+    };
+    items.push_back(tab);
+    return light;
 }
 
 HICON Controller::preview_of(const std::wstring& choice) {
@@ -123,6 +165,7 @@ HICON Controller::preview_of(const std::wstring& choice) {
     HICON view = nullptr;
     if (const auto colour = chosen_colour(choice)) view = drawn_preview([&](float, float) { return *colour; });
     else if (const Blend* blend = chosen_blend(choice)) view = drawn_preview([&](float across, float down) { return blend_pixel(*blend, across, down); });
+    else if (const Scene* scene = chosen_scene(choice)) view = drawn_preview([painting = Painting(*scene, 320)](float across, float down) { return painting.at(across, down); }, 320, 180);
     else view = picture_preview(choice);
     return previews_.emplace(choice, view).first->second;
 }
@@ -132,6 +175,7 @@ void Controller::clear_previews() {
         if (preview) DestroyIcon(preview);
     }
     previews_.clear();
+    theme_tabs_.clear();
 }
 
 void Controller::pick_wallpaper(bool light, const std::wstring& monitor, const std::wstring& choice) {
@@ -158,6 +202,19 @@ void Controller::choose_wallpaper() {
     settings_window_.refresh();
 }
 
+Item Controller::layout_row(const std::wstring& id, int shown, bool span, std::function<void(int)> chosen) {
+    static constexpr int kLayouts[] = {kLayoutFill, kLayoutFit, kLayoutStretch, kLayoutCenter, kLayoutTile, kLayoutSpan};
+    Item layout = make(Item::Kind::choice, id, tr("layout"));
+    layout.joined = true;
+    layout.options = {tr("layout_fill"), tr("layout_fit"), tr("layout_stretch"), tr("layout_center"), tr("layout_tile")};
+    if (span) layout.options.push_back(tr("layout_span"));
+    for (int i = 0; i < static_cast<int>(layout.options.size()); ++i) {
+        if (shown == kLayouts[i]) layout.selected = i;
+    }
+    layout.changed = [chosen](int index) { chosen(kLayouts[index]); };
+    return layout;
+}
+
 void Controller::wallpaper_rows(std::vector<Item>& items) {
     const std::string mode = settings_.get("wallpaper", "mode", "leave");
     const bool themed = settings_.get("theme", "mode", "leave") != "leave";
@@ -175,31 +232,30 @@ void Controller::wallpaper_rows(std::vector<Item>& items) {
             wallpaper_again();
         };
         items.push_back(choice);
-        if (mode == "slides") slide_rows(items);
         if (mode == "own") {
             if (state_.monitors.size() > 1) {
                 Item each = toggle(L"wallpaper.each", "sliders_each", "wallpaper", "each", false, [this] { wallpaper_again(); });
                 each.joined = true;
                 items.push_back(each);
             }
-            for (const bool light : {true, false}) {
-                if (!wallpaper_each()) gallery(items, light, L"");
-                else for (const MonitorState& monitor : state_.monitors) gallery(items, light, monitor.id);
-            }
         }
         if (mode != "leave") {
-            static constexpr int kLayouts[] = {DWPOS_FILL, DWPOS_FIT, DWPOS_STRETCH, DWPOS_CENTER, DWPOS_TILE, DWPOS_SPAN};
-            Item layout = make(Item::Kind::choice, L"wallpaper.layout", tr("layout"));
-            layout.joined = true;
-            layout.options = {tr("layout_fill"), tr("layout_fit"), tr("layout_stretch"), tr("layout_center"), tr("layout_tile"), tr("layout_span")};
-            for (int i = 0; i < static_cast<int>(std::size(kLayouts)); ++i) {
-                if (settings_.get_int("wallpaper", "layout", DWPOS_FILL) == kLayouts[i]) layout.selected = i;
+            // With pictures of their own the monitors have layouts of their own too.
+            if (mode == "slides" || !wallpaper_each()) {
+                items.push_back(layout_row(L"wallpaper.layout", wallpaper_layout(true, L""), true, [this](int layout) {
+                    store("wallpaper", "layout", std::to_string(layout));
+                    wallpaper_again();
+                }));
             }
-            layout.changed = [this](int index) {
-                store("wallpaper", "layout", std::to_string(kLayouts[index]));
-                wallpaper_again();
-            };
-            items.push_back(layout);
+            // The open gallery stays open and shows what the other theme has.
+            const bool light = theme_tab(items, "wallpaper", [this](bool now_light) {
+                for (const std::wstring& id : open_) {
+                    if (id.starts_with(L"gallery:")) gallery_kind_ = kind_of(wallpaper_choice(now_light, id.substr(8)));
+                }
+            });
+            if (mode == "slides") slide_rows(items, light);
+            else if (!wallpaper_each()) gallery(items, light, L"");
+            else for (const MonitorState& monitor : state_.monitors) gallery(items, light, monitor.id);
         }
     }
 
@@ -223,38 +279,51 @@ void Controller::wallpaper_rows(std::vector<Item>& items) {
 }
 
 void Controller::gallery(std::vector<Item>& items, bool light, const std::wstring& monitor) {
-    const std::wstring id = (light ? L"gallery.light:" : L"gallery.dark:") + monitor;
+    const std::wstring id = L"gallery:" + monitor;
     const std::wstring choice = wallpaper_choice(light, monitor);
     const bool open = open_.contains(id);
-    Item header = make(Item::Kind::action, id, tr(light ? "picture_light" : "picture_dark"));
-    if (!monitor.empty()) header.label = monitor_name(narrow(monitor)) + L"  \u00B7  " + header.label;
+    Item header = make(Item::Kind::action, id, monitor.empty() ? tr("wallpaper_picture") : monitor_name(narrow(monitor)));
     header.joined = true;
     header.fold = open ? 2 : 1;
-    header.detail = chosen_colour(choice) ? tr("wallpaper_plain") : chosen_blend(choice) ? tr("wallpaper_blends") : file_name(choice);
+    const bool drawn = chosen_colour(choice) || chosen_blend(choice) || chosen_scene(choice);
+    header.detail = drawn ? tr(kKindNames[kind_of(choice)]) : file_name(choice);
     header.preview = preview_of(choice);
     header.clicked = [this, id, choice, open] {
-        std::erase_if(open_, [](const std::wstring& other) { return other.starts_with(L"gallery."); });  // one at a time
+        std::erase_if(open_, [](const std::wstring& other) { return other.starts_with(L"gallery:"); });  // one at a time
         if (open) return;
         open_.insert(id);
         gallery_kind_ = kind_of(choice);
     };
     items.push_back(header);
     if (!open) return;
+    if (!monitor.empty() && !chosen_colour(choice)) {
+        items.push_back(layout_row(L"gallery.layout", wallpaper_layout(light, monitor), false, [this, light, monitor](int layout) {
+            store(monitor_section(monitor), std::string("layout_") + key_of(light), std::to_string(layout));
+            if (light == light_theme()) wallpaper_again();
+        }));
+    }
 
     Item kinds = make(Item::Kind::segments, L"gallery.kind");
     kinds.joined = true;
-    kinds.options = {L"Windows", tr("wallpaper_blends"), tr("wallpaper_plain"), tr("wallpaper_own")};
+    for (int i = kWindows; i <= kOwn; ++i) kinds.options.push_back(i == kWindows ? L"Windows" : tr(kKindNames[i]));
     kinds.selected = gallery_kind_;
     kinds.changed = [this](int index) { gallery_kind_ = index; };
     items.push_back(kinds);
 
-    std::vector<std::wstring> offered, names;
+    std::vector<std::wstring> offered;
     if (gallery_kind_ == kWindows) offered = windows_pictures();
+    if (gallery_kind_ >= kHills && gallery_kind_ <= kWaves) {
+        const auto kind = static_cast<SceneKind>(gallery_kind_ - kHills);
+        for (int i = 0; i < static_cast<int>(scenes(kind, light).size()); ++i) offered.push_back(scene_choice_text(kind, light, i));
+    }
     if (gallery_kind_ == kBlends) {
         for (int i = 0; i < static_cast<int>(blends(light).size()); ++i) offered.push_back(blend_choice_text(light, i));
     }
     if (gallery_kind_ == kColours) {
         for (const unsigned colour : plain_colours(light)) offered.push_back(colour_choice_text(colour));
+        for (const unsigned colour : windows_colours()) {
+            if (std::ranges::find(plain_colours(light), colour) == plain_colours(light).end()) offered.push_back(colour_choice_text(colour));
+        }
     }
     if (gallery_kind_ == kOwn) {
         offered = recent_pictures(widen(settings_.get("wallpaper", "recent")));
@@ -269,7 +338,7 @@ void Controller::gallery(std::vector<Item>& items, bool light, const std::wstrin
     for (const std::wstring& each : offered) {
         if (same_path(each, choice)) grid.selected = static_cast<int>(grid.options.size());
         const bool file = gallery_kind_ == kWindows || gallery_kind_ == kOwn;
-        grid.options.push_back(file ? file_name(each) : gallery_kind_ == kColours ? each : tr("wallpaper_blends") + L" " + std::to_wstring(grid.options.size() + 1));
+        grid.options.push_back(file ? file_name(each) : gallery_kind_ == kColours ? each : tr(kKindNames[gallery_kind_]) + L" " + std::to_wstring(grid.options.size() + 1));
     }
     grid.views = [this, offered](int index) { return preview_of(offered[index]); };
     grid.changed = [this, offered, light, monitor](int index) { pick_wallpaper(light, monitor, offered[index]); };
@@ -288,10 +357,10 @@ void Controller::gallery(std::vector<Item>& items, bool light, const std::wstrin
     items.push_back(browse);
 }
 
-void Controller::slide_rows(std::vector<Item>& items) {
+void Controller::slide_rows(std::vector<Item>& items, bool light) {
     const auto again = [this] { wallpaper_again(); };
-    for (const bool light : {true, false}) {
-        Item item = make(Item::Kind::action, light ? L"wallpaper.light_folder" : L"wallpaper.dark_folder", tr(light ? "folder_light" : "folder_dark"));
+    {
+        Item item = make(Item::Kind::action, light ? L"wallpaper.light_folder" : L"wallpaper.dark_folder", tr("folder"));
         const std::wstring path = widen(settings_.get("wallpaper", light ? "light_folder" : "dark_folder"));
         item.detail = path.empty() ? tr("none_chosen") : file_name(path);
         item.preview = preview_of(path);

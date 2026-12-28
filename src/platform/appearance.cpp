@@ -233,36 +233,36 @@ namespace {
 constexpr int kWidth = 160, kHeight = 90;  // of a preview
 
 // Cuts the corners round and makes an icon of it.
-HICON preview_icon(HBITMAP view, std::uint32_t* pixels) {
-    constexpr float kRound = 12;
-    for (int y = 0; y < kHeight; ++y) {
-        for (int x = 0; x < kWidth; ++x) {
-            const float dx = std::max({kRound - x - 0.5f, x + 0.5f - (kWidth - kRound), 0.0f}), dy = std::max({kRound - y - 0.5f, y + 0.5f - (kHeight - kRound), 0.0f});
-            const float inside = std::clamp(kRound - std::sqrt(dx * dx + dy * dy) + 0.5f, 0.0f, 1.0f);
-            std::uint32_t& pixel = pixels[y * kWidth + x];
+HICON preview_icon(HBITMAP view, std::uint32_t* pixels, int width = kWidth, int height = kHeight) {
+    const float round = std::min(width * 0.075f, 24.0f);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const float dx = std::max({round - x - 0.5f, x + 0.5f - (width - round), 0.0f}), dy = std::max({round - y - 0.5f, y + 0.5f - (height - round), 0.0f});
+            const float inside = std::clamp(round - std::sqrt(dx * dx + dy * dy) + 0.5f, 0.0f, 1.0f);
+            std::uint32_t& pixel = pixels[y * width + x];
             pixel = (pixel & 0xFFFFFF) | static_cast<std::uint32_t>(inside * 255) << 24;
         }
     }
-    const HBITMAP mask = CreateBitmap(kWidth, kHeight, 1, 1, nullptr);
+    const HBITMAP mask = CreateBitmap(width, height, 1, 1, nullptr);
     ICONINFO parts{TRUE, 0, 0, mask, view};
     const HICON icon = CreateIconIndirect(&parts);
     DeleteObject(mask);
     return icon;
 }
 
-HBITMAP preview_bitmap(std::uint32_t*& pixels) {
+HBITMAP preview_bitmap(std::uint32_t*& pixels, int width = kWidth, int height = kHeight) {
     BITMAPINFO info{};
-    info.bmiHeader = {sizeof(info.bmiHeader), kWidth, -kHeight, 1, 32, BI_RGB};
+    info.bmiHeader = {sizeof(info.bmiHeader), width, -height, 1, 32, BI_RGB};
     return CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels), nullptr, 0);
 }
 }  // namespace
 
-HICON drawn_preview(const std::function<unsigned(float across, float down)>& pixel) {
+HICON drawn_preview(const std::function<unsigned(float across, float down)>& pixel, int width, int height) {
     std::uint32_t* pixels = nullptr;
-    const HBITMAP view = preview_bitmap(pixels);
+    const HBITMAP view = preview_bitmap(pixels, width, height);
     if (!view) return nullptr;
-    for (int i = 0; i < kWidth * kHeight; ++i) pixels[i] = pixel(static_cast<float>(i % kWidth) / kWidth, static_cast<float>(i / kWidth) / kHeight);
-    const HICON icon = preview_icon(view, pixels);
+    for (int i = 0; i < width * height; ++i) pixels[i] = pixel(static_cast<float>(i % width) / width, static_cast<float>(i / width) / height);
+    const HICON icon = preview_icon(view, pixels, width, height);
     DeleteObject(view);
     return icon;
 }

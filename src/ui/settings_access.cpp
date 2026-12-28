@@ -49,6 +49,7 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             name = items_[above - 1].label;
         }
         AccessNode node{item.id, name, UIA_TextControlTypeId, pixels(placed.card, scroll)};
+        node.enabled = item.enabled;
         node.focused = focus_ == static_cast<int>(i) || focused_field_ == item.id;
         switch (item.kind) {
         case Item::Kind::heading:
@@ -65,13 +66,13 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             node.value = item.selected >= 0 && item.selected < static_cast<int>(item.options.size()) ? item.options[item.selected] : item.value;
             break;
         case Item::Kind::segments: {
-            const float width = (placed.control.right - placed.control.left) / std::max<std::size_t>(item.options.size(), 1);
+            const auto [cells, area, arrows] = segment_cells(i, static_cast<float>(item.selected));
             for (std::size_t o = 0; o < item.options.size(); ++o) {
-                const float left = placed.control.left + o * width;
                 // Symbols have no words: they are told apart by their number.
                 const std::wstring words = item.glyphs ? name + L" " + std::to_wstring(o + 1) : name + L": " + item.options[o];
                 AccessNode option{kOption + std::to_wstring(o) + L":" + item.id, words, UIA_RadioButtonControlTypeId,
-                                  pixels(D2D1::RectF(left, placed.control.top, left + width, placed.control.bottom), scroll)};
+                                  pixels(D2D1::RectF(std::clamp(cells[o].left, area.left, area.right), cells[o].top,
+                                                     std::clamp(cells[o].right, area.left, area.right), cells[o].bottom), scroll)};
                 option.selected = static_cast<int>(o) == item.selected;
                 option.invokable = true;
                 nodes.push_back(std::move(option));
@@ -81,6 +82,9 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
         case Item::Kind::place:
             node.type = UIA_ListItemControlTypeId;
             node.name = std::to_wstring(item.selected + 1) + L". " + name;
+            break;
+        case Item::Kind::strip:
+            node.type = UIA_ImageControlTypeId;
             break;
         case Item::Kind::slider:
             node.type = UIA_SliderControlTypeId;

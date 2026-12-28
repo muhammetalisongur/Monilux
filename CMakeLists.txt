@@ -22,6 +22,7 @@ add_library(monilux_core STATIC
     src/core/flyout_layout.cpp
     src/core/i18n.cpp
     src/core/key_binding.cpp
+    src/core/scenes.cpp
     src/core/schedule.cpp
     src/core/schedule_list.cpp
     src/core/sun.cpp
@@ -134,7 +135,7 @@ add_library(monilux_app OBJECT
     src/ui/welcome_window.cpp)
 set_source_files_properties(${GENERATED_DIR}/tray-icons.rc PROPERTIES HEADER_FILE_ONLY ON)
 configure_file(res/version.h.in ${GENERATED_DIR}/version.h @ONLY)
-target_link_libraries(monilux_app PUBLIC monilux_core avrt bcrypt cfgmgr32 comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 powrprof shcore shell32 shlwapi uxtheme version uiautomationcore wbemuuid windowsapp winhttp winmm wtsapi32)
+target_link_libraries(monilux_app PUBLIC monilux_core avrt bcrypt cfgmgr32 comctl32 comdlg32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 powrprof shcore shell32 shlwapi uxtheme version uiautomationcore wbemuuid windowsapp winhttp winmm wtsapi32)
 # The Store program does not contain the part that starts a setup program.
 foreach(program Monilux MoniluxStore)
     add_executable(${program} WIN32
@@ -154,6 +155,7 @@ add_executable(monilux_tests
     tests/test_main.cpp
     tests/test_features.cpp
     tests/test_looks.cpp
+    tests/test_scenes.cpp
     tests/test_percent.cpp
     tests/test_shade.cpp
     tests/test_ambient.cpp

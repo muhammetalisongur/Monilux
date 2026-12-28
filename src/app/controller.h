@@ -29,6 +29,7 @@
 #include "core/wallpaper_state.h"
 #include "platform/geocode.h"
 #include "platform/location.h"
+#include "platform/looks.h"
 #include "ui/settings_window.h"
 #include "ui/flyout.h"
 #include "ui/shades.h"
@@ -50,8 +51,10 @@ inline constexpr int kAwakeMinutes[] = {30, 60, 120, 240};  // offered in the me
 inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 inline constexpr UINT kRunningMessage = WM_APP + 23;  // WPARAM: a program that kept the screen on has ended
+inline constexpr wchar_t kWallpaperMark[] = L"wallpaper.before";  // session mark: the wallpaper from before is known
 inline constexpr UINT kPictureMessage = WM_APP + 25;  // choose the wallpaper of picture_for_
 inline constexpr UINT kProgramMessage = WM_APP + 29;  // WPARAM: the profile a program is chosen for, 0 for keeping the screen on
+inline constexpr UINT kColourMessage = WM_APP + 33;  // choose the accent colour of accent_light_
 inline constexpr UINT kInputMessage = WM_APP + 30;  // WPARAM: the input a monitor shows, LPARAM: std::wstring*, the monitor
 inline constexpr UINT kSoundMessage = WM_APP + 31;   // the sound outputs or their volume changed
 inline constexpr UINT kSoundsMessage = WM_APP + 32;  // LPARAM: std::map<std::wstring, SoundOutput>*, by monitor
@@ -312,10 +315,16 @@ private:
     void theme_rows(std::vector<Item>& items);
     void wallpaper_rows(std::vector<Item>& items);
     void theme_conditions(std::vector<Item>& items);
-    void slide_rows(std::vector<Item>& items);
+    void slide_rows(std::vector<Item>& items, bool light);
+    // The tabs for the light and the dark theme of a card; the one in force is open at first.
+    bool theme_tab(std::vector<Item>& items, const std::string& card, std::function<void(bool)> chosen = {});
     // One theme's wallpaper, of one monitor or, with an empty one, of all: its row and the gallery under it.
     void gallery(std::vector<Item>& items, bool light, const std::wstring& monitor);
     void pick_wallpaper(bool light, const std::wstring& monitor, const std::wstring& choice);
+    // How the picture of a monitor lies on it; empty for the one way of all.
+    int wallpaper_layout(bool light, const std::wstring& monitor) const;
+    bool layouts_differ(bool light) const;  // which Windows itself cannot do
+    Item layout_row(const std::wstring& id, int shown, bool span, std::function<void(int)> chosen);
     std::wstring wallpaper_choice(bool light, const std::wstring& monitor = {}) const;
     bool wallpaper_each() const;  // a picture of its own for each monitor
     void wallpaper_again();
@@ -329,8 +338,14 @@ private:
     void give_back_looks();  // as Windows had them before
     void looks_rows(std::vector<Item>& items);
     void apply_accent(bool wanted);
+    void remember_accent();  // the one Windows took from the wallpaper
+    void choose_accent();
+    void accent_rows(std::vector<Item>& items);
+    void pointer_rows(std::vector<Item>& items);
     void apply_pointers(bool wanted);
-    HICON pointer_view(const std::wstring& file);
+    HICON pointer_view(const std::wstring& file, int size);
+    HICON accent_view(unsigned colour, bool light);
+    AccentPlaces accent_shown(bool light) const;
     void clear_previews();
     void choose_wallpaper();
     void day_time_rows(std::vector<Item>& items, const std::string& section);
@@ -460,7 +475,16 @@ private:
         bool light = false;
         std::wstring monitor;
     } picture_for_;          // the wallpaper being chosen in a dialog
-    int gallery_kind_ = 0;   // Windows, blends, colours, own
+    int gallery_kind_ = 0;   // the open category
+    std::map<std::string, bool> theme_tabs_;  // by card, whether the light one is open
+    bool accent_light_ = false;               // whose colour is being chosen in a dialog
+    // Given back a moment ago, perhaps not yet in place: turned on again it is this that was there.
+    struct GivenBack {
+        std::wstring state;
+        ULONGLONG at = 0;
+        bool recent() const { return !state.empty() && GetTickCount64() - at < 10'000; }
+    } accent_back_, pointers_back_;
+    bool accent_waits_ = false;               // for a wallpaper to take it from
     std::map<std::wstring, HICON> previews_;  // of wallpapers, while the settings are open
     std::map<std::wstring, ProgramFace> faces_;  // by file name, in small letters
     std::array<HICON, kTrayStyles> tray_pictures_{};  // on the General page

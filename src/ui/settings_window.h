@@ -21,7 +21,8 @@ struct Item {
     // time: selected is the minute of the day, alue it as text, changed gets the new one.
     // place: a row dragged among the place rows beside it; selected is where it is, changed gets
     // where it goes.
-    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time, place };
+    // strip: `pictures` beside each other, only to look at.
+    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time, place, strip };
     Kind kind = Kind::note;
     wchar_t icon = 0;      // of a card, in the icon font; the rows under it line up with its words
     HICON picture = nullptr;  // of a joined row, in place of a symbol; stays the caller's
@@ -33,9 +34,10 @@ struct Item {
     std::wstring value;    // field content, key name; choice: shown while nothing is selected
     std::wstring placeholder;           // field: shown while empty
     std::vector<std::wstring> options;  // choice and segments; field: results, offered in a list
-    std::vector<HICON> pictures;        // choice: one beside each option, or none; they stay the caller's
+    std::vector<HICON> pictures;        // choice: one beside each option, or none; strip: all; they stay the caller's
     std::function<HICON(int)> views;    // choice: the options are small pictures, 16 to 9, asked for when they are seen
     bool grid = false;     // choice with views: they are always there, larger, without a row of their own
+    float picture_width = 100, picture_height = 56;  // strip and grid: of one; a grid may widen them to fill its lines
     int selected = 0;      // choice: -1 for none, when choosing does something once; the first option stands out then
     std::wstring value_short;  // choice: in place of a value that does not fit; only the arrow while open
     std::wstring under;    // the choice whose open list this row belongs to: hidden while it is closed
@@ -124,6 +126,15 @@ private:
     void layout();
     D2D1_RECT_F tile_rect(std::size_t index, int option) const;  // where the page is not scrolled
     int tile_at(std::size_t index, D2D1_POINT_2F content) const;  // -1 none
+    // The options of segments, `chosen` between two of them while it glides. More than fit keep
+    // their own width between two arrows, and the row moves so that the chosen one is in its middle.
+    struct Segments {
+        std::vector<D2D1_RECT_F> cells;
+        D2D1_RECT_F area{};    // where they are seen
+        bool arrows = false;  // on both sides of that area
+    };
+    Segments segment_cells(std::size_t index, float chosen) const;
+    int segment_arrow(std::size_t index, D2D1_POINT_2F content) const;  // -1 back, 1 on, 0 neither
     bool grid_key(int key);  // the arrows and Enter among the pictures of a grid
     void draw_tiles(std::size_t index, D2D1_RECT_F card);
     std::optional<std::size_t> popup() const;  // the open list or picker that floats over the page
@@ -234,6 +245,7 @@ private:
     std::wstring hovered_;
     int hovered_page_ = -1;
     std::wstring offered_;  // the results already offered, so that a closed list stays closed
+    int arrow_hover_ = 0;  // of the segments under the mouse
     int list_hover_ = -1;  // highlighted entry of the open list
     float column_scroll_[3]{};   // of the picker
     bool halves_ = false;        // the picker has a column for AM and PM

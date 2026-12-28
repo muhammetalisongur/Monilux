@@ -113,7 +113,7 @@ public:
         else if (property == UIA_ControlTypePropertyId) put_int(result, node->type);
         else if (property == UIA_IsKeyboardFocusablePropertyId) put_bool(result, node->type != UIA_TextControlTypeId);
         else if (property == UIA_HasKeyboardFocusPropertyId) put_bool(result, node->focused);
-        else if (property == UIA_IsEnabledPropertyId) put_bool(result, true);
+        else if (property == UIA_IsEnabledPropertyId) put_bool(result, node->enabled);
         else if (property == UIA_IsControlElementPropertyId || property == UIA_IsContentElementPropertyId) put_bool(result, true);
         return S_OK;
     }

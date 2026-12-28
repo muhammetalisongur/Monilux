@@ -32,9 +32,19 @@ const Blend* chosen_blend(std::wstring_view choice);  // null when it is somethi
 std::wstring with_recent(std::wstring_view recent, const std::wstring& path);
 std::vector<std::wstring> recent_pictures(std::wstring_view recent);
 
-std::span<const unsigned> accents();  // to choose from
+std::span<const unsigned> accents();  // to choose from, those of the Windows settings in their order
 // The eight colours Windows keeps for an accent, light to dark and one apart, as R G B 0.
 std::array<std::uint8_t, 32> accent_palette(unsigned colour);
+
+// A small desktop in an accent colour: a window with its controls and the taskbar. A place of it as
+// in blend_pixel(); it is 16 to 9.
+struct AccentSample {
+    unsigned colour = 0;
+    bool light = false;                    // the windows
+    bool light_bar = false;                // the taskbar
+    bool on_taskbar = false, on_titles = false;  // shown there too
+};
+unsigned sample_pixel(const AccentSample& sample, float across, float down);
 
 // A pointer scheme as Windows lists it: files in a fixed order, separated by commas. What follows
 // them is where its name is written.
