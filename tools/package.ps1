@@ -52,7 +52,8 @@ if ($Step -contains 'store') {
     $files = Join-Path $store 'files'
     Remove-Item $store -Recurse -Force -ErrorAction Ignore
     New-Item -ItemType Directory $files | Out-Null
-    Copy-Item (Join-Path $build 'Release\Monilux.exe'), (Join-Path $root 'LICENSE') $files
+    Copy-Item (Join-Path $build 'Release\MoniluxStore.exe') (Join-Path $files 'Monilux.exe')
+    Copy-Item (Join-Path $root 'LICENSE') $files
     & (Join-Path $PSScriptRoot 'make-icon.ps1') -StoreOut (Join-Path $files 'images')
     $manifest = Get-Content (Join-Path $root 'installer\AppxManifest.xml') -Raw
     $manifest = $manifest.Replace('@IDENTITY@', $Identity).Replace('@PUBLISHER@', $Publisher).Replace('@PUBLISHER_NAME@', $PublisherName).Replace('@VERSION@', $Version)

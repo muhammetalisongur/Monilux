@@ -30,7 +30,7 @@
   </Resources>
   <Applications>
     <Application Id="Monilux" Executable="Monilux.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Monilux" Description="Monitor brightness and power, from the notification area."
+      <uap:VisualElements DisplayName="Monilux" Description="Brightness and power control for all your monitors."
                           BackgroundColor="transparent" Square150x150Logo="images\Square150x150Logo.png"
                           Square44x44Logo="images\Square44x44Logo.png"/>
       <Extensions>

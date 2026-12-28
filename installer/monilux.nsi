@@ -1,10 +1,12 @@
-; Per-user installer: no administrator rights, silent with /S.
+; Per-user installer: no administrator rights, silent with /S. With /UPDATE, as Monilux itself
+; runs it, only the progress is shown and the new program is started.
 ; Built by tools\package.ps1, which also draws the picture of the first and the last page.
 ;
 ; To sign the uninstaller as well it has to exist first: /DUNINSTALLER_OUT=<path> puts a copy of it
 ; there while compiling, and /DUNINSTALLER=<path> packs the signed one.
 Unicode true
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 
 !ifndef VERSION
   !error "Pass the version: /DVERSION=x.y.z"
@@ -24,6 +26,7 @@ OutFile "..\build\${APP}-${VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APP}"
 RequestExecutionLevel user
 ManifestDPIAware true
+ShowInstDetails nevershow
 BrandingText "${APP} ${VERSION}"
 SetCompressor /SOLID lzma
 
@@ -45,9 +48,13 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) Muhammet Ali Songur, MIT License
 !define MUI_FINISHPAGE_TEXT "$(FinishText)"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP}.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "$(FinishRun)"
+Var Update
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !insertmacro MUI_PAGE_LICENSE "..\LICENSE"
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !insertmacro MUI_PAGE_FINISH
 !ifndef UNINSTALLER
   Var DeleteBox
@@ -76,6 +83,34 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) Muhammet Ali Songur, MIT License
 !insertmacro MUI_LANGUAGE "Arabic"
 !include "texts.nsh"
 
+Function .onInit
+  StrCpy $Update 0
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $Update 1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $0 "/LANG=" $1  ; the language chosen in Monilux
+  ${IfNot} ${Errors}
+    StrCpy $LANGUAGE $1
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+Function SkipInUpdate
+  ${If} $Update = 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function .onInstSuccess
+  ${If} $Update = 1
+    Exec '"$INSTDIR\${APP}.exe"'
+  ${EndIf}
+FunctionEnd
+
 ; A running copy holds its file open; its hidden window closes it cleanly.
 !macro CloseRunning
   FindWindow $0 "Monilux.Main"
@@ -83,6 +118,22 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) Muhammet Ali Songur, MIT License
     SendMessage $0 0x10 0 0 /TIMEOUT=5000
     Sleep 1000
   ${EndIf}
+  ; It can be held up by a monitor that has yet to answer; until then its file cannot be replaced.
+  StrCpy $1 0
+  ${DoWhile} $1 < 60
+    ${IfNot} ${FileExists} "$INSTDIR\${APP}.exe"
+      ${ExitDo}
+    ${EndIf}
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${APP}.exe" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      ${ExitDo}
+    ${EndIf}
+    Sleep 250
+    IntOp $1 $1 + 1
+  ${Loop}
+  ClearErrors
 !macroend
 
 Section
