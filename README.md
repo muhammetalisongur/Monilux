@@ -1,14 +1,14 @@
 # Monilux
 
-**Monitor brightness and power for Windows 10 and 11, from the notification area.**
+**Brightness and power control for all your monitors, from the Windows notification area.**
 
 [![Build](https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml/badge.svg)](https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ![The panel: sliders for three monitors, one card opened for contrast, volume and input](docs/images/panel.gif)
 
-Native C++ and Win32. No .NET, no web view, and nothing running while there is nothing to do:
-about 3 MB of memory and no measurable processor time when idle.
+Monilux is a native C++ and Win32 application for Windows 10 and 11. It needs no .NET runtime or web
+view, uses about 4 MB of memory, and is practically idle in the background.
 
 ## Download
 
@@ -16,49 +16,77 @@ From the [releases page](https://github.com/muhammetalisongur/Monilux/releases):
 
 | File | For |
 |---|---|
-| `Monilux-x.y.z-setup.exe` | Most people. Installs for you alone, without administrator rights, and can be removed in Windows' settings. |
-| `Monilux-x.y.z-portable.zip` | Trying it out, or computers where nothing may be installed. Unpack and start. |
+| `Monilux-x.y.z-setup.exe` | Recommended. Installs for the current user without administrator rights and can be removed in Windows Settings. |
+| `Monilux-x.y.z-portable.zip` | Use without installation. Extract the archive and start the program. |
 
-Both are the same program and keep their settings in `%APPDATA%\Monilux`. `SHA256SUMS.txt` on the
-same page has the checksums. The files are not signed, so Windows may warn about an unknown publisher.
+Both packages contain the same program and store their settings in `%APPDATA%\Monilux`. Checksums are
+published in `SHA256SUMS.txt` on the same page. The files are not signed, so Windows may show an
+unknown publisher warning.
 
-Monitors are controlled over DDC/CI. Some need it switched on in their own menu, and some docks
-and adapters do not pass it through; those can still be dimmed.
+External monitors are controlled over DDC/CI. Some monitors require DDC/CI to be enabled in their own
+menu, and some docks and adapters do not support it. Monilux dims such monitors by software instead.
 
 ## Features
 
 **Brightness**
-- A slider for every monitor and for the built-in panel, one for all, or one for a group of your
-  choice; the mouse wheel over the icon; keys of your own.
-- Contrast, speaker volume and input, where the monitor offers them.
-- Darker than the monitor goes by itself, and dimming for monitors without DDC/CI.
-- Different monitors matched by eye, so that the same percent looks equally bright.
-- Undo for a change made by mistake.
+- Separate sliders for each monitor and built-in display, or a shared slider for all or selected monitors.
+- Mouse wheel control over the tray icon and custom keyboard shortcuts.
+- Contrast and input selection on supported monitors.
+- Extra dimming below the monitor's minimum, also for monitors without DDC/CI.
+- A minimum and maximum level for each monitor, brightness matching across different monitors, and undo for the last change.
 
-**By itself**
-- A schedule by the sun or the clock, for every day, workdays or the weekend, at once or too slowly
-  to notice. It can wait for an hour, or until tomorrow.
-- Night light by Windows or by the colours of the monitors themselves, light and dark theme, and a
-  picture or slideshow for each.
-- Idle dimming that leaves films, calls and full-screen programs alone.
-- The light in the room, where the computer has a sensor.
+**Sound**
+- Speaker volume and mute for each monitor with speakers.
+- Sound output moved to a monitor with one click.
+- The same sound on all monitors at once, with a shared volume and a volume for each monitor. Off by default.
+
+![The Monitors page: a card for each monitor, brightness matching and sound on all monitors](docs/images/settings-monitors.png)
+
+**Automation**
+- One start of day and night, by the sun or the clock, for brightness, night light and theme.
+- Further times with their own brightness, for every day, workdays or weekends, with gradual transitions.
+- Night light through Windows or the colours of the monitors, with automatic light and dark theme.
+- Separate wallpapers or slideshows for day and night.
+- Idle dimming that respects video playback, calls and full-screen applications.
+- Ambient light adjustment on computers with a light sensor.
+
+![The Day and night page: the start of day and night, the brightness for each, night light and theme](docs/images/settings-day.png)
 
 **Profiles**
-- Brightness, contrast, volume, input or off for each monitor, from the panel, a key or a command.
-- For a while, with a program, with any game, on battery, or when a set of monitors is attached.
+- Brightness, contrast, volume, input and power state stored for each monitor.
+- Applied from the panel, a shortcut or the command line, for a set time or until changed.
+- Applied automatically for programs and games, on battery power, or when specific monitors are connected.
 
 **Comfort**
-- Focus mode, presentation mode, a break reminder, and the screen kept on when you need it.
-- Chosen monitors off on lock and back on unlock.
-- Black screens and a locked keyboard for cleaning them.
+- Focus mode: the screen of the window in use stays bright and the others are dimmed.
+- Presentation mode: a bright screen that stays on without reminders, then everything as it was.
+- Break reminders with a choice of sounds.
+- An option to keep the screen on for a set time, always, or while chosen programs run.
+- Selected monitors turn off when the computer is locked and on when it is unlocked.
+- Screen cleaning mode with black screens and a locked keyboard.
 
-Every feature, and every part of the panel and the menu, can be turned off. Monilux works with the
-keyboard and with screen readers, in English, Turkish, German, French, Spanish, Portuguese (Brazil),
-Russian, Japanese, Chinese (Simplified), Hindi and Arabic.
+![The General page: keep the screen on, dim when idle, focus mode, presentation mode and break reminder](docs/images/settings-general.png)
+
+New versions can be installed from within the program. Every feature and every element of the panel and
+menu can be disabled individually. Monilux supports keyboard navigation and screen readers, and is
+available in English, Turkish, German, French, Spanish, Portuguese (Brazil), Russian, Japanese, Chinese
+(Simplified), Hindi and Arabic.
+
+## Memory and processor use
+
+| State | Memory | Processor |
+|---|---|---|
+| In the background | 3.6 MB | below 0.1 % |
+| Panel open | 13.4 MB | below 0.1 % |
+| After the panel was closed | 4.9 MB | below 1 % |
+
+Private memory and the share of one processor core, measured on Windows 11 with three monitors on
+28 December 2026. In the background Monilux waits for events instead of checking at intervals.
+Measure it yourself with `tools\measure.ps1`.
 
 ## Command line
 
-Hands a command to the running Monilux, for scripts and button decks.
+Commands are passed to the running instance, for use in scripts and macro keypads.
 
 ```
 Monilux.exe --set 40
@@ -67,12 +95,12 @@ Monilux.exe --profile Film
 Monilux.exe --list
 ```
 
-`--help` lists everything. Exit codes: 0 done, 1 wrong usage, 2 not running, 3 no such monitor
-or profile, 4 refused (locked, or the feature is turned off).
+Run `Monilux.exe --help` for the full list. Exit codes: 0 success, 1 invalid usage, 2 not running,
+3 monitor or profile not found, 4 refused (computer locked or feature disabled).
 
 ## Build
 
-Visual Studio 2026 or its Build Tools, with the C++ workload (it brings CMake).
+Requires Visual Studio 2026 or its Build Tools with the C++ workload, which includes CMake.
 
 ```
 cmake --preset x64
@@ -80,14 +108,14 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-The program is `build\Release\Monilux.exe`; it needs no runtime to be installed.
-`tools\package.ps1 -Version 1.0.0` makes the installer and the zip; it needs
-[NSIS](https://nsis.sourceforge.io).
+The resulting program, `build\Release\Monilux.exe`, has no runtime dependencies. To create the installer
+and the portable archive, run `tools\package.ps1 -Version 1.0.0`, which requires [NSIS](https://nsis.sourceforge.io).
 
 ## Privacy
 
-Monilux collects nothing and goes online only when you ask it to. See the
-[privacy policy](docs/privacy.md).
+Monilux does not collect personal data. It connects to the internet only to search for a location at your
+request, to check GitHub once a day for a new version (optional), and to download an update when you select
+"Update". Sound played on several monitors is not recorded. For details, see the [privacy policy](docs/privacy.md).
 
 ## License
 
