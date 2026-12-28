@@ -9,7 +9,8 @@
 namespace monilux {
 
 bool Controller::in_group(const MonitorState& monitor) const {
-    return has(Feature::group) && !monitor.hidden && settings_.get_int(monitor_section(monitor.id), "together", 0) != 0;
+    if (!has(Feature::group) || monitor.hidden || !settings_.get_int("flyout", "grouped", 1)) return false;
+    return settings_.get_int(monitor_section(monitor.id), "together", 0) != 0;
 }
 
 // Empty when fewer than two of them are here now.
@@ -56,6 +57,10 @@ FlyoutRow::Pair Controller::pair_state(const MonitorState& monitor) const {
 // button parts them all, on one of its monitors only that one.
 void Controller::pair_monitor(const std::wstring& id) {
     const auto put = [this](const std::wstring& monitor, bool in) { settings_.set(monitor_section(monitor), "together", in ? "1" : ""); };
+    if (settings_.get_int("flyout", "grouped", 1) == 0) {  // an earlier choice does not come back with it
+        for (const MonitorState& monitor : state_.monitors) put(monitor.id, false);
+        settings_.set("flyout", "grouped", "");
+    }
     const auto members = group();
     const bool member = std::any_of(members.begin(), members.end(), [&](const auto* found) { return found->id == id; });
     if (id == kGroupRow || (member && members.size() < 3)) {
@@ -79,12 +84,28 @@ void Controller::pair_monitor(const std::wstring& id) {
     settings_window_.refresh();
 }
 
-void Controller::group_rows(std::vector<Item>& items) {
-    if (!can_group()) return;
-    const auto members = group();
-    std::wstring summary;
-    for (const MonitorState* member : members) summary += (summary.empty() ? L"" : L" + ") + member->label;
-    if (!section(items, L"fold.group", tr("group"), summary.empty() ? tr("group_detail") : summary, L'\uE71B')) return;
+// One slider for each monitor, for all of them, or for the chosen ones.
+void Controller::slider_rows(std::vector<Item>& items) {
+    const bool some = !linked_ && has(Feature::group) && (settings_.get("flyout", "grouped") == "1" || !group().empty());
+    Item sliders;
+    sliders.kind = Item::Kind::choice;
+    sliders.id = L"sliders";
+    sliders.icon = L'\uE71B';
+    sliders.label = tr("sliders");
+    sliders.options = {tr("sliders_each"), tr("sliders_all")};
+    if (can_group() || some) sliders.options.push_back(tr("sliders_some"));
+    sliders.selected = linked_ ? 1 : some ? 2 : 0;
+    sliders.changed = [this](int index) {
+        linked_ = index == 1;
+        settings_.set("flyout", "linked", linked_ ? "1" : "0");
+        if (index != 1) settings_.set("flyout", "grouped", index == 2 ? "1" : "0");
+        save_settings(settings_);
+        std::erase(expanded_, kGroupRow);
+        flyout_.update(rows(), linked_);
+        settings_window_.refresh();
+    };
+    items.push_back(sliders);
+    if (!some) return;
     const std::size_t from = items.size();
     int chosen = 0;
     for (const MonitorState& monitor : state_.monitors) {
@@ -104,9 +125,9 @@ void Controller::group_rows(std::vector<Item>& items) {
     Item note;
     note.kind = Item::Kind::note;
     note.id = L"group.note";
-    note.label = tr(chosen == 1 ? "group_two" : "group_how");
+    note.label = tr(chosen < 2 ? "group_two" : "group_how");
     items.push_back(note);
-    join(items, from);
+    for (std::size_t i = from; i < items.size(); ++i) items[i].joined = true;
 }
 
 }  // namespace monilux

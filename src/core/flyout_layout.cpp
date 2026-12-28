@@ -83,9 +83,10 @@ Rect choice_rect(const RowShapes& rows, int row, int choice) {
     return {left, top, left + width, top + kChoiceHeight};
 }
 
-Rect footer_button_rect(const RowShapes& rows, int profiles, int slot, bool at_end) {
+Rect footer_button_rect(const RowShapes& rows, int profiles, int slot, bool at_end, int count) {
+    const int step = kButtonSize + (count > 7 ? 3 : 4);
     const int top = footer_top(rows, profiles) + (kFooterHeight - kButtonSize) / 2;
-    const int left = at_end ? kWidth - kMargin - kButtonSize - slot * (kButtonSize + 4) : kMargin + slot * (kButtonSize + 4);
+    const int left = at_end ? kWidth - kMargin - kButtonSize - slot * step : kMargin + slot * step;
     return {left, top, left + kButtonSize, top + kButtonSize};
 }
 

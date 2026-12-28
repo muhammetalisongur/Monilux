@@ -3,13 +3,16 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <iterator>
 #include <string_view>
 #include <utility>
 
 #include "app/language.h"
 #include "core/clock_schedule.h"
+#include "core/schedule_list.h"
 #include "platform/appearance.h"
+#include "platform/light_sensor.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -112,12 +115,41 @@ void Controller::appearance_again() {
     run_schedule();
 }
 
-// When the night begins: asked only if the theme or night light follows it.
+// Hours and minutes are chosen one after the other, so the same time can come up on the way:
+// it is shown, but the one before stays in force until the two differ.
+void Controller::set_day_time(const std::string& key, int minute) {
+    const bool day = key == "day";
+    const std::string other = day ? "night" : "day";
+    const auto refused = times_refused_.find(other);
+    const int against = refused != times_refused_.end() ? refused->second : parse_time(settings_.get("daynight", other, day ? "19:00" : "07:00")).value_or(-1);
+    if (minute == against) {
+        times_refused_[key] = minute;
+        return;
+    }
+    if (refused != times_refused_.end()) store("daynight", other, format_time(refused->second));
+    store("daynight", key, format_time(minute));
+    times_refused_.clear();
+}
+
+// When day and night begin: for the brightness, the night light and the theme.
 void Controller::day_night_rows(std::vector<Item>& items) {
-    const auto again = [this] { appearance_again(); };
+    const auto again = [this] {
+        settle_schedule(false);
+        schedule_at_once_ = true;
+        appearance_again();
+        schedule_at_once_ = false;
+    };
     const bool clock = settings_.get("daynight", "source", "sun") == "clock";
-    Item source = make(Item::Kind::choice, L"daynight.source", tr("day_night"));
-    source.icon = L'\uE793';
+    Item source = make(Item::Kind::choice, L"daynight.source", tr("day_times"));
+    source.icon = L'\uE823';
+    if (const auto place = schedule_place(); place && !clock) {
+        std::vector<std::wstring> starts;
+        for (const bool day : {true, false}) {
+            const auto start = sun_event(day ? SunEvent::sunrise : SunEvent::sunset_start, std::time(nullptr), place->latitude, place->longitude);
+            if (start) starts.push_back(clock_of(*start + (day ? place->offsets.sunrise : place->offsets.sunset) * 60));
+        }
+        if (starts.size() == 2) source.detail = tr("day") + L" " + starts[0] + L"  \u00B7  " + tr("night") + L" " + starts[1];
+    }
     source.options = {tr("mode_sun"), tr("mode_clock")};
     source.selected = clock ? 1 : 0;
     source.changed = [this, again](int index) {
@@ -129,18 +161,19 @@ void Controller::day_night_rows(std::vector<Item>& items) {
         const auto time = [&](const wchar_t* id, const char* label, const char* key, const char* fallback) {
             Item picker = make(Item::Kind::time, id, tr(label));
             picker.joined = true;
-            picker.selected = parse_time(settings_.get("daynight", key, fallback)).value_or(*parse_time(fallback));
+            const auto refused = times_refused_.find(key);
+            picker.selected = refused != times_refused_.end() ? refused->second : parse_time(settings_.get("daynight", key, fallback)).value_or(*parse_time(fallback));
             picker.value = clock_text(picker.selected);
             picker.changed = [this, again, key = std::string(key)](int minute) {
-                store("daynight", key, format_time(minute));
+                set_day_time(key, minute);
                 again();
             };
             items.push_back(picker);
         };
         time(L"daynight.day", "day_from", "day", "07:00");
         time(L"daynight.night", "night_from", "night", "19:00");
-        if (!day_night()) {
-            Item same = make(Item::Kind::note, L"daynight.same", tr("same_times"));
+        if (!times_refused_.empty() || !day_night()) {
+            Item same = make(Item::Kind::note, L"daynight.same", tr(times_refused_.empty() ? "same_times" : "times_differ"));
             same.joined = true;
             items.push_back(same);
         }
@@ -149,7 +182,21 @@ void Controller::day_night_rows(std::vector<Item>& items) {
     }
 }
 
-void Controller::theme_page(std::vector<Item>& items) {
+// One source of times on top, then everything that follows it.
+void Controller::day_page(std::vector<Item>& items) {
+    const auto heading = [&](const wchar_t* id, const char* label) { items.push_back(make(Item::Kind::heading, id, tr(label))); };
+    const bool sensor = has(Feature::light_sensor) && has_light_sensor(), nights = has(Feature::night_light), themes = has(Feature::theme);
+    if (has(Feature::schedule) || nights || themes) day_night_rows(items);
+    if (has(Feature::schedule) || sensor) {
+        heading(L"h.brightness", "brightness");
+        schedule_rows(items);
+    }
+    if (nights || themes) heading(L"h.night", !themes ? "night_light" : nights ? "page_theme" : "theme");
+    if (nights) night_rows(items);
+    if (themes) theme_rows(items);
+}
+
+void Controller::theme_rows(std::vector<Item>& items) {
     const auto again = [this] { appearance_again(); };
     constexpr const char* themes[] = {"leave", "auto", "light", "dark"};
     Item theme = make(Item::Kind::choice, L"theme.mode", tr("theme"));
@@ -164,14 +211,16 @@ void Controller::theme_page(std::vector<Item>& items) {
         store("theme", "mode", names[index]);
         again();
     };
-    if (has(Feature::theme)) {
-        items.push_back(theme);
-        if (mode == "leave" && has(Feature::wallpaper)) items.push_back(make(Item::Kind::note, L"theme.first", tr("theme_first")));
-        if (mode != "leave" && has(Feature::wallpaper)) wallpaper_rows(items);
-    }
+    items.push_back(theme);
+    if (!has(Feature::wallpaper)) return;
+    if (mode == "leave") items.push_back(make(Item::Kind::note, L"theme.first", tr("theme_first")));
+    else wallpaper_rows(items);
+}
 
-    if (!has(Feature::night_light) || !night_possible()) {
-        // not asked for, or only by Windows itself
+void Controller::night_rows(std::vector<Item>& items) {
+    const auto again = [this] { appearance_again(); };
+    if (!night_possible()) {
+        // only by Windows itself
     } else if (!night_on()) {
         items.push_back(make(Item::Kind::note, L"night.unknown", tr("night_unknown")));
     } else {
@@ -195,9 +244,7 @@ void Controller::theme_page(std::vector<Item>& items) {
         }
     }
 
-    if (has(Feature::night_light)) warmth_rows(items, night_on().has_value());
-
-    if ((has(Feature::theme) && mode == "auto") || (night_follows() && night_possible())) day_night_rows(items);
+    warmth_rows(items, night_on().has_value(), night_follows() || night_on().value_or(true));
 }
 
 void Controller::choose_wallpaper(bool light) {

@@ -3,6 +3,8 @@
 #include <windows.h>
 
 #include <array>
+#include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <thread>
@@ -11,6 +13,8 @@
 #include "app/monitor_service.h"
 #include "app/tray.h"
 #include "app/tray_icons.h"
+#include "platform/sound_share.h"
+#include "platform/sound_watch.h"
 #include "core/awake.h"
 #include "core/command.h"
 #include "core/features.h"
@@ -27,22 +31,29 @@
 #include "ui/settings_window.h"
 #include "ui/flyout.h"
 #include "ui/shades.h"
+#include "ui/tray_tip.h"
 #include "ui/welcome_window.h"
 
 namespace monilux {
 
+inline constexpr UINT kOpenSettingsMessage = WM_APP + 4;  // WPARAM: 1 on the About page
 inline constexpr UINT kSearchMessage = WM_APP + 13;
 inline constexpr UINT kColoursMessage = WM_APP + 27;  // WPARAM: MonitorService::Colours, LPARAM: std::wstring*, the monitor
 inline constexpr UINT kDetailsMessage = WM_APP + 14;
 inline constexpr UINT kUpdateMessage = WM_APP + 16;
+inline constexpr UINT kInstallMessage = WM_APP + 28;  // WPARAM: percent downloaded, 101 being installed, 102 it failed
 inline constexpr UINT_PTR kRampTimer = 5, kIdleTimer = 6, kScreenOffTimer = 7, kProfileTimer = 8, kBreakTimer = 9, kLightTimer = 10,
-                          kAwakeTimer = 11, kFullScreenTimer = 12, kAttachedTimer = 13, kWarmthTimer = 14;
+                          kAwakeTimer = 11, kFullScreenTimer = 12, kAttachedTimer = 13, kWarmthTimer = 14, kUpdatedTimer = 15, kUndoTimer = 16, kInputTimer = 17;
 inline constexpr int kMostReads = 4;  // of what a monitor can do: then it has nothing to say
 inline constexpr int kAwakeMinutes[] = {30, 60, 120, 240};  // offered in the menu
 inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 inline constexpr UINT kRunningMessage = WM_APP + 23;  // WPARAM: a program that kept the screen on has ended
 inline constexpr UINT kPictureMessage = WM_APP + 25;  // WPARAM: 1 choose the wallpaper of the light theme, 0 of the dark one
+inline constexpr UINT kProgramMessage = WM_APP + 29;  // WPARAM: the profile a program is chosen for, 0 for keeping the screen on
+inline constexpr UINT kInputMessage = WM_APP + 30;  // WPARAM: the input a monitor shows, LPARAM: std::wstring*, the monitor
+inline constexpr UINT kSoundMessage = WM_APP + 31;   // the sound outputs or their volume changed
+inline constexpr UINT kSoundsMessage = WM_APP + 32;  // LPARAM: std::map<std::wstring, SoundOutput>*, by monitor
 inline constexpr UINT kCleanedMessage = WM_APP + 24;  // the black screens are gone
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
 inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
@@ -59,6 +70,8 @@ struct DayNight {
 };
 
 // Owns the tray icon, the flyout and the last known monitor state. UI thread only.
+std::wstring range_text(const LevelRange& range);  // for people, empty when it is the whole one
+
 class Controller {
 public:
     Controller(HINSTANCE instance, HWND window);
@@ -74,6 +87,7 @@ private:
     void expand_row(const std::wstring& id);
     void remember_levels();  // before a change by hand
     bool can_undo() const;
+    void forget_levels();    // undo is offered for a while only
     void undo_levels();      // once more brings them back again
     void order_cards(const std::vector<std::wstring>& ids);
     void choose_in_card(const std::wstring& id, int choice);
@@ -91,7 +105,7 @@ private:
     FlyoutRow::Pair pair_state(const MonitorState& monitor) const;
     void pair_monitor(const std::wstring& id);  // its button in the panel
     FlyoutRow group_row(const std::vector<const MonitorState*>& members) const;
-    void group_rows(std::vector<Item>& items);
+    void slider_rows(std::vector<Item>& items);
     // controller_attached.cpp
     std::vector<std::string> attached_monitors() const;
     void watch_attached();
@@ -126,6 +140,7 @@ private:
     void open_flyout();
     void show_welcome();
     void refresh();
+    void find_monitors();
     void on_snapshot(std::unique_ptr<Snapshot> snapshot);
     void on_wheel(int delta);
     void apply_wheel();
@@ -133,6 +148,8 @@ private:
     void on_tray(WPARAM wparam, LPARAM lparam);
     void update_icon();
     void update_tip();
+    void show_wheel_tip();
+    void hide_wheel_tip();
     void show_icon(const TrayLook& look);
     void animate_icon();
     void show_menu(POINT at);
@@ -145,7 +162,8 @@ private:
     void monitors_page(std::vector<Item>& items);
     void monitor_rows(std::vector<Item>& items, std::size_t index);
     void detail_rows(std::vector<Item>& items, const MonitorState& monitor);
-    void sun_page(std::vector<Item>& items);
+    void schedule_rows(std::vector<Item>& items);
+    void level_rows(std::vector<Item>& items, const ScheduleEntry& entry);
     // controller_keys.cpp
     void keys_page(std::vector<Item>& items);
     void assigned_key_rows(std::vector<Item>& items);
@@ -165,8 +183,8 @@ private:
     void edit_shortcut(int id, const std::function<void(Shortcut&)>& edit);
     void on_code_sent(bool accepted, int value);
     // settings_pages.cpp
-    void full_off_rows(std::vector<Item>& items, const MonitorState& monitor);
-    void on_full_off_trial(FullOffTrial result);
+    void off_rows(std::vector<Item>& items, const MonitorState& monitor);
+    void on_off_trial(OffTrial result);
     void toggle_screens();
     void toggle_power(const std::vector<std::wstring>& ids);
     void screens_off();
@@ -175,12 +193,25 @@ private:
     // controller_about.cpp
     void about_page(std::vector<Item>& items);
     void update_rows(std::vector<Item>& items);
-    void check_updates();
+    void open_notice();
+    void open_about();
+    void check_updates(bool by_hand);
+    void recall_update();
+    void install_update();
+    void on_install(int state);
+    void show_updated();
     void daily_update_check();
     void on_update(std::unique_ptr<std::string> found);
     void ask_reset();
     void reset_settings();
     void replace_settings(const Settings& next);  // the old file is kept as a backup
+    void replaced(const wchar_t* row, const char* status);
+    void undo_row(std::vector<Item>& items, const wchar_t* row);
+    void ask_undo();
+    void undo_replacing();
+    Question replacing_question(const Settings& next) const;  // with what would change
+    void offer_undo(const std::wstring& row);
+    void recall_undo();
     // controller_transfer.cpp
     void transfer_rows(std::vector<Item>& items);
     void transfer(bool import);
@@ -190,6 +221,7 @@ private:
     void diagnostic_rows(std::vector<Item>& items);
     void record_events();  // or not, as the settings say
     void save_diagnostics();
+    std::wstring transfer_text() const;
     std::string diagnostics() const;
     // controller_commands.cpp
     bool on_command(HWND from, const COPYDATASTRUCT& data);
@@ -224,11 +256,27 @@ private:
     void on_colours(const std::wstring& id, MonitorService::Colours outcome);
     void give_colours_back();
     void choose_night_source(bool monitors);
-    void warmth_rows(std::vector<Item>& items, bool joined);
+    void warmth_rows(std::vector<Item>& items, bool joined, bool on);
+    void set_day_time(const std::string& key, int minute);
     // controller_awake.cpp
     void update_awake();
     void watch_awake_programs();
+    // controller_programs.cpp
+    // Programs in the lists of the settings; kept until the window closes.
+    struct ProgramFace {
+        std::wstring file, name;
+        HICON icon = nullptr;
+    };
+    const ProgramFace& program_face(const std::string& file, const std::wstring& path = {});
+    const ProgramFace& chosen_face(const std::string& file);  // of one in the settings
+    void clear_faces();
+    Item chosen_program(std::wstring id, const std::string& file, std::function<void()> remove);
+    Item program_choice(std::wstring id, const char* label, int profile, const std::vector<std::string>& chosen);  // profile 0: keeping the screen on
+    bool program_taken(int profile, const std::string& file) const;
+    void take_program(int profile, const std::string& file, const std::wstring& name, const std::wstring& path);
+    void choose_program(int profile);
     void awake_program_rows(std::vector<Item>& items);
+    bool awake_by_programs() const;
     void choose_awake(AwakeMode mode, int minutes = 0);
     void watch_full_screen();
     void on_display_power(LPARAM lparam);
@@ -257,14 +305,21 @@ private:
                 std::function<void()> after = {});
     void store(const std::string& section, const std::string& key, const std::string& value);
     void search(const std::wstring& query);
-    void theme_page(std::vector<Item>& items);
+    void day_page(std::vector<Item>& items);
+    void night_rows(std::vector<Item>& items);
+    void theme_rows(std::vector<Item>& items);
     void wallpaper_rows(std::vector<Item>& items);
     void choose_wallpaper(bool light);
     void day_night_rows(std::vector<Item>& items);
     void appearance_again();
     // controller_profiles.cpp
     std::wstring input_label(const std::wstring& monitor, std::uint8_t input) const;  // its own name first
-    std::wstring default_input_label(std::uint8_t input) const;
+    std::wstring default_input_label(const std::wstring& monitor, std::uint8_t input) const;
+    void switch_input(const std::wstring& monitor, int input);
+    void check_inputs();
+    void sync_sound_share();
+    bool can_share_sound() const;  // two monitors have speakers
+    void sound_rows(std::vector<Item>& items);
     std::vector<std::uint8_t> panel_inputs(const MonitorDetails& details) const;
     std::wstring profile_name(int id) const;
     bool profile_saved(int id) const;
@@ -288,8 +343,10 @@ private:
     void set_focus_mode(bool on);
     void focus_on(const std::wstring& id);
     void follow_focus(HWND window);
+    void apply_focus_level();
     void arm_break();
     void on_break_timer();
+    void break_sound_rows(std::vector<Item>& items);
     void comfort_rows(std::vector<Item>& items);
     // A section header: closed it shows summary, a click opens what belongs under it. With an
     // icon it is a card of the page, and of those only one is open at a time.
@@ -338,7 +395,13 @@ private:
     void stop_slow();
     int gradual_minutes() const;  // 0: at once or within seconds
     void cancel_ramp();
-    void reapply_schedule();  // the one in force, at once
+    std::optional<ScheduleNow> schedule_state(const std::vector<ScheduleEntry>& entries) const;
+    // After the list or the times of day and night were edited: the level of day or night follows
+    // at once when the other one is in force now, a time of the user's waits until it comes.
+    void schedule_edited();
+    void settle_schedule(bool keep_levels);
+    void start_phases();  // adds day and night to the list
+    void show_entry_level(int id);  // its slider moved: seen at once while day or night is in force
     // The schedule waits: 0 it runs, then for an hour, three, until the morning, until resumed.
     void hold_schedule(int choice);
     void end_hold();  // without looking what fell due
@@ -367,12 +430,14 @@ private:
     int wheel_delta_ = 0;
     ULONGLONG flyout_closed_at_ = 0;
     HICON icon_ = nullptr;
+    std::map<std::wstring, ProgramFace> faces_;  // by file name, in small letters
     std::array<HICON, kTrayStyles> tray_pictures_{};  // on the General page
     TrayLook look_;              // what the tray shows now
     int target_step_ = 5;
     int shown_level_ = -1;       // level behind the icon, -1 before the first reading
     int pulse_frame_ = 0;
     Tray tray_;
+    TrayTip wheel_tip_;          // instead of the tooltip of Windows while the wheel turns
     std::wstring tip_;           // what its tooltip says
     bool locked_ = false;
     // A monitor that is off can drop out of the list: remember what was switched.
@@ -380,7 +445,7 @@ private:
     std::map<std::wstring, std::uint32_t> off_values_;  // what switches each monitor off
     std::wstring trial_monitor_;           // full off is, or was, tried on this one
     std::string trial_status_;             // a string key
-    bool trying_ = false;
+    bool trying_ = false, trial_full_ = false;
     std::map<int, std::size_t> next_step_;  // shortcuts that do one step at a time
     std::wstring code_status_, code_row_;   // what became of a tried code, and beside which row
     bool paused_ = false;  // the schedule
@@ -397,12 +462,15 @@ private:
     std::string search_status_;  // a string key, empty when there is nothing to say
     bool search_busy_ = false;
     std::vector<MonitorDetails> details_;
+    std::set<std::wstring> input_moved_;  // monitors whose input was changed a moment ago
+    int input_checks_ = 0;
     std::vector<std::wstring> expanded_;  // monitors with their further sliders in the flyout
     bool details_requested_ = false;
     bool details_ready_ = false;  // the answer is in, even if it is empty
     bool colours_asked_ = false, details_have_colours_ = false;  // read only for the night light
     std::map<std::wstring, int> warmed_;  // monitors made warmer, and how much
     bool preview_warmth_ = false;
+    std::map<std::string, int> times_refused_;  // a start of day or night that is the other one's
     int details_reads_ = 0;       // some monitors only answer the second time
     // The last reset to factory values: what it is about, what became of it, what was there.
     std::wstring factory_monitor_;
@@ -431,7 +499,10 @@ private:
     std::jthread locating_;
     std::jthread checking_thread_;
     bool checking_ = false, dimmed_ = false;
+    bool update_notice_ = false;  // the last notice was about a new version
     std::string update_status_;  // a string key, empty when there is nothing to say
+    bool asked_by_hand_ = false;
+    int installing_ = -1;  // like WPARAM of kInstallMessage; -1 while nothing is
     std::string newer_;          // version of a newer release
     std::vector<std::pair<std::wstring, int>> before_idle_;
     std::vector<std::wstring> idle_off_;     // turned off some time after the dimming
@@ -439,6 +510,9 @@ private:
     bool blank_ = false;                     // every screen is black or off
     bool awake_ = false;                     // the screens are kept on
     bool screens_on_ = true;
+    bool woke_at_start_ = false;
+    std::unique_ptr<SoundWatch> sound_watch_;  // only while the settings are open
+    std::unique_ptr<SoundShare> sound_share_;  // only while the monitors play together
     std::vector<std::pair<std::wstring, int>> before_hand_;  // the levels undo gives back
     ULONGLONG hand_at_ = 0;
     std::wstring pair_first_;                // marked in the panel, waits for the second one
@@ -463,6 +537,9 @@ private:
     bool transferring_ = false;              // a file dialog is open
     std::wstring transfer_row_;              // where the last one reported to
     std::string transfer_status_;            // a string key
+    std::wstring undo_row_;                  // under which row the backup is offered; empty: nowhere
+    bool backed_up_ = false;
+    std::wstring transfer_path_;             // the file that was saved
     int pending_profile_ = 0;                // waiting for fresh values before it is applied
     bool pending_hold_ = false;
     bool focus_after_unlock_ = false;

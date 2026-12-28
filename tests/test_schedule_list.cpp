@@ -150,3 +150,34 @@ TEST_CASE("the days of an entry are kept") {
     remove_entry(settings, id);
     CHECK(settings.get(entry_section(id), "days").empty());
 }
+
+TEST_CASE("day and night begin where the night light and the theme change") {
+    Settings settings;
+    const int day = add_phase(settings, Phase::day, 80), night = add_phase(settings, Phase::night, 30);
+    auto entries = schedule_entries(settings);
+    REQUIRE(entries.size() == 2);
+    CHECK(entries[0].phase == Phase::day);
+    CHECK(entries[0].event == SunEvent::sunrise);
+    CHECK(entries[1].event == SunEvent::sunset_start);
+    settings.set("daynight", "source", "clock");
+    settings.set("daynight", "night", "21:30");
+    entries = schedule_entries(settings);
+    CHECK_FALSE(entries[0].event);
+    CHECK(entries[0].minute == 7 * 60);
+    CHECK(entries[1].minute == 21 * 60 + 30);
+    CHECK(entries[1].level == 30);
+    CHECK(schedule_now(entries, kNoon, 12 * 3600, std::nullopt)->id == day);
+    CHECK(schedule_now(entries, kNoon + 10 * 3600, 22 * 3600, std::nullopt)->id == night);
+    entries[1].level = 25;
+    save_entry(settings, entries[1]);
+    CHECK(schedule_entries(settings)[1].phase == Phase::night);
+}
+
+TEST_CASE("a single time that is still to come does not count from yesterday") {
+    const std::int64_t midnight = kNoon - 12 * 3600;
+    const auto counts = [&](std::vector<ScheduleEntry> entries) { return counts_at_once(entries, *schedule_now(entries, kNoon, 12 * 3600, std::nullopt), midnight); };
+    CHECK_FALSE(counts({{1, std::nullopt, 16 * 60, 100, 0}}));
+    CHECK(counts({{1, std::nullopt, 9 * 60, 100, 0}}));
+    CHECK(counts({{1, std::nullopt, 16 * 60, 100, 0}, {2, std::nullopt, 19 * 60, 40, 0}}));
+    CHECK(counts({{1, std::nullopt, 16 * 60, 100, 0, Days::all, Phase::day}}));
+}

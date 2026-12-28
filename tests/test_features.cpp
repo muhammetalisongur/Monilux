@@ -20,14 +20,20 @@ TEST_CASE("every feature is listed once, with a key of its own") {
     CHECK(found.size() == static_cast<std::size_t>(Feature::menu_profiles) + 1);
 }
 
-TEST_CASE("everything is on until it is turned off, each by itself") {
+TEST_CASE("everything but dragging the cards and three buttons is on until it is turned off, each by itself") {
     Settings settings;
-    for (const FeatureInfo& info : all_features()) CHECK(feature_on(settings, info.feature));
+    for (const FeatureInfo& info : all_features()) {
+        const bool off = info.feature == Feature::panel_order || info.feature == Feature::panel_present || info.feature == Feature::panel_sound ||
+                         info.feature == Feature::panel_undo;
+        CHECK(feature_on(settings, info.feature) != off);
+    }
     set_feature_on(settings, Feature::volume, false);
     CHECK_FALSE(feature_on(settings, Feature::volume));
     CHECK(feature_on(settings, Feature::contrast));
     set_feature_on(settings, Feature::volume, true);
     CHECK(feature_on(settings, Feature::volume));
+    set_feature_on(settings, Feature::panel_order, true);
+    CHECK(feature_on(settings, Feature::panel_order));
 }
 
 TEST_CASE("nothing turns a screen off when that is turned off") {

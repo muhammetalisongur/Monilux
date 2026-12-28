@@ -49,7 +49,8 @@ TEST_CASE("every feature has its words") {
     for (const FeatureInfo& info : all_features()) {
         CAPTURE(info.label);
         CHECK(english->contains(info.label));
-        if (info.group == FeatureGroup::application) CHECK(english->contains(std::string("about_") + info.key));
+        CAPTURE(info.key);
+        CHECK(english->contains(feature_about(info)));
     }
 }
 

@@ -30,6 +30,33 @@ TEST_CASE("a damaged or far away end counts as over") {
     CHECK(awake_minutes(settings) == 1);
 }
 
+TEST_CASE("the automatic mode goes on after a time chosen in between") {
+    Settings settings;
+    set_awake(settings, AwakeMode::automatic, 1000);
+    CHECK(awake_state(settings, 9'000'000).mode == AwakeMode::automatic);
+    settings.set("awake", "minutes", "30");
+    set_awake(settings, AwakeMode::timed, 1000);
+    set_awake(settings, AwakeMode::timed, 1500);
+    CHECK(awake_state(settings, 1500).mode == AwakeMode::timed);
+    CHECK(awake_state(settings, 9000).mode == AwakeMode::automatic);
+    set_awake(settings, AwakeMode::always, 9000);
+    set_awake(settings, AwakeMode::timed, 9000);
+    CHECK(awake_state(settings, 99'000).mode == AwakeMode::off);
+}
+
+TEST_CASE("what an earlier version was told about programs and the full screen still holds") {
+    Settings settings;
+    add_awake_app(settings, "film.exe");
+    CHECK(awake_state(settings, 1000).mode == AwakeMode::automatic);
+    settings.set("awake", "mode", "timed");
+    CHECK(awake_state(settings, 1000).mode == AwakeMode::automatic);
+    set_awake(settings, AwakeMode::off, 1000);
+    CHECK(awake_state(settings, 1000).mode == AwakeMode::off);
+    Settings full;
+    full.set("awake", "fullscreen", "1");
+    CHECK(awake_state(full, 1000).mode == AwakeMode::automatic);
+}
+
 TEST_CASE("the moment shortly before Windows turns the screen off") {
     CHECK(before_screen_off(180, 0) == 170'000);
     CHECK(before_screen_off(180, 100'000) == 70'000);

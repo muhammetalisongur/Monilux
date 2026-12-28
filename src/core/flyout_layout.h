@@ -45,8 +45,9 @@ Rect slider_rect(const RowShapes& rows, int row);     // the area that reacts to
 Rect header_rect(const RowShapes& rows, int row);     // opens a monitor's card
 Rect pair_rect(const RowShapes& rows, int row);       // in it: joins the monitor with others
 Rect choice_rect(const RowShapes& rows, int row, int choice);
-// The settings stand at the end of the footer, the other buttons side by side at its start.
-Rect footer_button_rect(const RowShapes& rows, int profiles, int slot, bool at_end);
+// The settings stand at the end of the footer, the other buttons side by side at its start:
+// `count` of them, which move a little closer when there are many.
+Rect footer_button_rect(const RowShapes& rows, int profiles, int slot, bool at_end, int count = 1);
 Rect profile_rect(const RowShapes& rows, int profiles, int index);
 // A card that is carried up or down by `moved`: the place it would take and where every card is then,
 // by its old place. It passes another one when its edge reaches the middle of that one.

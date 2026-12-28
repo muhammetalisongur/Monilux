@@ -15,6 +15,7 @@ struct Language {
 
 const std::vector<Language>& languages();
 // `setting` is a tag, or empty to follow the Windows display language.
+std::string language_for(const std::string& setting);  // the one that `setting` leads to here
 void load_language(const std::string& setting);
 std::wstring clock_of(std::int64_t when);  // the same for a Unix time
 std::wstring duration_text(int minutes);  // "30 min", "6 h"

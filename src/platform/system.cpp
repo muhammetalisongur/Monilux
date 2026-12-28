@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <mmsystem.h>
 #include <powrprof.h>
 
 #include <filesystem>
@@ -101,9 +102,24 @@ bool save_settings(const Settings& settings) {
     return MoveFileExW(temporary.c_str(), (folder / L"settings.ini").c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
 }
 
-void backup_settings() {
+bool backup_settings() {
     const auto folder = settings_folder();
-    CopyFileW((folder / L"settings.ini").c_str(), (folder / L"settings.bak.ini").c_str(), FALSE);
+    return CopyFileW((folder / L"settings.ini").c_str(), (folder / L"settings.bak.ini").c_str(), FALSE) != FALSE;
+}
+
+// The table of atoms belongs to the session, not to the program that adds to it.
+bool session_mark(const std::wstring& name) { return GlobalFindAtomW((L"Monilux." + name).c_str()) != 0; }
+
+void set_session_mark(const std::wstring& name, bool on) {
+    const ATOM found = GlobalFindAtomW((L"Monilux." + name).c_str());
+    if (on && !found) GlobalAddAtomW((L"Monilux." + name).c_str());
+    if (!on && found) GlobalDeleteAtom(found);
+}
+
+std::optional<Settings> load_backup() {
+    std::ifstream in(settings_folder() / L"settings.bak.ini", std::ios::binary);
+    if (!in) return std::nullopt;
+    return Settings::parse(std::string{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
 }
 
 unsigned long long idle_milliseconds() {
@@ -194,6 +210,17 @@ void set_autostart(bool enabled) {
     const std::wstring command = L"\"" + std::wstring(path) + L"\"";
     RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, L"Monilux", REG_SZ, command.c_str(),
                     static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+}
+
+bool play_sound(const std::string& name) {
+    if (name.empty()) return PlaySoundW(L"Notification.Default", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT) != FALSE;
+    if (name.find_first_of("\\/:") != std::string::npos) return false;  // a name, not a place
+    wchar_t windows[MAX_PATH];
+    const UINT length = GetWindowsDirectoryW(windows, MAX_PATH);
+    if (!length || length >= MAX_PATH) return false;
+    const std::wstring path = std::wstring(windows, length) + L"\\Media\\" + std::wstring(name.begin(), name.end()) + L".wav";
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+    return PlaySoundW(path.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT) != FALSE;
 }
 
 bool full_screen_in_front() {

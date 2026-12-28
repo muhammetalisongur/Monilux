@@ -9,16 +9,17 @@
 
 #include "core/percent.h"
 #include "platform/appearance.h"
+#include "platform/programs.h"
 #include "platform/system.h"
+#include "ui/level_drawing.h"
 #include "ui/shades.h"
-
 
 namespace monilux {
 namespace {
 
 constexpr wchar_t kClass[] = L"Monilux.Flyout";
 constexpr UINT_PTR kFrameTimer = 1;
-constexpr UINT_PTR kStatusTimer = 2;
+
 constexpr UINT_PTR kPeekTimer = 3;
 constexpr UINT kPeekMs = 1800;
 constexpr UINT kFrameMs = 10;
@@ -29,15 +30,11 @@ constexpr std::uint32_t kOpenMs = 250;
 constexpr std::uint32_t kCloseMs = 167;
 constexpr UINT kSlideMessage = WM_APP + 1;
 constexpr UINT kPressMessage = WM_APP + 2;  // WPARAM: a button to press once the caller has been answered
-constexpr std::uint32_t kTurnMs = 600;
-constexpr std::uint32_t kMinBusyMs = kTurnMs;      // one whole turn
-constexpr std::uint32_t kDoneMs = 1200;
 constexpr int kWheelStep = 5;
 constexpr int kEdgeGap = 12;  // to the taskbar and the side of the screen, as in Windows
 // The footer from its start; undo comes and goes, so it stands last and moves nothing.
-constexpr int kFromStart[] = {4, 3, 2, 1, 6, 5};
+constexpr int kFromStart[] = {3, 2, 1, 6, 7, 8, 5, 4};
 constexpr wchar_t kLinkGlyph[] = L"\uE71B";
-constexpr wchar_t kRefreshGlyph[] = L"\uE72C";
 constexpr wchar_t kSettingsGlyph[] = L"\uE713";
 
 D2D1_RECT_F to_d2d(const Rect& r) {
@@ -230,20 +227,6 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
     animate();
 }
 
-void Flyout::set_busy(bool busy) {
-    if (!window_ || busy == busy_) return;
-    busy_ = busy;
-    const auto now = ticks();
-    if (busy) {
-        busy_since_ = now;
-        done_until_ = 0;
-    } else {
-        done_until_ = std::max<std::uint64_t>(now, busy_since_ + kMinBusyMs) + kDoneMs;
-        SetTimer(window_, kStatusTimer, static_cast<UINT>(done_until_ - now), nullptr);
-    }
-    animate();
-}
-
 void Flyout::set_percent(int row, int percent, std::uint32_t duration) {
     rows_[row].percent = percent;
     if (duration) rows_[row].shown.aim(static_cast<float>(percent), ticks(), duration);
@@ -313,9 +296,15 @@ void Flyout::pace() {
 }
 
 bool Flyout::shown(int button) const {
-    const bool wanted[kButtons] = {strings_.show_settings, strings_.show_link, strings_.show_refresh, strings_.show_theme,
-                                   strings_.show_screens_off, strings_.show_undo, strings_.show_hold};
+    const bool wanted[kButtons] = {strings_.show_settings, strings_.show_link, strings_.show_theme,
+                                   strings_.show_screens_off, strings_.show_undo, strings_.show_hold,
+                                   strings_.show_focus, strings_.show_present, strings_.show_sound};
     return button < 0 || button >= kButtons || wanted[button];
+}
+
+bool Flyout::lit(int button) const {
+    return (button == 1 && linked_) || (button == 5 && strings_.holding) || (button == 6 && strings_.focusing) ||
+           (button == 7 && strings_.presenting) || (button == 8 && strings_.sounding);
 }
 
 bool Flyout::footer() const {
@@ -327,7 +316,6 @@ bool Flyout::footer() const {
 
 bool Flyout::moving(std::uint64_t now) const {
     if (!slide_.done(now) || !height_.done(now)) return true;
-    if ((busy_ && animations_) || (done_until_ && now < busy_since_ + kMinBusyMs)) return true;
     for (const Row& row : rows_) {
         if (!row.shown.done(now) || !row.hover.done(now) || !row.header.done(now) || !row.top.done(now) || !row.in.done(now)) return true;
     }
@@ -373,6 +361,7 @@ void Flyout::destroy() {
     if (window_) {
         const HWND window = window_;
         window_ = nullptr;
+        return_front(window);
         DestroyWindow(window);
     }
     rows_.clear();
@@ -380,8 +369,7 @@ void Flyout::destroy() {
     canvas_.release();
     for (Tween& tween : button_hover_) tween.set(0);
     hovered_ = pressed_ = dragging_ = focus_ = -1;
-    busy_ = closing_ = tracking_ = peeking_ = pacing_ = false;
-    done_until_ = 0;
+    closing_ = tracking_ = peeking_ = pacing_ = false;
     wheel_rest_ = 0;
 }
 
@@ -503,21 +491,18 @@ void Flyout::draw_row(int index, std::uint64_t now) {
                      Canvas::Align::trailing);
     } else {
         const float top = top_at(index, now), text_top = top + 10, text_bottom = top + 34;
-        // A small sun whose rays grow with the brightness.
-        const D2D1_POINT_2F sun{flyout::kPadding + 9.0f, (text_top + text_bottom) / 2};
-        const auto sun_color = mix(colors.secondary, colors.sun, level);
-        canvas_.circle(sun, 2.5f + 1.5f * level, sun_color);
-        for (int ray = 0; ray < 8; ++ray) {
-            const float angle = ray * 0.7853982f;
-            const float from = 5.5f + level, to = from + 0.5f + 2.5f * level;
-            canvas_.line({sun.x + from * std::cos(angle), sun.y + from * std::sin(angle)},
-                         {sun.x + to * std::cos(angle), sun.y + to * std::sin(angle)}, sun_color, 1.5f);
-        }
+        draw_level_sun(canvas_, {flyout::kPadding + 9.0f, (text_top + text_bottom) / 2}, level, colors);
         // Room for the arrow at the end of every card, so that the values stand in one column.
         const float value_right = right - 24;
         const bool pair = row.data.pair != FlyoutRow::Pair::none;
-        canvas_.text(row.data.label, D2D1::RectF(flyout::kPadding + 28.0f, text_top, value_right - (pair ? 78 : 50), text_bottom),
-                     Canvas::Font::strong, colors.text);
+        const float label_left = flyout::kPadding + 28.0f, label_right = value_right - (pair ? 78 : 50);
+        canvas_.text(row.data.label, D2D1::RectF(label_left, text_top, label_right, text_bottom), Canvas::Font::strong, colors.text);
+        if (!row.data.range.empty()) {  // only where the name leaves room for it
+            const float range_left = label_left + canvas_.text_width(row.data.label, Canvas::Font::strong) + 8;
+            if (range_left + canvas_.text_width(row.data.range, Canvas::Font::caption) + 1 <= label_right) {
+                canvas_.text(row.data.range, D2D1::RectF(range_left, text_top + 1, label_right, text_bottom + 1), Canvas::Font::caption, colors.secondary);
+            }
+        }
         canvas_.text(value, D2D1::RectF(value_right - 48, text_top, value_right, text_bottom), Canvas::Font::text, colors.secondary,
                      Canvas::Align::trailing);
         if (pair) {
@@ -539,19 +524,8 @@ void Flyout::draw_row(int index, std::uint64_t now) {
     }
 
     const float from = static_cast<float>(thumb_x(0, compact)), to = static_cast<float>(thumb_x(100, compact));
-    const float at = from + (to - from) * level;
-    const float thickness = (compact ? 4.0f : 6.0f) + hover;
-    canvas_.line({from, middle}, {to, middle}, colors.track, thickness);
-    // The filled part runs from violet to orange and warms up as the level rises.
-    const auto end = mix(colors.low, colors.high, level);
-    canvas_.gradient({from, middle}, {at, middle}, colors.low, end, thickness);
-
-    const float radius = static_cast<float>(flyout::kThumbRadius) - (compact ? 2.0f : 0.0f);
-    auto glow = end;
-    glow.a = 0.14f + 0.18f * hover;
-    canvas_.circle({at, middle}, radius + 2.0f + 3.0f * level + 3.0f * hover, glow);
-    canvas_.circle({at, middle}, radius + hover, colors.thumb);
-    canvas_.circle({at, middle}, radius * 0.45f + (dragging_ == index ? 1.5f : 0.0f), end);
+    draw_level_slider(canvas_, {from, to, middle, level, compact ? 4.0f : 6.0f,
+                                static_cast<float>(flyout::kThumbRadius) - (compact ? 2.0f : 0.0f), hover, dragging_ == index}, colors);
     if (focus_ == index) canvas_.outline(area, 8, colors.text);
 }
 
@@ -593,37 +567,29 @@ void Flyout::draw_footer(std::uint64_t now) {
     }
 
     // The settings at the end of the footer, the others at its start.
-    const wchar_t* const glyphs[] = {kSettingsGlyph, kLinkGlyph, kRefreshGlyph};
+    // The theme button shows what is on now: a sun in light mode, a moon in dark mode.
+    const wchar_t* const glyphs[kButtons] = {kSettingsGlyph, kLinkGlyph, light_ ? L"\uE706" : L"\uE708", L"\uE7E8", L"\uE7A7",
+                                             L"\uE769",      L"\uE7B3",  L"\uE786",                          L"\uE767"};
     for (int i = 0; i < kButtons; ++i) {
         if (!shown(i)) continue;
         const Rect r = button_rect(i);
         const float hover = button_hover_[i].at(now);
-        const bool active = (i == 1 && linked_) || (i == 6 && strings_.holding);
+        const bool active = lit(i);
         const float shrink = pressed_ == rows() + i && hovered_ == pressed_ ? 2.0f : 0.0f;
         const auto shape = D2D1::RectF(r.left + shrink, r.top + shrink, r.right - shrink, r.bottom - shrink);
         auto back = colors.hover;
         back.a *= 1.0f + 1.4f * hover;
         canvas_.fill(shape, 8, active ? mix(colors.high, colors.sun, hover) : back);
 
-        const bool turning = i == 2 && animations_ && (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs));
-        const float angle = turning ? static_cast<float>((now - busy_since_) % kTurnMs) * 360.0f / kTurnMs : 0.0f;
-        const D2D1_POINT_2F centre{(r.left + r.right) / 2.0f, (r.top + r.bottom) / 2.0f};
-        // The theme button shows what is on now: a sun in light mode, a moon in dark mode.
-        const wchar_t* const glyph = i < 3 ? glyphs[i] : i == 4 ? L"\uE7E8" : i == 5 ? L"\uE7A7" : i == 6 ? L"\uE769" : light_ ? L"\uE706" : L"\uE708";
-        canvas_.turned_text(glyph, to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, centre, angle);
+        canvas_.text(glyphs[i], to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, Canvas::Align::center);
         if (focus_ == rows() + i) canvas_.outline(shape, 8, colors.text);
     }
 
-    // Says what the pointed button does, or what is happening, in a bubble above it.
+    // Says what the pointed button does, in a bubble above it.
     const auto is_button = [&](int control) { return control >= rows() && control < rows() + buttons(); };
     int button = is_button(hovered_) ? hovered_ - rows() : is_button(focus_) ? focus_ - rows() : -1;
     if (button >= kButtons) button = -1;  // a profile shows its name itself
-    // A refresh and its result come before the description of the pointed button.
-    const bool reading = shown(2);
-    const auto& lifted = button_rect;
-    if (reading && (busy_ || (done_until_ && now < busy_since_ + kMinBusyMs))) draw_hint(lifted(2), strings_.refreshing);
-    else if (reading && done_until_ && now < done_until_) draw_hint(lifted(2), strings_.up_to_date);
-    else if (button >= 0) draw_hint(lifted(button), button_name(button));
+    if (button >= 0) draw_hint(button_rect(button), button_name(button));
     else if (const int pointed = std::max(hovered_, focus_); pointed >= pair_control(0) && pointed < pair_control(rows())) {
         draw_hint(pair_rect(shapes_, pointed - pair_control(0)), pair_name(pointed - pair_control(0)));
     }
@@ -637,11 +603,13 @@ std::wstring Flyout::pair_name(int row) const {
 std::wstring Flyout::button_name(int button) const {
     if (button == 0) return strings_.settings;
     if (button == 1) return linked_ ? strings_.each_monitor : strings_.one_slider;
-    if (button == 2) return strings_.read_again;
-    if (button == 3) return strings_.theme;
-    if (button == 4) return strings_.screens_off;
-    if (button == 5) return strings_.undo;
-    if (button == 6) return strings_.hold;
+    if (button == 2) return strings_.theme;
+    if (button == 3) return strings_.screens_off;
+    if (button == 4) return strings_.undo;
+    if (button == 5) return strings_.hold;
+    if (button == 6) return strings_.focus;
+    if (button == 7) return strings_.present;
+    if (button == 8) return strings_.sound;
     return strings_.profiles[button - kButtons].name;
 }
 
@@ -673,6 +641,7 @@ std::vector<AccessNode> Flyout::access_nodes() const {
             }
             if (rows_[above].data.kind == FlyoutRow::Kind::brightness) break;
         }
+        if (!row.range.empty()) name += L", " + row.range;
         AccessNode slider{L"row:" + std::to_wstring(i), name, UIA_SliderControlTypeId, pixels(slider_rect(shapes_, i))};
         slider.range = rows_[i].percent;
         slider.focused = focus_ == i;
@@ -694,7 +663,7 @@ std::vector<AccessNode> Flyout::access_nodes() const {
         AccessNode button{L"button:" + std::to_wstring(i), button_name(i), UIA_ButtonControlTypeId, pixels(button_bounds(i))};
         button.invokable = true;
         button.focused = focus_ == rows() + i;
-        if (i == 6) button.toggled = strings_.holding;
+        if (i >= 5 && i < kButtons) button.toggled = lit(i);
         if (i >= kButtons) button.toggled = strings_.profiles[i - kButtons].active;
         nodes.push_back(std::move(button));
     }
@@ -725,12 +694,13 @@ Rect Flyout::button_bounds(int button) const {
     if (button >= kButtons) return profile_rect(shapes_, chips(), button - kButtons);
     if (!shown(button)) return {};
     if (button == 0) return footer_button_rect(shapes_, chips(), 0, true);
-    int slot = 0;
+    int slot = 0, count = 0;
+    for (const int one : kFromStart) count += shown(one);
     for (const int before : kFromStart) {
         if (before == button) break;
         slot += shown(before);
     }
-    return footer_button_rect(shapes_, chips(), slot, false);
+    return footer_button_rect(shapes_, chips(), slot, false, count);
 }
 
 POINT Flyout::to_dips(LPARAM lparam) const {
@@ -913,12 +883,14 @@ std::vector<int> Flyout::tab_order() const {
 void Flyout::press(int button) {
     if (button == 0 && callbacks_.settings) callbacks_.settings();
     if (button == 1 && callbacks_.link) callbacks_.link();
-    if (button == 2 && callbacks_.refresh) callbacks_.refresh();
-    if (button == 3 && callbacks_.theme) callbacks_.theme();
-    if (button == 4 && callbacks_.screens_off) callbacks_.screens_off();
-    if (button == 5 && callbacks_.undo) callbacks_.undo();
-    if (button == 6 && callbacks_.hold) {
-        const Rect r = button_bounds(6);
+    if (button == 2 && callbacks_.theme) callbacks_.theme();
+    if (button == 3 && callbacks_.screens_off) callbacks_.screens_off();
+    if (button == 4 && callbacks_.undo) callbacks_.undo();
+    if (button == 6 && callbacks_.focus) callbacks_.focus();
+    if (button == 7 && callbacks_.present) callbacks_.present();
+    if (button == 8 && callbacks_.sound) callbacks_.sound();
+    if (button == 5 && callbacks_.hold) {
+        const Rect r = button_bounds(5);
         POINT at{MulDiv(strings_.rtl ? flyout::kWidth - r.right : r.left, dpi_, 96), MulDiv(r.top, dpi_, 96)};
         ClientToScreen(window_, &at);
         callbacks_.hold(window_, at);
@@ -979,12 +951,6 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_NCCALCSIZE:
         return 0;
     case WM_TIMER: {
-        if (wparam == kStatusTimer) {
-            KillTimer(window_, kStatusTimer);
-            done_until_ = 0;
-            InvalidateRect(window_, nullptr, FALSE);
-            return 0;
-        }
         if (wparam == kPeekTimer) {
             KillTimer(window_, kPeekTimer);
             if (peeking_) close();
@@ -1081,7 +1047,7 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         if (key == 'Z' && GetKeyState(VK_CONTROL) < 0) {
-            if (shown(5)) press(5);
+            if (shown(4)) press(4);
         } else if ((key == VK_UP || key == VK_DOWN) && GetKeyState(VK_CONTROL) < 0) {
             move_card(key == VK_UP ? -1 : 1);
         } else if (key == VK_TAB || key == VK_UP || key == VK_DOWN) {

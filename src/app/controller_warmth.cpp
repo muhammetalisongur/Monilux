@@ -146,9 +146,9 @@ void Controller::choose_night_source(bool monitors) {
     appearance_again();
 }
 
-void Controller::warmth_rows(std::vector<Item>& items, bool joined) {
+void Controller::warmth_rows(std::vector<Item>& items, bool joined, bool on) {
     const bool monitors = warm_by_monitors(), possible = night_possible();
-    if (!is_packaged()) {
+    if (!is_packaged() && on) {
         Item by;
         by.kind = Item::Kind::choice;
         by.id = L"night.by";
@@ -162,7 +162,7 @@ void Controller::warmth_rows(std::vector<Item>& items, bool joined) {
         joined = true;
     }
     const auto strength = monitors ? std::optional(warmth()) : night_light_strength();
-    if (strength && possible) {
+    if (strength && possible && on) {
         Item slider;
         slider.kind = Item::Kind::slider;
         slider.id = L"night.strength";
@@ -183,7 +183,7 @@ void Controller::warmth_rows(std::vector<Item>& items, bool joined) {
         };
         items.push_back(slider);
     }
-    if (monitors && possible) {
+    if (monitors && possible && on) {
         if (!details_ready_ || !details_have_colours_) load_colours();
         std::wstring missing;
         for (const MonitorState& monitor : state_.monitors) {
@@ -204,8 +204,8 @@ void Controller::warmth_rows(std::vector<Item>& items, bool joined) {
     page.detail = tr("night_windows_detail");
     page.button = tr("open_page");
     page.quiet = true;
-    page.joined = possible;
-    if (!possible) page.icon = L'\uE708';
+    page.joined = joined && possible;
+    if (!page.joined) page.icon = L'\uE708';
     page.clicked = [] { open_link(L"ms-settings:nightlight"); };
     items.push_back(page);
 }

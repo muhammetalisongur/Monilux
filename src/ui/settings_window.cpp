@@ -146,6 +146,7 @@ void SettingsWindow::refresh() {
     }
     std::vector<Item> before = std::move(items_);
     items_ = model_.items(page_id_);
+    hide_rows();
     for (const Item& item : items_) {
         const bool known = std::any_of(before.begin(), before.end(), [&](const Item& old) { return old.id == item.id; });
         if (!before.empty() && !known) {
@@ -271,7 +272,7 @@ void SettingsWindow::layout() {
                 break;
             }
             const std::wstring& words = capturing_ == item.id ? text_.cancel : item.button;
-            const float w = std::max(90.0f, canvas_.text_width(words, Canvas::Font::text) + 28);
+            const float w = item.progress >= 0 ? std::min(200.0f, content * 0.35f) : std::max(90.0f, canvas_.text_width(words, Canvas::Font::text) + 28);
             p.button = rect(right - w, middle - 17, right, middle + 17);
             if (item.kind == Item::Kind::key && item.clicked) {
                 const float chip = canvas_.text_width(item.value, Canvas::Font::strong) + 14 + kRemove;
@@ -385,6 +386,17 @@ void SettingsWindow::draw() {
         if (!compact()) {
             canvas_.text(pages_[i].name, rect(r.left + 46, r.top, r.right - 6, r.bottom),
                          i == page_ ? Canvas::Font::strong : Canvas::Font::text, colors.text);
+        }
+        if (const std::wstring& badge = pages_[i].badge; !badge.empty()) {
+            const float width = canvas_.text_width(badge, Canvas::Font::caption) + 16, middle = (r.top + r.bottom) / 2;
+            const float name_end = r.left + 46 + canvas_.text_width(pages_[i].name, Canvas::Font::strong);
+            if (compact() || name_end + 8 + width > r.right - 8) {
+                canvas_.circle({r.left + 35, r.top + 10}, 4, colors.high);
+            } else {
+                const D2D1_RECT_F pill = rect(r.right - 8 - width, middle - 10, r.right - 8, middle + 10);
+                canvas_.fill(pill, 10, colors.high);
+                canvas_.text(badge, pill, Canvas::Font::caption, D2D1::ColorF(0x1B1B1F), Canvas::Align::center);
+            }
         }
     }
 
@@ -540,10 +552,15 @@ void SettingsWindow::open_list(std::size_t index) {
     scroll_list(index, (items_[index].selected - kListRows / 2) * kOption);  // the choice in view
 }
 
+void SettingsWindow::hide_rows() {
+    std::erase_if(items_, [this](const Item& item) { return !item.under.empty() && item.under != expanded_; });
+}
+
 void SettingsWindow::close_list() {
     if (expanded_.empty()) return;
     closing_ = expanded_;
     expanded_.clear();
+    hide_rows();
     list_.aim(0, GetTickCount64(), ms(kListMs));
     layout();
     animate();
@@ -551,8 +568,8 @@ void SettingsWindow::close_list() {
 
 void SettingsWindow::choose(std::size_t index, int option) {
     const Item item = items_[index];  // the callback rebuilds the rows
-    close_list();
-    if (option >= 0 && option < static_cast<int>(item.options.size()) && option != item.selected && item.changed) {
+    if (!item.stays) close_list();
+    if (option >= 0 && option < static_cast<int>(item.options.size()) && (option != item.selected || item.stays) && item.changed) {
         item.changed(option);
     }
     refresh();
@@ -781,6 +798,11 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
             canvas_.fill(rect(card.left + 4, card.top + 4, card.right - 4, card.top + kRow - 4), 6, back);
         }
     }
+    // The picture of a joined row stands where the words of the other rows begin.
+    const float words_left = card.left + place.inset + (item.joined && (item.icon || item.picture) ? kPicture + 10 : 0);
+    const float picture_left = card.left + place.inset;
+    if (item.joined && item.icon && !item.picture) canvas_.glyph(item.icon, {picture_left + kPicture / 2, card.top + kRow / 2}, 18, colors.secondary);
+    if (item.picture) canvas_.image(item.picture, rect(picture_left, card.top + (kRow - kPicture) / 2, picture_left + kPicture, card.top + (kRow + kPicture) / 2));
     if (item.id == carried_) canvas_.fill(rect(card.left + 4, card.top + 2, card.right - 4, card.top + kRow - 2), 8, D2D1::ColorF(light_ ? 0xFFFFFF : 0x3A3A3F));
     if (focus_ == static_cast<int>(index)) canvas_.outline(rect(card.left + 1, card.top + 1, card.right - 1, card.top + kRow - 1), 8, colors.high);
 
@@ -807,9 +829,9 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     else label_right = button.left - 12;
     const std::wstring& detail = hint_id_ == item.id ? hint_ : capturing_ == item.id ? text_.press_a_key : item.detail;
     const float first_line = card.top + (detail.empty() ? 0.0f : -9.0f);
-    canvas_.text(item.label, rect(card.left + place.inset, first_line, label_right, first_line + kRow), Canvas::Font::text, text_color);
+    canvas_.text(item.label, rect(words_left, first_line, label_right, first_line + kRow), Canvas::Font::text, text_color);
     if (!detail.empty()) {
-        canvas_.text(detail, rect(card.left + place.inset, card.top + 20, label_right, card.top + kRow), Canvas::Font::caption,
+        canvas_.text(detail, rect(words_left, card.top + 20, label_right, card.top + kRow), Canvas::Font::caption,
                      hint_id_ == item.id ? colors.high : colors.secondary);
     }
 
@@ -836,12 +858,15 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     case Item::Kind::choice: {
         // The value and an arrow; the options open under the row.
         const bool turning = expanded_ == item.id || (expanded_.empty() && closing_ == item.id);
-        if (item.selected >= 0 && item.selected < static_cast<int>(item.options.size())) {
-            canvas_.text(item.options[item.selected], rect(control.left, control.top, control.right - 34, control.bottom),
+        const std::wstring& shown = item.selected >= 0 && item.selected < static_cast<int>(item.options.size()) ? item.options[item.selected] : item.value;
+        const bool named = !item.value_short.empty() && expanded_ == item.id;  // the rows under it say it
+        if (!shown.empty() && !named) {
+            const bool fits = item.value_short.empty() || canvas_.text_width(shown, Canvas::Font::text) <= control.right - 34 - control.left;
+            canvas_.text(fits ? shown : item.value_short, rect(control.left, control.top, control.right - 34, control.bottom),
                          Canvas::Font::text, expanded_ == item.id ? colors.high : colors.secondary, Canvas::Align::trailing);
         }
         canvas_.turned_text(L"\uE70D", rect(control.right - 29, control.top, control.right - 5, control.bottom), Canvas::Font::icon,
-                            colors.secondary, {control.right - 17, (control.top + control.bottom) / 2},
+                            expanded_ == item.id ? colors.high : colors.secondary, {control.right - 17, (control.top + control.bottom) / 2},
                             turning ? 180 * list_.at(now) : 0);
         if (place.columns && turning) {
             // Only down to the next row of the card, which glides down and up again: a closed list
@@ -876,11 +901,19 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         break;
     }
     case Item::Kind::action:
-        if (!item.fold) {
+        if (item.progress >= 0) {
+            const float middle = (button.top + button.bottom) / 2;
+            const float end = button.left + 6 + (button.right - button.left - 6) * item.progress / 100;
+            canvas_.fill(rect(button.left, middle - 3, button.right, middle + 3), 3, colors.track);
+            canvas_.fill(rect(button.left, middle - 3, end, middle + 3), 3, colors.high);
+        } else if (item.done) {
+            canvas_.fill(button, 6, D2D1::ColorF(0x4CC38A));
+            canvas_.text(item.button, button, Canvas::Font::text, D2D1::ColorF(0x1B1B1F), Canvas::Align::center);
+        } else if (!item.fold) {
             draw_button(button, item.button, !item.quiet);
         } else {
             const float turned = switches_.contains(item.id) ? switches_.at(item.id).at(now) : item.fold == 2 ? 1.0f : 0.0f;
-            canvas_.turned_text(L"\uE70D", button, Canvas::Font::icon, colors.secondary,
+            canvas_.turned_text(L"\uE70D", button, Canvas::Font::icon, item.fold == 2 ? colors.high : colors.secondary,
                                 {(button.left + button.right) / 2, (button.top + button.bottom) / 2}, 180 * turned);
         }
         break;
@@ -953,12 +986,12 @@ void SettingsWindow::draw_tiles(std::size_t index, D2D1_RECT_F card) {
         tile.top += shift;
         tile.bottom += shift;
         if (tile.bottom < 0 || tile.top > height_) continue;
-        const bool chosen = o == item.selected, pointed = o == list_hover_;
+        const bool chosen = o == std::max(item.selected, 0), pointed = o == list_hover_;
         auto back = colors.hover;
         if (pointed) back.a *= 2;
         canvas_.fill(tile, 7, chosen ? colors.high : back);
         float from = tile.left + 10;
-        if (o < static_cast<int>(item.pictures.size())) {
+        if (o < static_cast<int>(item.pictures.size()) && item.pictures[o]) {
             const float middle = (tile.top + tile.bottom) / 2, words = canvas_.text_width(item.options[o], Canvas::Font::strong);
             const float start = std::max(from, (tile.left + tile.right - words - kPicture - 8) / 2);
             canvas_.image(item.pictures[o], rect(start, middle - kPicture / 2, start + kPicture, middle + kPicture / 2));
@@ -1003,6 +1036,12 @@ std::optional<std::size_t> SettingsWindow::find(const std::wstring& id) const {
     return std::nullopt;
 }
 
+void SettingsWindow::show_page(int id) {
+    for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
+        if (pages_[i].id == id) return select_page(i);
+    }
+}
+
 void SettingsWindow::select_page(int page) {
     if (page == page_ || page < 0 || page >= static_cast<int>(pages_.size())) return;
     leave_field();
@@ -1036,8 +1075,9 @@ void SettingsWindow::set_slider(std::size_t index, float x) {
     const int level = std::clamp(static_cast<int>(std::lround((x - control.left) * 100 / (control.right - control.left))), 0, 100);
     if (level == item.level) return;
     item.level = level;
+    if (item.says) item.detail = item.says(level);
     InvalidateRect(window_, nullptr, FALSE);
-    if (item.changed) item.changed(level);
+    if (const auto changed = item.changed) changed(level);  // may rebuild the rows
 }
 
 void SettingsWindow::focus_field(const std::wstring& id) {
@@ -1405,7 +1445,7 @@ void SettingsWindow::key_down(int key) {
             if (step && item.changed) item.changed(std::clamp(item.level + step, 0, 100)), refresh();
         } else if ((item.kind == Item::Kind::choice || item.kind == Item::Kind::segments) && (key == VK_LEFT || key == VK_RIGHT)) {
             const int count = static_cast<int>(item.options.size());
-            if (count && item.changed) item.changed((item.selected + (key == VK_RIGHT ? 1 : count - 1)) % count), refresh();
+            if (count && item.selected >= 0 && item.changed) item.changed((item.selected + (key == VK_RIGHT ? 1 : count - 1)) % count), refresh();
         } else if (item.kind == Item::Kind::key && key == VK_DELETE && item.clicked) {
             item.clicked(), refresh();
         } else if (key == VK_RETURN || key == VK_SPACE) {
@@ -1598,6 +1638,10 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return 0;
     case WM_ACTIVATE:
         if (LOWORD(wparam) == WA_INACTIVE) stop_capture();
+        else if (model_.in_front) model_.in_front(window_);
+        break;
+    case WM_EXITSIZEMOVE:
+        if (model_.in_front) model_.in_front(window_);
         break;
     case WM_SIZE:
         if (wparam == SIZE_MINIMIZED) break;
@@ -1649,6 +1693,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         focused_field_.clear();
         expanded_.clear();
         capturing_.clear();
+        if (model_.closed) model_.closed();
         hint_id_.clear();
         bar_held_ = bar_hover_ = Bar::none;
         dragging_.clear();

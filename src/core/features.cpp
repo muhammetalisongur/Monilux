@@ -8,7 +8,7 @@ using F = Feature;
 using G = FeatureGroup;
 
 constexpr FeatureInfo kFeatures[] = {
-    {F::schedule, G::application, "schedule", "page_sun", L'\uE787'},
+    {F::schedule, G::application, "schedule", "schedule_auto", L'\uE787'},
     {F::night_light, G::application, "night_light", "night_light", L'\uE708'},
     {F::theme, G::application, "theme", "theme", L'\uE790'},
     {F::wallpaper, G::application, "wallpaper", "wallpaper", L'\uE91B', F::theme},
@@ -38,12 +38,14 @@ constexpr FeatureInfo kFeatures[] = {
     {F::panel_power, G::panel, "panel_power", "panel_power", 0, F::power},
     {F::panel_screens_off, G::panel, "panel_screens_off", "screens_off", 0, F::power},
     {F::panel_theme, G::panel, "panel_theme", "toggle_theme", 0, F::theme},
-    {F::panel_refresh, G::panel, "panel_refresh", "read_again", 0},
     {F::panel_link, G::panel, "panel_link", "linked", 0},
+    {F::panel_focus, G::panel, "panel_focus", "focus_mode", 0},
+    {F::panel_present, G::panel, "panel_present", "present", 0, F::present, false},
+    {F::panel_sound, G::panel, "panel_sound", "sound_all", 0, F::volume, false},
     {F::panel_settings, G::panel, "panel_settings", "settings", 0},
-    {F::panel_order, G::panel, "panel_order", "panel_order", 0},
+    {F::panel_order, G::panel, "panel_order", "order_panel", 0, std::nullopt, false},
     {F::panel_hold, G::panel, "panel_hold", "pause_schedule", 0, F::schedule},
-    {F::panel_undo, G::panel, "panel_undo", "undo_level", 0},
+    {F::panel_undo, G::panel, "panel_undo", "undo_level", 0, std::nullopt, false},
 
     {F::menu_night, G::menu, "menu_night", "not_tonight", 0, F::night_light},
     {F::menu_pause, G::menu, "menu_pause", "pause_schedule", 0, F::schedule},
@@ -51,6 +53,7 @@ constexpr FeatureInfo kFeatures[] = {
     {F::menu_present, G::menu, "menu_present", "present", 0, F::present},
     {F::menu_cleaning, G::menu, "menu_cleaning", "cleaning", 0, F::cleaning},
     {F::menu_awake, G::menu, "menu_awake", "awake", 0, F::awake},
+    {F::menu_refresh, G::menu, "menu_refresh", "read_again", 0},
     {F::menu_profiles, G::menu, "menu_profiles", "page_profiles", 0, F::profiles},
 };
 
@@ -65,10 +68,26 @@ const FeatureInfo& feature_info(Feature feature) {
     return kFeatures[0];  // not reached: a test checks that every feature is listed
 }
 
+// What stands in two places, or on a page of its own, is explained with the same words.
+std::string feature_about(const FeatureInfo& info) {
+    switch (info.feature) {
+    case F::match: return "match_detail";
+    case F::panel_dimming: return "about_dimming";
+    case F::panel_sound: return "sound_all_detail";
+    case F::panel_order: return "order_panel_detail";
+    case F::menu_focus: return "about_panel_focus";
+    case F::menu_pause: return "about_panel_hold";
+    case F::panel_present:
+    case F::menu_present: return "about_present";
+    case F::menu_cleaning: return "about_cleaning";
+    default: return std::string("about_") + info.key;
+    }
+}
+
 bool feature_on(const Settings& settings, Feature feature) {
     const FeatureInfo& info = feature_info(feature);
     if (info.parent && !feature_on(settings, *info.parent)) return false;
-    return settings.get_int(kSection, info.key, 1) != 0;
+    return settings.get_int(kSection, info.key, info.at_first ? 1 : 0) != 0;
 }
 
 void set_feature_on(Settings& settings, Feature feature, bool on) {

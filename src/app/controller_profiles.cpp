@@ -29,11 +29,32 @@ Item make(Item::Kind kind, const std::wstring& id, std::wstring label = {}) {
 
 std::wstring Controller::input_label(const std::wstring& monitor, std::uint8_t input) const {
     const std::wstring own = widen(settings_.get(monitor_section(monitor), "input:" + std::to_string(input)));
-    return own.empty() ? default_input_label(input) : own;
+    return own.empty() ? default_input_label(monitor, input) : own;
 }
 
-std::wstring Controller::default_input_label(std::uint8_t input) const {
-    if (has_input_name(input)) return input_name(input);
+// A monitor goes back by itself when nothing is connected to the input, so for a while it is asked
+// what it shows.
+void Controller::switch_input(const std::wstring& monitor, int input) {
+    monitors_.set_raw(monitor, vcp::kInput, static_cast<std::uint32_t>(input));
+    input_moved_.insert(monitor);
+    input_checks_ = 0;
+    SetTimer(window_, kInputTimer, 4000, nullptr);
+}
+
+void Controller::check_inputs() {
+    for (const std::wstring& id : input_moved_) monitors_.read_input(id, kInputMessage);
+    if (++input_checks_ < 8) return;
+    KillTimer(window_, kInputTimer);
+    input_moved_.clear();
+}
+
+std::wstring Controller::default_input_label(const std::wstring& monitor, std::uint8_t input) const {
+    if (has_input_name(input)) {
+        for (const MonitorDetails& found : details_) {
+            if (found.id == monitor) return input_name(input, found.inputs);
+        }
+        return input_name(input);
+    }
     return tr("input_other") + L" (" + input_name(input) + L")";  // a code of its maker
 }
 
@@ -112,7 +133,7 @@ void Controller::set_values(MonitorState& monitor, const ProfileMonitor& values)
     const bool input = values.input && has(Feature::input);
     if (contrast) monitors_.set_feature(monitor.id, vcp::kContrast, *values.contrast);
     if (volume) monitors_.set_feature(monitor.id, vcp::kVolume, *values.volume);
-    if (input) monitors_.set_raw(monitor.id, vcp::kInput, static_cast<std::uint32_t>(*values.input));
+    if (input) switch_input(monitor.id, *values.input);
     if (!details) return;
     if (contrast) details->contrast = values.contrast;
     if (volume) details->volume = values.volume;
@@ -350,9 +371,9 @@ void Controller::game_row(std::vector<Item>& items) {
 }
 
 void Controller::watch_programs() {
-    const bool awake = has(Feature::awake) && !awake_apps(settings_).empty();
+    const bool awake = awake_by_programs();
     watch_foreground(focus_ || awake || game_profile() || (has(Feature::profiles) && any_profile_apps(settings_)), window_, kForegroundMessage,
-                     has(Feature::profiles) && any_profile_here_only(settings_));
+                     focus_ || (has(Feature::profiles) && any_profile_here_only(settings_)));
     watch_awake_programs();
     // The program that brought the profile up may just have been taken out of it.
     if (app_profile_ && app_profile_ != game_profile() && profile_apps(settings_, app_profile_).empty()) restore_held();
@@ -364,7 +385,7 @@ void Controller::on_foreground(HWND window) {
         if (app_profile_) restore_held();
         return;
     }
-    if (has(Feature::awake) && !awake_apps(settings_).empty() && keeps_awake(settings_, narrow(program_of(window))) &&
+    if (awake_by_programs() && keeps_awake(settings_, narrow(program_of(window))) &&
         watch_running(window, window_, kRunningMessage)) {
         update_awake();
     }
@@ -523,7 +544,7 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
     const int minutes = settings_.get_int(section_name, "minutes", 0);
     std::wstring automatic = minutes > 0 ? std::to_wstring(minutes) + L" " + tr("minutes_short") : tr("profile_stays");
     if (has(Feature::attached) && !profile_set(settings_, id).empty()) automatic += L"  ·  " + tr("attached");
-    for (const std::string& app : profile_apps(settings_, id)) automatic += L"  ·  " + widen(app);
+    for (const std::string& app : profile_apps(settings_, id)) automatic += L"  ·  " + chosen_face(app).name;
     if (section(items, L"fold.auto" + suffix, tr("profile_auto"), automatic)) profile_auto_rows(items, id);
     items.push_back(remove);
 }
@@ -637,17 +658,12 @@ void Controller::profile_auto_rows(std::vector<Item>& items, int id) {
     items.push_back(time);
     attached_row(items, id);
 
+    Item add = program_choice(L"profile.app.add" + suffix, "profile_app_add", id, profile_apps(settings_, id));
+    add.detail = tr("profile_app_detail");
+    items.push_back(add);
     for (const std::string& app : profile_apps(settings_, id)) {
-        Item item = make(Item::Kind::action, L"profile.app" + suffix + L"." + widen(app), widen(app));
-        item.joined = true;
-        item.button = tr("remove");
-        item.quiet = true;
-        item.clicked = [this, id, app] {
-            remove_profile_app(settings_, id, app);
-            save_settings(settings_);
-            watch_programs();
-        };
-        items.push_back(item);
+        items.push_back(chosen_program(L"profile.app" + suffix + L"." + widen(app), app, [this, id, app] { remove_profile_app(settings_, id, app); }));
+        items.back().under = add.id;
     }
     if (!profile_apps(settings_, id).empty() && state_.monitors.size() > 1) {
         Item here = make(Item::Kind::toggle, L"profile.here" + suffix, tr("here_only"));
@@ -661,19 +677,6 @@ void Controller::profile_auto_rows(std::vector<Item>& items, int id) {
         };
         items.push_back(here);
     }
-    Item add = make(Item::Kind::choice, L"profile.app.add" + suffix, tr("profile_app_add"));
-    add.detail = tr("profile_app_detail");
-    add.joined = true;
-    const auto programs = open_programs();
-    add.options = programs;
-    add.options.insert(add.options.begin(), tr("choose"));
-    add.changed = [this, id, programs](int chosen) {
-        if (chosen <= 0 || chosen > static_cast<int>(programs.size())) return;
-        add_profile_app(settings_, id, narrow(programs[chosen - 1]));
-        save_settings(settings_);
-        watch_programs();
-    };
-    items.push_back(add);
 }
 
 }  // namespace monilux

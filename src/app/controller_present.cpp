@@ -29,6 +29,10 @@ void Controller::set_presenting(bool on) {
             present_levels_.push_back({monitor.id, now, now, now});
         }
         apply_present_level();
+        if (settings_.get_int("present", "notify", 1) && !flyout_.is_open()) {  // its button in the panel says so itself
+            update_notice_ = false;
+            tray_.notify(tr("present_text"));
+        }
     } else {
         presenting_ = false;
         cancel_ramp();
@@ -77,21 +81,10 @@ void Controller::clean_screens() {
 
 void Controller::cleaning_rows(std::vector<Item>& items) {
     if (!has(Feature::cleaning)) return;
-    Item start;
-    start.id = L"cleaning.start";
-    start.kind = Item::Kind::action;
-    start.icon = L'\uE75C';
-    start.label = tr("cleaning");
-    start.detail = tr("cleaning_detail");
-    start.button = tr("cleaning_start");
-    start.quiet = true;
-    start.clicked = [this] { clean_screens(); };
-    items.push_back(start);
     constexpr int kSeconds[] = {30, 60, 120};
     Item length;
     length.id = L"cleaning.seconds";
     length.kind = Item::Kind::choice;
-    length.joined = true;
     length.label = tr("cleaning_length");
     length.options = {L"30 " + tr("seconds_short"), duration_text(1), duration_text(2)};
     const int now = settings_.get_int("cleaning", "seconds", 30);
@@ -99,7 +92,17 @@ void Controller::cleaning_rows(std::vector<Item>& items) {
         if (now >= kSeconds[i]) length.selected = i;
     }
     length.changed = [this, kSeconds](int chosen) { store("cleaning", "seconds", std::to_string(kSeconds[std::clamp(chosen, 0, 2)])); };
+    if (!section(items, L"fold.cleaning", tr("cleaning"), tr("cleaning_detail"), L'\uE75C')) return;
+    const std::size_t from = items.size();
     items.push_back(length);
+    Item start;
+    start.id = L"cleaning.start";
+    start.kind = Item::Kind::action;
+    start.label = tr("cleaning_begin");
+    start.button = tr("cleaning_start");
+    start.clicked = [this] { clean_screens(); };
+    items.push_back(start);
+    join(items, from);
 }
 
 void Controller::present_rows(std::vector<Item>& items) {
@@ -127,6 +130,9 @@ void Controller::present_rows(std::vector<Item>& items) {
         flyout_.update(rows(), linked_);
     };
     items.push_back(level);
+    Item notice = toggle(L"present.notify", "present_notify", "present", "notify", true);
+    notice.joined = true;
+    items.push_back(notice);
 }
 
 }  // namespace monilux

@@ -36,6 +36,14 @@ TEST_CASE("inputs have readable names") {
     CHECK(input_name(0x5A) == L"0x5A");
 }
 
+TEST_CASE("an input is numbered only where there are two of its kind") {
+    CHECK(input_name(0x11, {0x11, 0x31, 0x41}) == L"HDMI");
+    CHECK(input_name(0x11, {0x0F, 0x11, 0x12}) == L"HDMI 1");
+    CHECK(input_name(0x12, {0x0F, 0x11, 0x12}) == L"HDMI 2");
+    CHECK(input_name(0x0F, {0x0F, 0x11, 0x12}) == L"DisplayPort");
+    CHECK(input_name(0x13, {0x13}) == L"USB-C");
+}
+
 TEST_CASE("only inputs with a name are offered at a glance, and only as a choice") {
     CHECK(named_inputs({0x11, 0x31, 0x0F}) == std::vector<std::uint8_t>{0x11, 0x0F});
     CHECK(named_inputs({0x11, 0x31, 0x41}).empty());

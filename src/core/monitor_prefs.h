@@ -27,6 +27,8 @@ std::string monitor_model(std::string_view id);
 
 // Name of an input source value (VCP 0x60).
 std::wstring input_name(std::uint8_t code);
+// Without its number when the monitor has only one of the kind.
+std::wstring input_name(std::uint8_t code, const std::vector<std::uint8_t>& inputs);
 bool has_input_name(std::uint8_t code);  // else only its number is known
 // The inputs worth offering at a glance: those with a name, theirs or the user's (`own`),
 // and only where there is a choice.

@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <map>
 #include <optional>
 #include <set>
@@ -31,6 +32,9 @@ struct MonitorDetails {
     std::wstring id;
     std::optional<int> contrast, volume;  // percent
     std::optional<bool> muted;
+    std::wstring sound;       // its sound output in Windows, empty when it has none
+    bool sound_here = false;  // the computer plays through it
+    int sound_volume = 100;   // of that output in Windows
     std::optional<int> input;
     std::vector<std::uint8_t> inputs;
     std::string power;  // power_support()
@@ -48,7 +52,7 @@ struct FactoryResult {
     std::optional<int> brightness, contrast, volume;
 };
 
-enum class FullOffTrial { woke, stuck, stayed_on };
+enum class OffTrial { woke, stuck, stayed_on };
 
 struct Snapshot {
     std::vector<MonitorState> monitors;  // left to right
@@ -77,14 +81,16 @@ public:
     void send_code(const std::wstring& id, std::uint8_t code, std::uint32_t value, UINT message);
     // The value that switches each one off; sleep for one that is not here.
     void set_off_values(const std::map<std::wstring, std::uint32_t>& values);
-    // Fully off and on again after some seconds; posts `message` with a FullOffTrial in WPARAM.
-    void try_full_off(const std::wstring& id, UINT message);
+    // Fully off and on again after some seconds; posts `message` with a OffTrial in WPARAM.
+    void try_off(const std::wstring& id, bool full, UINT message);
     // Posts `message` with a FactoryResult* in LPARAM once the monitor answers again.
     void factory_reset(const std::wstring& id, std::uint8_t code, UINT message);
     void displays_changed();
     void release_panel();
     void set_power(const std::vector<std::wstring>& ids, bool on, DWORD delay_ms);
     void toggle_power(const std::vector<std::wstring>& ids);
+    // Those that say they are off are switched on; for the start, when the program ended while they were.
+    void wake_sleeping(const std::vector<std::wstring>& ids);
     // A profile's choice; it does not replace a pending lock or unlock.
     void set_profile_power(const std::vector<std::wstring>& on, const std::vector<std::wstring>& off);
     // Panel changes and read_panel() post `message` with the level in WPARAM.
@@ -92,15 +98,27 @@ public:
     void flush();  // waits, briefly, until what is queued has been done
     void read_panel(UINT message);
 
+    // The computer plays through this output from now on; read_details() tells whether it does.
+    void play_through(const std::wstring& output);
+    void set_output_volume(const std::wstring& output, int percent);  // in Windows
+    // Posts `message` with a std::map<std::wstring, SoundOutput>* in LPARAM; asks no monitor.
+    void read_sounds(UINT message);
+    // Posts `message` with the input in WPARAM, 0 when it does not say, and a std::wstring* (the id) in LPARAM.
+    void read_input(const std::wstring& id, UINT message);
+
 private:
     void read_all();
+    void add_unlisted(const std::wstring& id, Capabilities& known);
     void open_ddc();
     void write_power(const std::vector<std::wstring>& ids, bool on);
+    void post_wake(std::uint32_t order, int attempt);
 
     HWND window_;
     UINT message_;
+    std::atomic<std::uint32_t> power_order_ = 0;  // a newer order to switch on or off ends the waking before it
     // Worker thread only:
     Ddc ddc_;
+    std::set<std::wstring> waking_;  // told to switch on, not yet seen to be on
     Panel panel_;
     std::map<std::wstring, std::uint32_t> maximum_;
     std::map<std::wstring, std::uint32_t> feature_maximum_;  // key: id + code

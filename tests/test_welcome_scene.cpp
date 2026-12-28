@@ -33,7 +33,7 @@ TEST_CASE("then it is clicked and the slider is moved") {
     const SceneFrame low = welcome_scene(9000);
     CHECK(low.pressed == doctest::Approx(1));
     CHECK(low.level < 0.25f);
-    CHECK(low.pointer.y == doctest::Approx(kSliderY));
+    CHECK(low.pointer.y == doctest::Approx(scene_knob(0).y));
     CHECK(welcome_scene(11600).flyout == doctest::Approx(0));
 }
 
@@ -50,6 +50,13 @@ TEST_CASE("nothing jumps, also where the loop starts over, and all stays inside"
         CHECK(frame.pointer.y <= kSceneHeight);
         last = frame;
     }
+}
+
+TEST_CASE("the slider that is dragged moves only its own monitor") {
+    CHECK(welcome_scene(6000).other == doctest::Approx(welcome_scene(6000).level));
+    for (std::uint32_t at = 8000; at <= 11450; at += 50) CHECK(welcome_scene(at).other == doctest::Approx(0.4));
+    CHECK(welcome_scene(10200).level == doctest::Approx(0.9));
+    CHECK(welcome_scene(11900).other == doctest::Approx(0.8));
 }
 
 TEST_CASE("each step can be started on its own, back or forward") {

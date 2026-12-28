@@ -33,6 +33,7 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
     };
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         AccessNode node{kPage + std::to_wstring(i), pages_[i].name, UIA_TabItemControlTypeId, pixels(page_rect(i), 0)};
+        if (!pages_[i].badge.empty()) node.name += L", " + pages_[i].badge;
         node.selected = i == page_;
         node.invokable = true;
         nodes.push_back(std::move(node));
@@ -61,7 +62,7 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
         case Item::Kind::choice:
             node.type = UIA_ComboBoxControlTypeId;
             node.invokable = true;
-            if (item.selected >= 0 && item.selected < static_cast<int>(item.options.size())) node.value = item.options[item.selected];
+            node.value = item.selected >= 0 && item.selected < static_cast<int>(item.options.size()) ? item.options[item.selected] : item.value;
             break;
         case Item::Kind::segments: {
             const float width = (placed.control.right - placed.control.left) / std::max<std::size_t>(item.options.size(), 1);

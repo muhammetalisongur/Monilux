@@ -41,7 +41,9 @@ void Controller::arm_idle() {
 }
 
 void Controller::on_idle_timer() {
-    if (idle_milliseconds() < idle_limit() || locked_ || full_screen_in_front() || display_in_use() || state_.monitors.empty()) {
+    const bool busy = awake_ || (settings_.get_int("idle", "fullscreen", 1) && full_screen_in_front()) ||
+                      (settings_.get_int("idle", "video", 1) && display_in_use());
+    if (idle_milliseconds() < idle_limit() || locked_ || busy || state_.monitors.empty()) {
         arm_idle();
         return;
     }
@@ -185,6 +187,14 @@ void Controller::idle_rows(std::vector<Item>& items) {
     Item smooth = toggle(L"idle.smooth", "idle_smooth", "idle", "smooth", true);
     smooth.joined = true;
     items.push_back(smooth);
+
+    Item video = toggle(L"idle.video", "idle_video", "idle", "video", true);
+    video.detail = tr("idle_video_detail");
+    video.joined = true;
+    items.push_back(video);
+    Item full = toggle(L"idle.fullscreen", "idle_fullscreen", "idle", "fullscreen", true);
+    full.joined = true;
+    items.push_back(full);
 
     Item off = toggle(L"idle.off", "idle_off", "idle", "off", false, again);
     off.detail = tr("idle_off_detail");

@@ -2,10 +2,12 @@
 
 #include <algorithm>
 
+#include "core/flyout_layout.h"
+
 namespace monilux {
 namespace {
 
-constexpr ScenePoint kStart{150, 170};
+constexpr ScenePoint kStart{100, 170};
 constexpr float kFirstLevel = 0.8f, kWheeled = 0.4f, kLowLevel = 0.2f, kLastLevel = 0.9f;
 constexpr std::uint32_t kClickMs = 450, kNotches[] = {4500, 4900, 5300, 5700};
 constexpr std::uint32_t kStepStart[kSceneSteps] = {0, 2100, 4200, 6400};
@@ -22,7 +24,10 @@ float mix(float a, float b, float t) { return a + (b - a) * t; }
 ScenePoint glide(ScenePoint a, ScenePoint b, float t, float bow) {
     return {mix(a.x, b.x, t), mix(a.y, b.y, t) - bow * 4 * t * (1 - t)};
 }
-ScenePoint knob(float level) { return {mix(kSliderLeft, kSliderRight, level), kSliderY}; }
+const RowShapes& two_monitors() {
+    static const RowShapes rows(2);
+    return rows;
+}
 
 float level_at(std::uint32_t at) {
     if (at < 8000) {  // one step for each notch of the wheel
@@ -37,6 +42,17 @@ float level_at(std::uint32_t at) {
 
 }  // namespace
 
+ScenePoint scene_panel() {
+    return {kSceneWidth - kPanelGap - kPanelScale * flyout::kWidth, kTaskbarTop - kPanelGap - kPanelScale * flyout_height(two_monitors(), 0)};
+}
+
+ScenePoint scene_knob(float level) {
+    const Rect area = slider_rect(two_monitors(), 0);
+    const ScenePoint corner = scene_panel();
+    return {corner.x + kPanelScale * mix(static_cast<float>(thumb_x(0, false)), static_cast<float>(thumb_x(100, false)), level),
+            corner.y + kPanelScale * static_cast<float>(area.top + area.bottom) / 2};
+}
+
 std::uint32_t scene_step_start(int step) { return kStepStart[std::clamp(step, 0, kSceneSteps - 1)]; }
 std::uint32_t scene_step_still(int step) { return kStepStill[std::clamp(step, 0, kSceneSteps - 1)]; }
 
@@ -44,6 +60,8 @@ SceneFrame welcome_scene(std::uint32_t at_ms) {
     const std::uint32_t at = at_ms % kSceneLoopMs;
     SceneFrame frame;
     frame.level = level_at(at);
+    // It goes back with the window closed, unseen.
+    frame.other = at < 8000 ? frame.level : mix(kWheeled, kFirstLevel, span(at, 11450, 11800));
 
     if (at < 1000) {  // to the arrow
         frame.pointer = glide(kStart, kSceneArrow, span(at, 200, 950), 18);
@@ -54,11 +72,11 @@ SceneFrame welcome_scene(std::uint32_t at_ms) {
     } else if (at < 7300) {  // rest on it: wheel, then click
         frame.pointer = kSceneOnTaskbar;
     } else if (at < 8000) {  // to the knob
-        frame.pointer = glide(kSceneOnTaskbar, knob(kWheeled), span(at, 7300, 7900), 14);
+        frame.pointer = glide(kSceneOnTaskbar, scene_knob(kWheeled), span(at, 7300, 7900), 14);
     } else if (at < 10200) {  // drag it
-        frame.pointer = knob(frame.level);
+        frame.pointer = scene_knob(frame.level);
     } else {
-        frame.pointer = glide(knob(kLastLevel), kStart, span(at, 10300, 11100), 20);
+        frame.pointer = glide(scene_knob(kLastLevel), kStart, span(at, 10300, 11100), 20);
     }
 
     const auto clicked = [&](std::uint32_t when, ScenePoint where) {

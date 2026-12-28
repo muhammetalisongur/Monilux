@@ -13,7 +13,7 @@ void Controller::features_page(std::vector<Item>& items) {
         item.id = L"feature." + widen(info.key);
         item.label = tr(info.label);
         item.icon = info.icon;
-        if (info.group == FeatureGroup::application) item.detail = tr((std::string("about_") + info.key).c_str());
+        item.detail = tr(feature_about(info).c_str());
         item.on = has(info.feature);
         item.toggled = [this, feature = info.feature](bool on) {
             set_feature_on(settings_, feature, on);
@@ -35,17 +35,21 @@ void Controller::features_page(std::vector<Item>& items) {
     };
 
     // What can be seen where: a card for each, with how many of its parts are on.
+    // Dragging the cards is chosen beside the order of the monitors.
+    const auto listed = [this](const FeatureInfo& info, FeatureGroup group) {
+        return info.group == group && info.feature != Feature::panel_order && (!info.parent || has(*info.parent));
+    };
     const auto parts = [&](FeatureGroup group, const wchar_t* id, const char* label, wchar_t icon) {
         int all = 0, on = 0;
         for (const FeatureInfo& info : all_features()) {
-            if (info.group != group || (info.parent && !has(*info.parent))) continue;
+            if (!listed(info, group)) continue;
             ++all;
             on += has(info.feature);
         }
         if (!section(items, id, tr(label), std::to_wstring(on) + L" / " + std::to_wstring(all) + L" " + tr("parts_shown"), icon)) return;
         const std::size_t from = items.size();
         for (const FeatureInfo& info : all_features()) {
-            if (info.group == group && (!info.parent || has(*info.parent))) items.push_back(row(info));
+            if (listed(info, group)) items.push_back(row(info));
         }
         join(items, from);
     };
@@ -81,6 +85,7 @@ void Controller::features_changed() {
     watch_attached();
     update_awake();
     apply_key_settings();
+    sync_sound_share();
     watch_programs();
     run_schedule();
     sync_warmth();

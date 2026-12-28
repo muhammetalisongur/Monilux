@@ -13,7 +13,12 @@ namespace monilux {
 // %APPDATA%\Monilux\settings.ini. An unreadable file is kept as settings.bad.ini.
 Settings load_settings();
 bool save_settings(const Settings& settings);
-void backup_settings();  // to settings.bak.ini
+bool backup_settings();  // to settings.bak.ini
+std::optional<Settings> load_backup();
+
+// A mark that outlives the program and is gone after signing out or a restart. Leaves nothing on the disk.
+void set_session_mark(const std::wstring& name, bool on);
+bool session_mark(const std::wstring& name);
 
 // Time since the last key or mouse movement, and whether something (a video, a call) keeps
 // the display on.
@@ -47,6 +52,9 @@ bool apps_are_light();
 
 // A full-screen application or a presentation is in front.
 bool full_screen_in_front();
+// One of the sounds in the Media folder of Windows by its name, or its notification sound for an
+// empty one; returns at once.
+bool play_sound(const std::string& name);
 
 }  // namespace monilux
 

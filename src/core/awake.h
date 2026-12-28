@@ -10,14 +10,15 @@
 
 namespace monilux {
 
-// Keeping the screen on: not at all, until a moment, or for good. Kept in the settings, so that
+// Keeping the screen on: not at all, until a moment, for good, or while a chosen program runs or an
+// application fills the screen. Kept in the settings, so that
 // it survives a restart.
-enum class AwakeMode { off, timed, always };
+enum class AwakeMode { off, timed, always, automatic };
 struct Awake {
     AwakeMode mode = AwakeMode::off;
     std::int64_t until = 0;  // unix seconds, for a while only
 };
-Awake awake_state(const Settings& settings, std::int64_t now);  // off once its time is up
+Awake awake_state(const Settings& settings, std::int64_t now);  // once its time is up, what was chosen before
 void set_awake(Settings& settings, AwakeMode mode, std::int64_t now);
 int awake_minutes(const Settings& settings);  // how long "for a while" is
 

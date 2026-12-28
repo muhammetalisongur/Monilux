@@ -15,6 +15,7 @@ add_library(monilux_core STATIC
     src/core/shade.cpp
     src/core/ambient.cpp
     src/core/awake.cpp
+    src/core/known_programs.cpp
     src/core/command.cpp
     src/core/transfer.cpp
     src/core/event_log.cpp
@@ -63,12 +64,13 @@ file(CONFIGURE OUTPUT ${GENERATED_DIR}/languages.rc CONTENT "${LANGUAGE_RC}" @ON
 set_source_files_properties(res/monilux.rc PROPERTIES OBJECT_DEPENDS ${GENERATED_DIR}/tray-icons.rc)
 set_source_files_properties(${GENERATED_DIR}/languages.rc PROPERTIES OBJECT_DEPENDS "${LANGUAGE_FILES}")
 
-add_executable(Monilux WIN32
-    ${GENERATED_DIR}/tray-icons.rc
+# Everything but the resources and what only one of the two programs does.
+add_library(monilux_app OBJECT
     src/app/controller.cpp
     src/app/controller_events.cpp
     src/app/controller_theme.cpp
     src/app/controller_profiles.cpp
+    src/app/controller_programs.cpp
     src/app/controller_schedule.cpp
     src/app/controller_about.cpp
     src/app/controller_idle.cpp
@@ -99,11 +101,11 @@ add_executable(Monilux WIN32
     src/platform/geocode.cpp
     src/platform/http.cpp
     src/ui/canvas.cpp
+    src/ui/level_drawing.cpp
     src/ui/accessibility.cpp
     src/ui/settings_access.cpp
     src/ui/settings_question.cpp
     src/ui/settings_window.cpp
-    ${GENERATED_DIR}/languages.rc
     src/app/keys.cpp
     src/platform/links.cpp
     src/platform/location.cpp
@@ -117,17 +119,30 @@ add_executable(Monilux WIN32
     src/platform/displays.cpp
     src/ui/identify.cpp
     src/ui/shades.cpp
+    src/ui/tray_tip.cpp
     src/platform/panel.cpp
+    src/platform/sound.cpp
+    src/platform/sound_share.cpp
+    src/platform/sound_watch.cpp
     src/platform/system.cpp
     src/ui/flyout.cpp
-    src/ui/welcome_window.cpp
-    res/monilux.rc
-    res/monilux.manifest)
+    src/ui/welcome_window.cpp)
 set_source_files_properties(${GENERATED_DIR}/tray-icons.rc PROPERTIES HEADER_FILE_ONLY ON)
 configure_file(res/version.h.in ${GENERATED_DIR}/version.h @ONLY)
-target_include_directories(Monilux PRIVATE ${GENERATED_DIR})
-target_link_libraries(Monilux PRIVATE monilux_core cfgmgr32 comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 powrprof shcore shell32 shlwapi uiautomationcore wbemuuid windowsapp winhttp wtsapi32)
-target_link_options(Monilux PRIVATE "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
+target_link_libraries(monilux_app PUBLIC monilux_core avrt bcrypt cfgmgr32 comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 powrprof shcore shell32 shlwapi uxtheme version uiautomationcore wbemuuid windowsapp winhttp winmm wtsapi32)
+# The Store program does not contain the part that starts a setup program.
+foreach(program Monilux MoniluxStore)
+    add_executable(${program} WIN32
+        src/platform/installer.cpp
+        ${GENERATED_DIR}/tray-icons.rc
+        ${GENERATED_DIR}/languages.rc
+        res/monilux.rc
+        res/monilux.manifest)
+    target_include_directories(${program} PRIVATE ${GENERATED_DIR})
+    target_link_libraries(${program} PRIVATE monilux_app)
+    target_link_options(${program} PRIVATE "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
+endforeach()
+target_compile_definitions(MoniluxStore PRIVATE MONILUX_STORE)
 
 enable_testing()
 add_executable(monilux_tests
@@ -137,6 +152,7 @@ add_executable(monilux_tests
     tests/test_shade.cpp
     tests/test_ambient.cpp
     tests/test_awake.cpp
+    tests/test_known_programs.cpp
     tests/test_command.cpp
     tests/test_transfer.cpp
     tests/test_event_log.cpp

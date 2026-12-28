@@ -40,7 +40,7 @@ void Controller::project_rows(std::vector<Item>& items) {
         item.clicked = [page] { open_link(page); };
         items.push_back(item);
     };
-    row(L"about.source", "source_code", std::wstring(kSourcePage).substr(8), L'\uE943', kSourcePage);
+    row(L"about.source", "source_code", tr("source_code_detail"), L'\uE943', kSourcePage);
     row(L"about.issue", "report_issue", tr("report_issue_detail"), L'\uED15', kIssuePage);
 }
 
@@ -53,7 +53,7 @@ void Controller::diagnostic_rows(std::vector<Item>& items) {
     save.kind = Item::Kind::action;
     save.id = L"debug.save";
     save.label = tr("debug_save");
-    save.detail = tr(transfer_row_ == save.id ? transfer_status_.c_str() : "debug_save_detail");
+    save.detail = transfer_row_ == save.id ? transfer_text() : tr("debug_save_detail");
     save.button = tr("save");
     save.quiet = true;
     save.joined = true;
@@ -70,11 +70,12 @@ void Controller::record_events() {
 
 void Controller::save_diagnostics() {
     if (std::exchange(transferring_, true)) return;
-    const std::wstring path = ask_file_to_save(settings_window_.handle(), L"Monilux-diagnostics.txt");
+    const std::wstring path = ask_file_to_save(settings_window_.handle(), FileUse::diagnostics, L"Monilux-diagnostics.txt");
     transferring_ = false;
     if (path.empty()) return;
     transfer_row_ = L"debug.save";
     transfer_status_ = write_file(path, diagnostics()) ? "export_done" : "export_failed";
+    transfer_path_ = path;
     settings_window_.refresh();
 }
 
@@ -97,7 +98,7 @@ std::string Controller::diagnostics() const {
         const LevelRange range = range_of(monitor);
         text += "\n[" + short_monitor_ids(narrow(monitor.id)) + "]\n";
         text += "model=" + narrow(monitor.default_label) + "\n";
-        text += std::string("control=") + (monitor.internal ? "windows" : monitor.software ? "darkened picture" : "ddc/ci") + "\n";
+        text += std::string("control=") + (monitor.internal ? "windows" : monitor.software ? "software dimming" : "ddc/ci") + "\n";
         text += "brightness=" + std::to_string(monitor.percent) + "\ndimming=" + std::to_string(shade_of(monitor)) + "\n";
         text += "range=" + std::to_string(range.low) + "-" + std::to_string(range.high) + "\nmatch=" + std::to_string(range.at) + ":" + std::to_string(range.level) + "\nhidden=" + yes(monitor.hidden) + "\n";
         const auto found = std::find_if(details_.begin(), details_.end(), [&](const MonitorDetails& one) { return one.id == monitor.id; });
@@ -112,7 +113,7 @@ std::string Controller::diagnostics() const {
         text += "capabilities=" + found->capabilities + "\n";
     }
     text += "\n--- settings ---\n" + shareable_settings(settings_);
-    text += "\n--- events ---\n" + (event_log().on() ? event_log().text() : "not recorded: turn on \"Record what happens\" first\n");
+    text += "\n--- events ---\n" + (event_log().on() ? event_log().text() : "not recorded: turn on \"Diagnostic logging\" first\n");
     return text;
 }
 

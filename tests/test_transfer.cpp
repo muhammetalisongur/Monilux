@@ -56,3 +56,34 @@ TEST_CASE("the warning about monitor codes is not answered by a file") {
     keep_own_choices(imported, now);
     CHECK(imported.get_int("vcp", "accepted", 0) == 0);
 }
+
+TEST_CASE("a file that changes nothing is told from one that does") {
+    Settings now;
+    now.set("general", "language", "tr");
+    now.set("update", "day", "20000");
+    now.set("monitor:" + kOldA, "powers", "1,4,5");
+    Settings file = *import_settings(export_settings(now));
+    CHECK_FALSE(settings_differ(now, file));
+    file.set("monitor:" + kOldA, "powers", "");
+    file.set("theme", "applied", "dark");
+    CHECK_FALSE(settings_differ(now, file));
+    file.set("general", "language", "");
+    CHECK(settings_differ(now, file));
+    file.set("general", "language", "tr");
+    file.set("entry:1", "level", "40");  // only in the file
+    CHECK(settings_differ(now, file));
+}
+
+TEST_CASE("a backup that is used again keeps what was found out meanwhile") {
+    Settings now, backup;
+    now.set("update", "day", "20001");
+    now.set("update", "told", "1.1.0");
+    backup.set("update", "day", "20000");
+    backup.set("general", "language", "tr");
+    backup.set("theme", "applied", "dark");
+    revive_backup(backup, now);
+    CHECK(backup.get("update", "day") == "20001");
+    CHECK(backup.get("update", "told") == "1.1.0");
+    CHECK(backup.get("general", "language") == "tr");
+    CHECK(backup.get("theme", "applied").empty());
+}

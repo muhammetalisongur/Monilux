@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <ctime>
 
+#include "core/known_programs.h"
+
 namespace monilux {
 namespace {
 
@@ -86,6 +88,7 @@ std::string short_monitor_ids(std::string_view text) {
 std::string shareable_settings(const Settings& settings) {
     std::string text;
     for (const std::string& section : settings.sections()) {
+        if (is_program_section(section)) continue;  // its very name is one of a program
         text += "[" + short_monitor_ids(section) + "]\n";
         for (const std::string& key : settings.keys(section)) {
             std::string value = short_monitor_ids(settings.get(section, key));

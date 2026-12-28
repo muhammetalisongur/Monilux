@@ -62,6 +62,9 @@ TEST_CASE("footer buttons and profiles sit under the cards and do not overlap") 
         const Rect first = footer_button_rect(rows, count, 0, false), second = footer_button_rect(rows, count, 1, false);
         CHECK(first.right <= second.left);
         CHECK(footer_button_rect(rows, count, 3, false).right <= footer_button_rect(rows, count, 0, true).left);
+        for (const int buttons : {7, 8}) {  // as many as there are, undo included
+            CHECK(footer_button_rect(rows, count, buttons - 1, false, buttons).right <= footer_button_rect(rows, count, 0, true).left);
+        }
         CHECK(first.bottom <= flyout_height(rows, count));
         for (int i = 0; i < count; ++i) {
             const Rect r = profile_rect(rows, count, i);

@@ -24,6 +24,14 @@ std::string lower(std::string_view text) {
     return result;
 }
 
+// What holds when no time runs. Earlier versions had no mode for the programs and the full screen.
+AwakeMode resting(const Settings& settings, const char* key) {
+    const std::string chosen = settings.get("awake", key);
+    if (chosen == "auto") return AwakeMode::automatic;
+    if (chosen == "off") return AwakeMode::off;
+    return awake_apps(settings).empty() && !settings.get_int("awake", "fullscreen", 0) ? AwakeMode::off : AwakeMode::automatic;
+}
+
 }  // namespace
 
 std::vector<std::string> awake_apps(const Settings& settings) {
@@ -59,17 +67,25 @@ int awake_minutes(const Settings& settings) { return std::clamp(settings.get_int
 Awake awake_state(const Settings& settings, std::int64_t now) {
     const std::string mode = settings.get("awake", "mode");
     if (mode == "always") return {AwakeMode::always, 0};
-    if (mode != "timed") return {};
+    if (mode != "timed") return {resting(settings, "mode")};
     const std::string text = settings.get("awake", "until");
     std::int64_t until = 0;
     std::from_chars(text.data(), text.data() + text.size(), until);
     // Further away than ever chosen: the clock was set back meanwhile.
-    if (until <= now || until > now + 24 * 3600) return {};
+    if (until <= now || until > now + 24 * 3600) return {resting(settings, "after")};
     return {AwakeMode::timed, until};
 }
 
 void set_awake(Settings& settings, AwakeMode mode, std::int64_t now) {
-    settings.set("awake", "mode", mode == AwakeMode::always ? "always" : mode == AwakeMode::timed ? "timed" : "");
+    const auto name = [](AwakeMode one) {
+        return one == AwakeMode::always ? "always" : one == AwakeMode::timed ? "timed" : one == AwakeMode::automatic ? "auto" : "off";
+    };
+    // After a time the automatic mode goes on; another time in between changes nothing about that.
+    if (mode != AwakeMode::timed) settings.set("awake", "after", "");
+    else if (const AwakeMode before = awake_state(settings, now).mode; before != AwakeMode::timed) {
+        settings.set("awake", "after", before == AwakeMode::automatic ? "auto" : "off");
+    }
+    settings.set("awake", "mode", name(mode));
     settings.set("awake", "until", mode == AwakeMode::timed ? std::to_string(now + awake_minutes(settings) * 60) : "");
 }
 

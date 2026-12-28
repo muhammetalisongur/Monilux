@@ -108,11 +108,14 @@ void SettingsWindow::draw_question(std::uint64_t now) {
         const auto box = moved(shape.lines);
         canvas_.fill(box, 8, colors.hover);
         const float width = box.right - box.left, middle = box.left + width * 0.60f;
+        float labels = 0;  // what they leave is for the values
+        for (const Question::Line& line : question_.lines) labels = std::max(labels, canvas_.text_width(line.label, Canvas::Font::text));
+        const float values = box.left + 14 + std::min(labels + 1, width * 0.36f - 14);
         for (std::size_t i = 0; i < question_.lines.size(); ++i) {
             const Question::Line& line = question_.lines[i];
             const float top = box.top + 6 + i * kLine, bottom = top + kLine;
-            canvas_.text(line.label, D2D1::RectF(box.left + 14, top, box.left + width * 0.36f, bottom), Canvas::Font::text, colors.text);
-            canvas_.text(line.before, D2D1::RectF(box.left + width * 0.36f + 4, top, middle - 14, bottom), Canvas::Font::text, colors.secondary,
+            canvas_.text(line.label, D2D1::RectF(box.left + 14, top, values, bottom), Canvas::Font::text, colors.text);
+            canvas_.text(line.before, D2D1::RectF(values + 8, top, middle - 14, bottom), Canvas::Font::text, colors.secondary,
                          Canvas::Align::trailing);
             const float y = (top + bottom) / 2;  // an arrow from what is to what will be
             canvas_.line({middle - 6, y}, {middle + 7, y}, colors.secondary, 1.4f);

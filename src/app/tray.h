@@ -20,7 +20,7 @@ public:
     void set_tip(const std::wstring& tip);
     void show_tip(bool show);  // the words stay for screen readers either way
     bool bounds(RECT& out) const;
-    void notify(const std::wstring& text);
+    void notify(const std::wstring& text, bool silent = false);
     void remove();
 
 private:

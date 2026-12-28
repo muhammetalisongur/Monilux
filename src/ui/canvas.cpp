@@ -269,9 +269,27 @@ void Canvas::text(const std::wstring& value, const D2D1_RECT_F& rect, Font font,
     text_layout->SetParagraphAlignment(wrap ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     D2D1_MATRIX_3X2_F current;
     target_->GetTransform(&current);
-    target_->SetTransform(D2D1::Matrix3x2F::Identity());
+    target_->SetTransform(upright_);
     target_->DrawTextLayout({area.left, area.top}, text_layout.Get(), brush(color), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     target_->SetTransform(current);
+}
+
+void Canvas::text_with_symbol(std::wstring value, const D2D1_RECT_F& rect, wchar_t symbol, const D2D1_COLOR_F& color,
+                              const D2D1_COLOR_F& plate) {
+    constexpr UINT32 kSpaces = 6;  // that do not break: the room the plate takes in the line
+    const std::size_t at = value.find(L'^');
+    if (at != std::wstring::npos) value.replace(at, 1, kSpaces, L'\u00A0');
+    text(value, rect, Font::text, color, Align::center, true);
+    const auto text_layout = at == std::wstring::npos ? nullptr : layout(value, rect.right - rect.left, Font::text, true);
+    if (!text_layout) return;
+    text_layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    DWRITE_HIT_TEST_METRICS room{};
+    UINT32 count = 0;
+    if (FAILED(text_layout->HitTestTextRange(static_cast<UINT32>(at), kSpaces, 0, 0, &room, 1, &count)) || !count) return;
+    const float along = room.left + room.width / 2;
+    const D2D1_POINT_2F centre{rtl_ ? rect.right - along : rect.left + along, rect.top + room.top + room.height / 2};
+    fill({centre.x - 11, centre.y - 10, centre.x + 11, centre.y + 10}, 4, plate);
+    glyph(symbol, centre, 11, color);
 }
 
 void Canvas::turned_text(const std::wstring& value, const D2D1_RECT_F& rect, Font font, const D2D1_COLOR_F& color,
@@ -286,7 +304,7 @@ void Canvas::turned_text(const std::wstring& value, const D2D1_RECT_F& rect, Fon
     text_layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     D2D1_MATRIX_3X2_F current;
     target_->GetTransform(&current);
-    target_->SetTransform(D2D1::Matrix3x2F::Rotation(degrees, {x, centre.y}));
+    target_->SetTransform(D2D1::Matrix3x2F::Rotation(degrees, {x, centre.y}) * *D2D1::Matrix3x2F::ReinterpretBaseType(&upright_));
     target_->DrawTextLayout({x - half_width, centre.y - half_height}, text_layout.Get(), brush(color));
     target_->SetTransform(current);
 }
@@ -302,7 +320,7 @@ void Canvas::glyph(wchar_t symbol, D2D1_POINT_2F centre, float size, const D2D1_
     text_layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     D2D1_MATRIX_3X2_F current;
     target_->GetTransform(&current);
-    target_->SetTransform(D2D1::Matrix3x2F::Identity());
+    target_->SetTransform(upright_);
     target_->DrawTextLayout({x - size, centre.y - size}, text_layout.Get(), brush(color));
     target_->SetTransform(current);
 }
@@ -317,6 +335,14 @@ void Canvas::image(HICON icon, const D2D1_RECT_F& rect) {
         info.bmiHeader = {sizeof(info.bmiHeader), size.bmWidth, -size.bmHeight, 1, 32, BI_RGB};
         std::vector<std::uint32_t> pixels(static_cast<std::size_t>(size.bmWidth) * size.bmHeight);
         if (GetDIBits(dc, parts.hbmColor, 0, size.bmHeight, pixels.data(), &info, DIB_RGB_COLORS)) {
+            // Older pictures have no alpha: their mask says, in white, where nothing is drawn.
+            if (std::ranges::none_of(pixels, [](std::uint32_t pixel) { return pixel >> 24 != 0; })) {
+                std::vector<std::uint32_t> mask(pixels.size());
+                const bool known = GetDIBits(dc, parts.hbmMask, 0, size.bmHeight, mask.data(), &info, DIB_RGB_COLORS) != 0;
+                for (std::size_t i = 0; i < pixels.size(); ++i) {
+                    if (!known || !(mask[i] & 0xFFFFFF)) pixels[i] |= 0xFF000000;
+                }
+            }
             for (std::uint32_t& pixel : pixels) {  // Direct2D wants the colours multiplied by alpha
                 const std::uint32_t a = pixel >> 24;
                 const auto scaled = [&](int shift) { return ((pixel >> shift & 0xFF) * a / 255) << shift; };
@@ -334,6 +360,22 @@ void Canvas::image(HICON icon, const D2D1_RECT_F& rect) {
     if (dc) DeleteDC(dc);
     DeleteObject(parts.hbmColor);
     DeleteObject(parts.hbmMask);
+}
+
+void Canvas::place(D2D1_POINT_2F corner, float scale, float width) {
+    whole_ = width_;
+    width_ = width;
+    const float left = rtl_ ? whole_ - corner.x - scale * width : corner.x;
+    const auto placed = D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(left, corner.y);
+    const auto flip = rtl_ ? D2D1::Matrix3x2F::Scale(-1, 1) * D2D1::Matrix3x2F::Translation(width, 0) : D2D1::Matrix3x2F::Identity();
+    upright_ = placed;
+    target_->SetTransform(flip * placed);
+}
+
+void Canvas::restore() {
+    width_ = whole_;
+    upright_ = D2D1::Matrix3x2F::Identity();
+    target_->SetTransform(mirror_);
 }
 
 void Canvas::clip(const D2D1_RECT_F& rect) { target_->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_ALIASED); }

@@ -13,6 +13,7 @@ LRESULT CALLBACK on_mouse(int code, WPARAM wparam, LPARAM lparam) {
         const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(lparam);
         if (!PtInRect(&g_icon, mouse.pt)) {
             TrayWheel::stop();
+            PostMessageW(g_window, g_message, 0, 1);
         } else if (wparam == WM_MOUSEWHEEL) {
             const auto delta = static_cast<short>(HIWORD(mouse.mouseData));
             PostMessageW(g_window, g_message, static_cast<WPARAM>(delta), 0);

@@ -47,6 +47,7 @@ std::optional<double> parse_degrees(const std::string& text) {
 }  // namespace
 
 void Controller::start_events() {
+    sync_sound_share();
     keys_ = std::make_unique<Keys>(window_, KeyCallbacks{
         [this](int direction) { on_brightness_key(direction); },
         [this](int job) { on_key(job); },
@@ -67,13 +68,14 @@ void Controller::start_events() {
 }
 
 void Controller::stop_events() {
+    sound_share_.reset();
     if (awake_) keep_display_on(false);
     watch_display_power(false, window_);
     watch_light(false, window_, kLightMessage);
     WTSUnRegisterSessionNotification(window_);
     keys_.reset();
     end_idle();
-    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer, kLightTimer, kAwakeTimer, kFullScreenTimer, kWarmthTimer}) KillTimer(window_, timer);
+    for (const UINT_PTR timer : {kSunTimer, kRepeatTimer, kSyncTimer, kIdleTimer, kScreenOffTimer, kProfileTimer, kBreakTimer, kLightTimer, kAwakeTimer, kFullScreenTimer, kWarmthTimer, kUpdatedTimer, kUndoTimer, kInputTimer}) KillTimer(window_, timer);
 }
 
 // With a panel in use Windows moves it itself and its events bring the others along.
@@ -219,6 +221,7 @@ void Controller::on_location_access(bool allowed) {
 
 void Controller::on_location(std::unique_ptr<Position> found) {
     if (!found) {
+        update_notice_ = false;
         tray_.notify(tr("location_failed"));
         search_status_ = "location_failed";
         settings_window_.refresh();
@@ -230,7 +233,7 @@ void Controller::on_location(std::unique_ptr<Position> found) {
     save_settings(settings_);
     search_status_ = "location_saved";
     settings_window_.refresh();
-    run_schedule();
+    schedule_edited();
 }
 
 bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
@@ -277,6 +280,14 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
             apply_light();
         } else if (wparam == kRampTimer) {
             step_ramp();
+        } else if (wparam == kInputTimer) {
+            check_inputs();
+        } else if (wparam == kUndoTimer) {
+            forget_levels();
+        } else if (wparam == kUpdatedTimer) {
+            KillTimer(window_, kUpdatedTimer);
+            if (update_status_ == "update_done") update_status_ = "update_none";
+            settings_window_.refresh();
         } else if (wparam == kSunTimer) {
             run_schedule();
         } else if (wparam == kRepeatTimer) {
@@ -304,6 +315,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case kUpdateMessage:
         on_update(std::unique_ptr<std::string>(reinterpret_cast<std::string*>(lparam)));
+        return true;
+    case kInstallMessage:
+        on_install(static_cast<int>(wparam));
         return true;
     case kSearchMessage:
         on_search(std::unique_ptr<SearchResult>(reinterpret_cast<SearchResult*>(lparam)));

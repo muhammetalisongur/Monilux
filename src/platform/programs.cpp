@@ -2,6 +2,7 @@
 
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 
 #include <algorithm>
 #include <map>
@@ -95,20 +96,60 @@ std::vector<HWND> open_windows() {
     return found;
 }
 
-std::vector<std::wstring> open_programs() {
-    std::vector<std::wstring> found;
+void return_front(HWND leaving) {
+    if (GetForegroundWindow() != leaving) return;
+    // From the front to the back, with our own: the settings may be what lies under it.
+    EnumWindows([](HWND window, LPARAM left) -> BOOL {
+        constexpr LONG_PTR kPassing = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        if (window == reinterpret_cast<HWND>(left) || !IsWindowVisible(window) || IsIconic(window) || !IsWindowEnabled(window)) return TRUE;
+        if (!GetWindowTextLengthW(window) || (GetWindowLongPtrW(window, GWL_EXSTYLE) & kPassing)) return TRUE;
+        DWORD cloaked = 0;  // on another desktop, or an app that Windows has put to sleep
+        if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return TRUE;
+        SetForegroundWindow(window);
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(leaving));
+}
+
+std::vector<OpenProgram> open_programs() {
+    std::vector<OpenProgram> found;
     for (const HWND window : open_windows()) {
         DWORD cloaked = 0;  // there, but not to be seen: a sleeping app
         if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) continue;
-        std::wstring name = program_of(window);
+        std::wstring path = path_of(window);
+        std::wstring name = path.substr(path.find_last_of(L'\\') + 1);
         // Parts of Windows that hold the windows of others.
         if (name.empty() || !lstrcmpiW(name.c_str(), L"ApplicationFrameHost.exe") || !lstrcmpiW(name.c_str(), L"TextInputHost.exe")) continue;
-        found.push_back(std::move(name));
+        if (std::any_of(found.begin(), found.end(), [&](const OpenProgram& one) { return !lstrcmpiW(one.file.c_str(), name.c_str()); })) continue;
+        found.push_back({std::move(name), std::move(path)});
     }
-    std::sort(found.begin(), found.end(),
-              [](const std::wstring& a, const std::wstring& b) { return lstrcmpiW(a.c_str(), b.c_str()) < 0; });
-    found.erase(std::unique(found.begin(), found.end()), found.end());
     return found;
+}
+
+std::wstring program_name(const std::wstring& path) {
+    DWORD unused = 0;
+    std::vector<std::byte> data(GetFileVersionInfoSizeW(path.c_str(), &unused));
+    if (data.empty() || !GetFileVersionInfoW(path.c_str(), 0, static_cast<DWORD>(data.size()), data.data())) return {};
+    struct Language {
+        WORD language, codepage;
+    }* languages = nullptr;
+    UINT size = 0;
+    if (!VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<void**>(&languages), &size)) return {};
+    for (UINT i = 0; i < size / sizeof(Language); ++i) {
+        wchar_t key[64];
+        swprintf_s(key, L"\\StringFileInfo\\%04x%04x\\FileDescription", languages[i].language, languages[i].codepage);
+        wchar_t* text = nullptr;
+        UINT length = 0;
+        if (!VerQueryValueW(data.data(), key, reinterpret_cast<void**>(&text), &length) || !text) continue;
+        std::wstring name(text);
+        while (!name.empty() && iswspace(name.back())) name.pop_back();
+        if (!name.empty()) return name;
+    }
+    return {};
+}
+
+HICON program_icon(const std::wstring& path, int size) {
+    HICON icon = nullptr;
+    return !path.empty() && SHDefExtractIconW(path.c_str(), 0, 0, &icon, nullptr, static_cast<UINT>(size)) == S_OK ? icon : nullptr;
 }
 
 void watch_exit(HWND of, HWND window, UINT message) {

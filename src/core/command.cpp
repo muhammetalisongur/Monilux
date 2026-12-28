@@ -67,20 +67,21 @@ const char* command_help() {
     return "Monilux.exe [--monitor NAME] ACTION...\n"
            "\n"
            "  --set N          brightness, 0 to 100\n"
-           "  --up [N]         brighter by N percent, 10 without a number\n"
-           "  --down [N]       darker by N percent, on into extra dimming\n"
-           "  --dim N          0 % brightness and N percent of extra dimming\n"
+           "  --up [N]         increases the brightness by N percent (default 10)\n"
+           "  --down [N]       decreases the brightness by N percent, then applies extra dimming\n"
+           "  --dim N          0 % brightness with N percent extra dimming\n"
            "  --contrast N     contrast, 0 to 100\n"
            "  --volume N       speaker volume, 0 to 100\n"
-           "  --power          turns the monitors off, or on again\n"
+           "  --power          turns the monitors off or on\n"
            "  --night on|off|toggle\n"
            "  --theme light|dark|toggle\n"
-           "  --profile NAME   uses a saved profile\n"
-           "  --list           monitors with brightness and extra dimming, then profiles\n"
+           "  --profile NAME   applies a saved profile\n"
+           "  --list           lists the monitors with their levels, and the profiles\n"
            "\n"
-           "Monilux has to be running. Without --monitor every monitor is meant; a part of\n"
-           "the name is enough. Exit codes: 0 done, 1 wrong usage, 2 not running, 3 no such\n"
-           "monitor or profile, 4 refused (locked, or the feature is turned off).\n";
+           "Monilux must be running. Without --monitor, the action applies to all monitors;\n"
+           "part of a name is sufficient. Exit codes: 0 success, 1 invalid usage, 2 not\n"
+           "running, 3 monitor or profile not found, 4 refused (computer locked or feature\n"
+           "disabled).\n";
 }
 
 }  // namespace monilux

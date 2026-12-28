@@ -37,10 +37,11 @@ void Tray::show_tip(bool show) {
     if (added_) Shell_NotifyIconW(NIM_MODIFY, &data_);
 }
 
-void Tray::notify(const std::wstring& text) {
+void Tray::notify(const std::wstring& text, bool silent) {
     if (!added_) return;
     NOTIFYICONDATAW data = data_;
     data.uFlags = NIF_INFO;
+    data.dwInfoFlags = silent ? NIIF_NOSOUND : 0;
     StringCchCopyW(data.szInfoTitle, ARRAYSIZE(data.szInfoTitle), L"Monilux");
     StringCchCopyW(data.szInfo, ARRAYSIZE(data.szInfo), text.c_str());
     Shell_NotifyIconW(NIM_MODIFY, &data);

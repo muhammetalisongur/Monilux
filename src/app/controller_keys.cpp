@@ -327,7 +327,7 @@ void Controller::key_option_rows(std::vector<Item>& items) {
     off.options = {tr("off_monitors"), tr("off_windows")};
     off.selected = settings_.get("keys", "off") == "windows" ? 1 : 0;
     off.changed = [this](int index) { store("keys", "off", index ? "windows" : "monitors"); };
-    if (has(Feature::shortcuts)) items.push_back(off);
+    if (has(Feature::shortcuts) && !settings_.get("keys", "toggle").empty()) items.push_back(off);
 
     Item wheel = toggle(L"wheel.enabled", "wheel", "wheel", "enabled", true);
     wheel.detail = tr("wheel_on");

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <memory>
 
 namespace monilux {
@@ -15,8 +16,8 @@ using Handle = std::unique_ptr<void, Close>;
 
 }  // namespace
 
-std::optional<std::string> https_get(const std::wstring& host, const std::wstring& path) {
-    constexpr std::size_t kLimit = 1024 * 1024;
+std::optional<std::string> https_get(const std::wstring& host, const std::wstring& path, std::size_t limit,
+                                     const std::function<bool(int)>& progress) {
     const Handle session(WinHttpOpen(L"Monilux/" MONILUX_VERSION_W L" (Windows tray application)",
                                      WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0));
     if (!session) return std::nullopt;
@@ -34,14 +35,18 @@ std::optional<std::string> https_get(const std::wstring& host, const std::wstrin
                              nullptr) || status != 200) {
         return std::nullopt;
     }
+    DWORD length = 0;
+    size = sizeof(length);
+    if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &length, &size, nullptr)) length = 0;
     std::string body;
-    char buffer[4096];
+    char buffer[16384];
     DWORD read = 0;
     for (;;) {
         if (!WinHttpReadData(request.get(), buffer, sizeof(buffer), &read)) return std::nullopt;
         if (!read) return body;
         body.append(buffer, read);
-        if (body.size() > kLimit) return std::nullopt;
+        if (body.size() > limit) return std::nullopt;
+        if (progress && !progress(length ? static_cast<int>(std::min<std::size_t>(body.size() * 100 / length, 100)) : 0)) return std::nullopt;
     }
 }
 

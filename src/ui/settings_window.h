@@ -24,19 +24,25 @@ struct Item {
     enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time, place };
     Kind kind = Kind::note;
     wchar_t icon = 0;      // of a card, in the icon font; the rows under it line up with its words
+    HICON picture = nullptr;  // of a joined row, in place of a symbol; stays the caller's
     std::wstring id;       // stable across rebuilds: animation and editing state hang on it
     std::wstring label;
     std::wstring detail;
     std::wstring button;   // action, field, choice and slider rows
-    std::wstring value;    // field content, key name
+    std::wstring value;    // field content, key name; choice: shown while nothing is selected
     std::wstring placeholder;           // field: shown while empty
     std::vector<std::wstring> options;  // choice and segments; field: results, offered in a list
-    std::vector<HICON> pictures;        // choice: one beside each option; they stay the caller's
-    int selected = 0;
+    std::vector<HICON> pictures;        // choice: one beside each option, or none; they stay the caller's
+    int selected = 0;      // choice: -1 for none, when choosing does something once; the first option stands out then
+    std::wstring value_short;  // choice: in place of a value that does not fit; only the arrow while open
+    std::wstring under;    // the choice whose open list this row belongs to: hidden while it is closed
+    bool stays = false;    // choice: the list stays open, and choosing the same again counts
     int level = 0;         // slider, 0 .. 100
+    int progress = -1;     // action: 0 .. 100 shows a bar in place of its button
     bool on = false;
     bool enabled = true;
     bool quiet = false;    // action: a secondary button
+    bool done = false;     // action: its button only says, in green, that it is done
     bool anywhere = false; // action: a click beside the button counts too
     bool joined = false;   // part of the card above
     int fold = 0;          // action: 1 a closed section, 2 an open one; 0 an ordinary row
@@ -44,6 +50,7 @@ struct Item {
     FieldKind field_kind = FieldKind::text;
 
     std::function<void(bool)> toggled;
+    std::function<std::wstring(int)> says;              // slider: its detail, following the hand
     std::function<void(int)> changed;                   // chosen option, suggestion or slider value
     std::function<void()> clicked;                      // action rows; key: remove it
     std::function<void(const std::wstring&)> submitted;  // field: Enter, its button or leaving it
@@ -58,6 +65,7 @@ struct SettingsPage {
     int id = 0;  // stays the same while other pages come and go
     wchar_t icon = 0;
     std::wstring name;
+    std::wstring badge = {};  // something waits there; a dot where only the icons fit
 };
 
 // A question over the window: what will change, from what to what, before it does.
@@ -77,6 +85,8 @@ struct SettingsModel {
     std::function<SettingsText()> text;
     std::function<bool()> rtl;
     std::function<void(bool)> capturing;  // assigned keys must be released meanwhile
+    std::function<void()> closed;
+    std::function<void(HWND)> in_front;  // came to the front, or was put somewhere else
 };
 
 // Exists only while open; every resource is released when it closes.
@@ -88,6 +98,7 @@ public:
     ~SettingsWindow() { close(); }
 
     void open();  // or bring to the front
+    void show_page(int id);  // of the open window
     void refresh();  // the model changed
     void hint(const std::wstring& id, const std::wstring& text) { show_hint(id, text); }  // beside a row, for a moment
     void ask(Question question);
@@ -151,6 +162,7 @@ private:
     void offer_results();
     void open_list(std::size_t index);
     void close_list();
+    void hide_rows();  // those of lists that are not open
     D2D1_RECT_F list_rect(std::size_t index) const;
     int list_entry(std::size_t index, D2D1_POINT_2F at) const;  // -1 outside
     void scroll_list(std::size_t index, float target);

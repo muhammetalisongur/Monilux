@@ -21,10 +21,14 @@ std::int64_t unix_now() {
 
 }  // namespace
 
+bool Controller::awake_by_programs() const {
+    return has(Feature::awake) && !awake_apps(settings_).empty() && awake_state(settings_, unix_now()).mode == AwakeMode::automatic;
+}
+
 // Those that run already; one that starts later is noticed when its window comes to the front.
 void Controller::watch_awake_programs() {
     forget_all_running();
-    if (has(Feature::awake) && !awake_apps(settings_).empty()) {
+    if (awake_by_programs()) {
         for (const HWND window : open_windows()) {
             if (keeps_awake(settings_, narrow(program_of(window)))) watch_running(window, window_, kRunningMessage);
         }
@@ -37,14 +41,21 @@ void Controller::update_awake() {
     KillTimer(window_, kAwakeTimer);
     const std::int64_t now = unix_now();
     const Awake wanted = has(Feature::awake) ? awake_state(settings_, now) : Awake{};
-    if (has(Feature::awake) && wanted.mode == AwakeMode::off && !settings_.get("awake", "mode").empty()) {
-        set_awake(settings_, AwakeMode::off, now);  // its time is up
+    if (has(Feature::awake) && wanted.mode != AwakeMode::timed && settings_.get("awake", "mode") == "timed") {
+        const std::int64_t ended = std::strtoll(settings_.get("awake", "until").c_str(), nullptr, 10);
+        set_awake(settings_, wanted.mode, now);  // its time is up
         save_settings(settings_);
+        // Not for one that ended while nothing ran.
+        if (settings_.get_int("awake", "notify", 1) && ended && now - ended < 120) {
+            update_notice_ = false;
+            tray_.notify(tr("awake_ended"));
+        }
+        return watch_programs();  // comes back here
     }
     if (wanted.mode == AwakeMode::timed) {
         SetTimer(window_, kAwakeTimer, static_cast<UINT>(std::min(wanted.until - now, kLongestWait) * 1000 + 500), nullptr);
     }
-    const bool hold = (wanted.mode != AwakeMode::off || !running_programs().empty() || presenting_) && !locked_;  // the lock screen may go dark
+    const bool hold = (wanted.mode == AwakeMode::timed || wanted.mode == AwakeMode::always || !running_programs().empty() || presenting_) && !locked_;  // the lock screen may go dark
     if (hold != awake_) {
         awake_ = hold;
         keep_display_on(hold);
@@ -58,15 +69,17 @@ void Controller::update_awake() {
 
 void Controller::choose_awake(AwakeMode mode, int minutes) {
     if (minutes) settings_.set("awake", "minutes", std::to_string(minutes));
+    // Chosen for the first time it does something at once.
+    if (mode == AwakeMode::automatic && awake_apps(settings_).empty() && settings_.get("awake", "fullscreen").empty()) settings_.set("awake", "fullscreen", "1");
     set_awake(settings_, mode, unix_now());
     save_settings(settings_);
-    update_awake();
+    watch_programs();
 }
 
 // Windows says how long it waits and whether the screens are on; one timer looks shortly before
 // they would go dark. Nothing is asked in between.
 void Controller::watch_full_screen() {
-    const bool wanted = has(Feature::awake) && settings_.get_int("awake", "fullscreen", 0) != 0;
+    const bool wanted = has(Feature::awake) && settings_.get_int("awake", "fullscreen", 0) != 0 && awake_state(settings_, unix_now()).mode == AwakeMode::automatic;
     watch_display_power(wanted, window_);  // tells what is true now, too
     if (!wanted) {
         screen_timeout_ = 0;
@@ -113,70 +126,54 @@ void Controller::awake_menu(HMENU menu, UINT first_command) {
         AppendMenuW(sub, MF_STRING | (on ? MF_CHECKED : 0u), ++command, duration_text(minutes).c_str());
     }
     AppendMenuW(sub, MF_STRING | (now.mode == AwakeMode::always ? MF_CHECKED : 0u), ++command, tr("awake_always").c_str());
+    AppendMenuW(sub, MF_STRING | (now.mode == AwakeMode::automatic ? MF_CHECKED : 0u), ++command, tr("awake_auto").c_str());
     std::wstring label = tr("awake");
     if (now.mode == AwakeMode::timed) label += L"  (" + tr("awake_until") + L" " + clock_of(now.until) + L")";
-    AppendMenuW(menu, MF_POPUP | (now.mode != AwakeMode::off ? MF_CHECKED : 0u), reinterpret_cast<UINT_PTR>(sub), label.c_str());
+    const bool on = now.mode == AwakeMode::timed || now.mode == AwakeMode::always || !running_programs().empty();
+    AppendMenuW(menu, MF_POPUP | (on ? MF_CHECKED : 0u), reinterpret_cast<UINT_PTR>(sub), label.c_str());
 }
 
 void Controller::on_awake_menu(UINT choice) {
     constexpr UINT kTimes = static_cast<UINT>(std::size(kAwakeMinutes));
     if (choice == 0) choose_awake(AwakeMode::off);
     else if (choice <= kTimes) choose_awake(AwakeMode::timed, kAwakeMinutes[choice - 1]);
-    else choose_awake(AwakeMode::always);
+    else choose_awake(choice == kTimes + 1 ? AwakeMode::always : AwakeMode::automatic);
 }
 
 void Controller::awake_program_rows(std::vector<Item>& items) {
-    for (const std::string& app : awake_apps(settings_)) {
-        Item item;
-        item.kind = Item::Kind::action;
-        item.id = L"awake.app." + widen(app);
-        item.label = widen(app);
-        item.joined = true;
-        item.button = tr("remove");
-        item.quiet = true;
-        item.clicked = [this, app] {
-            remove_awake_app(settings_, app);
-            save_settings(settings_);
-            watch_programs();
-        };
-        items.push_back(item);
-    }
-    Item add;
-    add.kind = Item::Kind::choice;
-    add.id = L"awake.app.add";
-    add.label = tr("awake_app");
+    Item add = program_choice(L"awake.app.add", "awake_app", 0, awake_apps(settings_));
     add.detail = tr("awake_app_detail");
-    add.joined = true;
-    auto programs = open_programs();
-    std::erase_if(programs, [this](const std::wstring& name) {
-        return !lstrcmpiW(name.c_str(), L"explorer.exe") || keeps_awake(settings_, narrow(name));  // that one always runs
-    });
-    add.options = programs;
-    add.options.insert(add.options.begin(), tr("choose"));
-    add.changed = [this, programs](int chosen) {
-        if (chosen <= 0 || chosen > static_cast<int>(programs.size())) return;
-        add_awake_app(settings_, narrow(programs[chosen - 1]));
-        save_settings(settings_);
-        watch_programs();
-    };
     items.push_back(add);
+    for (const std::string& app : awake_apps(settings_)) {
+        items.push_back(chosen_program(L"awake.app." + widen(app), app, [this, app] { remove_awake_app(settings_, app); }));
+        items.back().under = add.id;
+    }
 }
 
 void Controller::awake_rows(std::vector<Item>& items) {
     if (!has(Feature::awake)) return;
     const Awake now = awake_state(settings_, unix_now());
+    // Closed, the card says what is chosen.
+    const char* const names[] = {"state_off", "awake_timed", "awake_always", "awake_auto"};
+    std::wstring summary = tr(names[static_cast<int>(now.mode)]);
+    if (now.mode == AwakeMode::timed) summary += L"  \u00B7  " + tr("awake_until") + L" " + clock_of(now.until);
+    if (now.mode == AwakeMode::automatic) {
+        for (const std::string& app : awake_apps(settings_)) summary += L"  \u00B7  " + chosen_face(app).name;
+        if (settings_.get_int("awake", "fullscreen", 0)) summary += L"  \u00B7  " + tr("awake_fullscreen");
+    }
+    if (!section(items, L"fold.awake", tr("awake"), summary, L'\uE7F4')) return;
     Item mode;
     mode.kind = Item::Kind::choice;
     mode.id = L"awake.mode";
-    mode.label = tr("awake");
-    mode.detail = now.mode == AwakeMode::timed ? tr("awake_until") + L" " + clock_of(now.until) : tr("awake_detail");
-    if (const auto running = running_programs(); now.mode == AwakeMode::off && !running.empty()) {
-        mode.detail = tr("awake_kept_by") + L" " + running.front();
+    mode.label = tr("awake_mode");
+    mode.joined = true;
+    mode.detail = now.mode == AwakeMode::timed ? tr("awake_until") + L" " + clock_of(now.until) : tr(now.mode == AwakeMode::automatic ? "awake_auto_detail" : "awake_detail");
+    if (const auto running = running_programs(); !running.empty()) {
+        mode.detail = tr("awake_kept_by") + L" " + chosen_face(narrow(running.front())).name;
     }
-    mode.icon = L'\uE7F4';
-    mode.options = {tr("state_off"), tr("awake_timed"), tr("awake_always")};
+    for (const char* const name : names) mode.options.push_back(tr(name));
     mode.selected = static_cast<int>(now.mode);
-    mode.changed = [this](int index) { choose_awake(static_cast<AwakeMode>(std::clamp(index, 0, 2))); };
+    mode.changed = [this](int index) { choose_awake(static_cast<AwakeMode>(std::clamp(index, 0, 3))); };
     items.push_back(mode);
     if (now.mode == AwakeMode::timed) {
         Item minutes;
@@ -191,7 +188,11 @@ void Controller::awake_rows(std::vector<Item>& items) {
             choose_awake(AwakeMode::timed, static_cast<int>(std::clamp(std::wcstol(text.c_str(), nullptr, 10), 1L, 1440L)));
         };
         items.push_back(minutes);
+        Item notice = toggle(L"awake.notify", "awake_notify", "awake", "notify", true);
+        notice.joined = true;
+        items.push_back(notice);
     }
+    if (now.mode != AwakeMode::automatic) return;
     awake_program_rows(items);
     Item full = toggle(L"awake.fullscreen", "awake_fullscreen", "awake", "fullscreen", false, [this] { watch_full_screen(); });
     full.detail = tr("awake_fullscreen_detail");

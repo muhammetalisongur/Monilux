@@ -10,6 +10,7 @@
 #include "core/event_log.h"
 #include "core/monitor_labels.h"
 #include "core/vcp.h"
+#include "platform/sound.h"
 
 namespace monilux {
 namespace {
@@ -47,9 +48,15 @@ void MonitorService::read_details(UINT message, bool colours) {
     worker_.post("details", [this, message, colours] {
         open_ddc();
         auto result = std::make_unique<std::vector<MonitorDetails>>();
-        for (const Display& display : active_displays()) {
+        const std::vector<Display> displays = active_displays();
+        std::vector<std::wstring> external;
+        for (const Display& display : displays) {
+            if (!display.internal) external.push_back(display.id);
+        }
+        for (const Display& display : displays) {
             if (display.internal) continue;
             auto known = capabilities_.find(display.id);
+            Capabilities unread;
             if (known == capabilities_.end()) {
                 std::string text = ddc_.capabilities(display.id);
                 auto parsed = parse_capabilities(text);
@@ -59,13 +66,18 @@ void MonitorService::read_details(UINT message, bool colours) {
                     parsed = parse_capabilities(text);
                 }
                 if (!parsed) {
+                    // What it answers is offered all the same; its list is asked for again next time.
                     log_event("capabilities unreadable, " + std::to_string(text.size()) + " characters");
-                    continue;
+                    unread = Capabilities{};
+                    add_unlisted(display.id, unread);
+                } else {
+                    parsed->text = text;
+                    add_unlisted(display.id, *parsed);
+                    known = capabilities_.emplace(display.id, *parsed).first;
                 }
-                parsed->text = text;
-                known = capabilities_.emplace(display.id, *parsed).first;
             }
-            const Capabilities& supports = known->second;
+            const bool listed = known != capabilities_.end();
+            const Capabilities& supports = listed ? known->second : unread;
             MonitorDetails details;
             details.id = display.id;
             details.capabilities = supports.text;
@@ -90,7 +102,7 @@ void MonitorService::read_details(UINT message, bool colours) {
                 }
                 details.colours_missed = !red || !green || !blue;
             }
-            details.power = power_support(supports);
+            if (listed) details.power = power_support(supports);
             details.reset = factory_reset_code(supports).value_or(0);
             if (supports.inputs.size() > 1) {
                 if (const auto value = ddc_.get(display.id, vcp::kInput)) {
@@ -100,7 +112,69 @@ void MonitorService::read_details(UINT message, bool colours) {
             }
             result->push_back(std::move(details));
         }
+        // Last: asking the monitors takes seconds, and the output may change meanwhile.
+        const auto sounds = sound_outputs(external);
+        for (MonitorDetails& details : *result) {
+            const auto sound = sounds.find(details.id);
+            if (sound == sounds.end()) continue;
+            details.sound = sound->second.id;
+            details.sound_here = sound->second.current;
+            details.sound_volume = sound->second.volume;
+        }
         if (PostMessageW(window_, message, 0, reinterpret_cast<LPARAM>(result.get()))) result.release();
+    });
+}
+
+void MonitorService::add_unlisted(const std::wstring& id, Capabilities& known) {
+    const auto ask = [&](std::uint8_t code) -> std::optional<VcpAnswer> {
+        const auto value = ddc_.get(id, code);
+        return value ? std::optional(VcpAnswer{value->current, value->maximum}) : std::nullopt;
+    };
+    // Two known codes with different answers.
+    const auto one = ask(vcp::kBrightness);
+    if (!one) return;
+    std::optional<VcpAnswer> other;
+    std::uint8_t other_code = 0;
+    for (const std::uint8_t code : {vcp::kVersion, vcp::kInput, vcp::kPreset}) {
+        other = ask(other_code = code);
+        if (other && *other != *one) break;
+        other.reset();
+    }
+    if (!other) return;
+    for (const std::uint8_t code : {vcp::kContrast, vcp::kVolume, vcp::kMute, vcp::kPower}) {
+        if (known.supports(code)) continue;
+        const auto before = ask(vcp::kBrightness), first = before ? ask(code) : std::nullopt;
+        if (!first) continue;
+        const auto after = ask(other_code), second = after ? ask(code) : std::nullopt;
+        if (second && really_supports(code, *before, *first, *after, *second)) known.codes.insert(code);
+    }
+}
+
+void MonitorService::play_through(const std::wstring& output) {
+    worker_.post("sound", [output] { log_event(monilux::play_through(output) ? "sound output changed" : "sound output not changed"); });
+}
+
+void MonitorService::set_output_volume(const std::wstring& output, int percent) {
+    worker_.post("volume:" + std::to_string(std::hash<std::wstring>{}(output)), [output, percent] { monilux::set_output_volume(output, percent); });
+}
+
+void MonitorService::read_sounds(UINT message) {
+    worker_.post("sounds", [this, message] {
+        std::vector<std::wstring> external;
+        for (const Display& display : active_displays()) {
+            if (!display.internal) external.push_back(display.id);
+        }
+        auto found = std::make_unique<std::map<std::wstring, SoundOutput>>(sound_outputs(external));
+        if (PostMessageW(window_, message, 0, reinterpret_cast<LPARAM>(found.get()))) found.release();
+    });
+}
+
+void MonitorService::read_input(const std::wstring& id, UINT message) {
+    worker_.post("input:" + std::to_string(std::hash<std::wstring>{}(id)), [this, id, message] {
+        open_ddc();
+        const auto value = ddc_.get(id, vcp::kInput);
+        auto name = std::make_unique<std::wstring>(id);
+        if (PostMessageW(window_, message, value ? value->current & 0xFF : 0, reinterpret_cast<LPARAM>(name.get()))) name.release();
     });
 }
 
@@ -211,14 +285,14 @@ void MonitorService::set_off_values(const std::map<std::wstring, std::uint32_t>&
     worker_.post("off-values", [this, values] { off_values_ = values; });
 }
 
-void MonitorService::try_full_off(const std::wstring& id, UINT message) {
-    worker_.post("full-off-trial", [this, id, message] {
+void MonitorService::try_off(const std::wstring& id, bool full, UINT message) {
+    worker_.post("off-trial", [this, id, full, message] {
         open_ddc();
-        auto result = FullOffTrial::stayed_on;
-        if (ddc_.set(id, vcp::kPower, vcp::kPowerFull)) {
+        auto result = OffTrial::stayed_on;
+        if (ddc_.set(id, vcp::kPower, full ? vcp::kPowerFull : vcp::kPowerSleep)) {
             Sleep(3000);
             const auto off = ddc_.get(id, vcp::kPower);
-            if (!off || off->current != vcp::kPowerOn) result = FullOffTrial::stuck;
+            if (!off || off->current != vcp::kPowerOn) result = OffTrial::stuck;
             Sleep(3000);
             // It can leave Windows' list and come back, so its handle is looked up every time.
             for (int attempt = 0; attempt < 6; ++attempt) {
@@ -227,7 +301,7 @@ void MonitorService::try_full_off(const std::wstring& id, UINT message) {
                 Sleep(1500);
                 const auto now = ddc_.get(id, vcp::kPower);
                 if (!now || now->current != vcp::kPowerOn) continue;
-                if (result == FullOffTrial::stuck) result = FullOffTrial::woke;
+                if (result == OffTrial::stuck) result = OffTrial::woke;
                 break;
             }
         }
@@ -267,6 +341,7 @@ void MonitorService::displays_changed() {
         open_ = false;
         warm_.clear();
         warming_.clear();
+        if (!waking_.empty()) post_wake(power_order_, 0);
     });
 }
 
@@ -294,14 +369,59 @@ void MonitorService::write_power(const std::vector<std::wstring>& ids, bool on) 
 
 // Off and on share a key: a quick unlock replaces a pending power off.
 void MonitorService::set_power(const std::vector<std::wstring>& ids, bool on, DWORD delay_ms) {
-    worker_.post("power", [this, ids, on, delay_ms] {
+    const std::uint32_t order = ++power_order_;
+    worker_.post("power", [this, ids, on, delay_ms, order] {
         if (delay_ms) Sleep(delay_ms);  // monitors and driver are still waking after unlock
+        waking_.clear();
         write_power(ids, on);
+        if (!on) return;
+        waking_.insert(ids.begin(), ids.end());
+        post_wake(order, 0);
+    });
+}
+
+// A monitor that is waking up misses what it is sent, and one that sleeps can leave Windows' list for
+// a while. So it is looked up anew and told again until it says it is on. What is still missing then
+// gets another chance when the displays change.
+void MonitorService::post_wake(std::uint32_t order, int attempt) {
+    constexpr int kAttempts = 12;
+    worker_.post("wake", [this, order, attempt] {
+        if (order != power_order_ || waking_.empty()) return;
+        Sleep(1500);
+        if (order != power_order_) return;
+        ddc_.open(active_displays());
+        open_ = true;
+        std::erase_if(waking_, [this](const std::wstring& id) {
+            const auto state = ddc_.get(id, vcp::kPower);
+            if (state && (state->current & 0xFF) == vcp::kPowerOn) return true;
+            ddc_.set(id, vcp::kPower, vcp::kPowerOn);
+            return false;
+        });
+        if (waking_.empty()) log_event("monitors on again, attempt " + std::to_string(attempt + 1));
+        else if (attempt + 1 < kAttempts) post_wake(order, attempt + 1);
+        else log_event("monitors not on yet: " + std::to_string(waking_.size()));
+    });
+}
+
+void MonitorService::wake_sleeping(const std::vector<std::wstring>& ids) {
+    const std::uint32_t order = ++power_order_;
+    worker_.post("power", [this, ids, order] {
+        open_ddc();
+        for (const auto& id : ids) {
+            const auto state = ddc_.get(id, vcp::kPower);
+            const std::uint32_t value = state ? state->current & 0xFF : vcp::kPowerOn;
+            if (value > vcp::kPowerOn && value <= vcp::kPowerFull) waking_.insert(id);
+        }
+        if (waking_.empty()) return;
+        write_power({waking_.begin(), waking_.end()}, true);
+        post_wake(order, 0);
     });
 }
 
 void MonitorService::toggle_power(const std::vector<std::wstring>& ids) {
+    ++power_order_;
     worker_.post("power", [this, ids] {
+        waking_.clear();
         open_ddc();
         bool any_on = false;
         for (const auto& id : ids) {
@@ -319,6 +439,7 @@ void MonitorService::set_profile_power(const std::vector<std::wstring>& on, cons
             write_power(on, true);
             Sleep(1500);  // a waking monitor ignores the levels sent to it at once
         }
+        for (const auto& id : off) waking_.erase(id);
         if (!off.empty()) write_power(off, false);
     });
 }

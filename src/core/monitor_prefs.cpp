@@ -65,6 +65,14 @@ std::wstring input_name(std::uint8_t code) {
     }
 }
 
+std::wstring input_name(std::uint8_t code, const std::vector<std::uint8_t>& inputs) {
+    std::wstring name = input_name(code);
+    if (!name.ends_with(L" 1")) return name;
+    const std::wstring kind = name.substr(0, name.size() - 2);
+    const bool more = std::any_of(inputs.begin(), inputs.end(), [&](std::uint8_t other) { return input_name(other) == kind + L" 2"; });
+    return more ? name : kind;
+}
+
 bool has_input_name(std::uint8_t code) { return !input_name(code).starts_with(L"0x"); }
 
 std::vector<std::uint8_t> named_inputs(const std::vector<std::uint8_t>& inputs, const std::vector<std::uint8_t>& own) {

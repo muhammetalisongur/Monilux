@@ -2,12 +2,15 @@
 #include "app/controller.h"
 
 #include <chrono>
+#include <fstream>
 
 #include "app/language.h"
 #include "core/event_log.h"
+#include "core/percent.h"
 #include "core/profiles.h"
 #include "core/version.h"
 #include "platform/http.h"
+#include "platform/installer.h"
 #include "platform/links.h"
 #include "platform/package.h"
 #include "platform/system.h"
@@ -18,6 +21,42 @@ namespace {
 constexpr wchar_t kApiHost[] = L"api.github.com";
 constexpr wchar_t kApiPath[] = L"/repos/muhammetalisongur/Monilux/releases/latest";
 constexpr wchar_t kReleasesPage[] = L"https://github.com/muhammetalisongur/Monilux/releases/latest";
+
+constexpr wchar_t kFileHost[] = L"github.com";
+constexpr wchar_t kFilePath[] = L"/muhammetalisongur/Monilux/releases/download/v";
+constexpr std::size_t kSetupLimit = 64 * 1024 * 1024;
+constexpr int kInstalling = 101, kInstallFailed = 102;
+
+// Downloads the newest setup program, checks it against the hash GitHub gives for it and runs it.
+// False if it could not be done, or if it ended without having replaced this program.
+bool fetch_and_install(const std::stop_token& stop, const std::wstring& language, const std::function<void(int)>& tell) {
+    const auto body = https_get(kApiHost, kApiPath);
+    const auto version = body ? release_version(*body) : std::nullopt;
+    if (!version || !newer_version(*version, narrow(MONILUX_VERSION_W))) return false;
+    const std::string file = "Monilux-" + *version + "-setup.exe";
+    const auto hash = release_sha256(*body, file);
+    if (!hash) return false;
+    int told = 0;
+    const auto setup = https_get(kFileHost, kFilePath + widen(*version + "/" + file), kSetupLimit, [&](int percent) {
+        if (percent != told) tell(told = percent);
+        return !stop.stop_requested();
+    });
+    if (!setup || !has_sha256(*setup, *hash)) return false;
+    const auto path = setup_file();
+    if (path.empty()) return false;
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(setup->data(), static_cast<std::streamsize>(setup->size()));
+        if (!out.flush()) return false;
+    }
+    tell(kInstalling);
+    const HANDLE process = start_setup(path, language);
+    if (!process) return false;
+    // It closes this program; coming to its end here means that it was given up.
+    while (WaitForSingleObject(process, 200) == WAIT_TIMEOUT && !stop.stop_requested()) {}
+    CloseHandle(process);
+    return false;
+}
 
 Item make(Item::Kind kind, const wchar_t* id, std::wstring label = {}) {
     Item item;
@@ -33,10 +72,11 @@ std::int64_t today() {
 
 }  // namespace
 
-// Only on request, or once a day when the user turned that on.
-void Controller::check_updates() {
-    if (checking_) return;
+// On request, and once a day unless the user turned that off.
+void Controller::check_updates(bool by_hand) {
+    if (checking_ || installing_ >= 0) return;
     checking_ = true;
+    asked_by_hand_ = by_hand;
     update_status_ = "searching";
     checking_thread_ = std::jthread([window = window_] {
         const auto body = https_get(kApiHost, kApiPath);
@@ -47,18 +87,71 @@ void Controller::check_updates() {
 }
 
 void Controller::daily_update_check() {
-    if (is_packaged() || !settings_.get_int("update", "auto", 0)) return;  // the Store brings its own updates
+    if (is_packaged() || !settings_.get_int("update", "auto", 1)) return;  // the Store brings its own updates
     if (settings_.get_int("update", "day", 0) == today()) return;
     store("update", "day", std::to_string(today()));
-    check_updates();
+    check_updates(false);
+}
+
+// Found earlier and still not installed: it stays on offer after a restart, without a notice.
+void Controller::recall_update() {
+    const std::string found = settings_.get("update", "found");
+    if (!is_packaged() && newer_version(found, narrow(MONILUX_VERSION_W))) newer_ = found;
+    // The first start after an update shows, where it was asked for, that it is done.
+    const std::string installed = settings_.get("update", "installing");
+    if (installed.empty()) return;
+    store("update", "installing", "");
+    std::error_code error;
+    std::filesystem::remove(setup_file(), error);
+    if (installed != narrow(MONILUX_VERSION_W)) return;
+    PostMessageW(window_, kOpenSettingsMessage, 1, 0);
+}
+
+void Controller::show_updated() {
+    update_status_ = "update_done";
+    SetTimer(window_, kUpdatedTimer, 6000, nullptr);  // then the button is there again
+    open_about();
+}
+
+void Controller::install_update() {
+    if (checking_ || installing_ >= 0) return;
+    installing_ = 0;
+    update_status_.clear();
+    store("update", "installing", newer_);
+    checking_thread_ = std::jthread([window = window_, language = widen(current_language())](const std::stop_token& stop) {
+        const auto tell = [window](int state) { PostMessageW(window, kInstallMessage, static_cast<WPARAM>(state), 0); };
+        if (!fetch_and_install(stop, language, tell) && !stop.stop_requested()) tell(kInstallFailed);
+    });
+    settings_window_.refresh();
+}
+
+void Controller::on_install(int state) {
+    installing_ = state;
+    if (state == kInstallFailed) {
+        installing_ = -1;
+        update_status_ = "update_broken";
+        store("update", "installing", "");
+    }
+    settings_window_.refresh();
 }
 
 void Controller::on_update(std::unique_ptr<std::string> found) {
     checking_ = false;
     log_event("update check: " + (found->empty() ? "no answer" : *found));
-    newer_ = newer_version(*found, narrow(MONILUX_VERSION_W)) ? *found : "";
-    update_status_ = found->empty() ? "update_failed" : newer_.empty() ? "update_none" : "";
-    if (!newer_.empty()) tray_.notify(tr("update_found") + L" " + widen(newer_));
+    update_status_ = found->empty() ? "update_failed" : "";
+    if (!found->empty()) {
+        newer_ = newer_version(*found, narrow(MONILUX_VERSION_W)) ? *found : "";
+        if (newer_.empty()) update_status_ = "update_none";
+        store("update", "found", newer_);
+    }
+    // One notice for each version; whoever asked by hand sees the answer where they asked.
+    if (!found->empty() && !newer_.empty() && settings_.get("update", "told") != newer_) {
+        store("update", "told", newer_);
+        if (!asked_by_hand_) {
+            tray_.notify(tr("update_found") + L" " + widen(newer_) + L"\n" + tr("update_click"));
+            update_notice_ = true;
+        }
+    }
     settings_window_.refresh();
 }
 
@@ -68,6 +161,7 @@ void Controller::reset_settings() {
     fresh.set("general", "welcomed", "1");
     fresh.set("schedule", "entries", "none");
     replace_settings(fresh);
+    replaced(L"about.reset", "reset_done");
 }
 
 void Controller::replace_settings(const Settings& next) {
@@ -79,7 +173,7 @@ void Controller::replace_settings(const Settings& next) {
     restore_held();
     wake_profile_screens();
     give_colours_back();
-    backup_settings();
+    backed_up_ = backup_settings();
     settings_ = next;
     save_settings(settings_);
     record_events();
@@ -99,23 +193,41 @@ void Controller::replace_settings(const Settings& next) {
     load_details();
 }
 
+// Another notice may be the one that was clicked.
+void Controller::open_notice() {
+    if (std::exchange(update_notice_, false)) open_about();
+}
+
 void Controller::update_rows(std::vector<Item>& items) {
     Item check = make(Item::Kind::action, L"update.check", tr("update_check"));
     check.button = tr("check");
     check.icon = L'\uE895';
     check.quiet = true;
     if (!update_status_.empty()) check.detail = tr(update_status_.c_str());
-    check.clicked = [this] { check_updates(); };
+    check.clicked = [this] { check_updates(true); };
+    if (update_status_ == "update_done") {
+        check.detail = tr("update_found") + L" " MONILUX_VERSION_W;
+        check.button = L"\u2713  " + tr("update_done");
+        check.done = true;
+        check.clicked = {};
+    }
     if (!newer_.empty()) {
-        check.detail = tr("update_found") + L" " + widen(newer_);
-        check.button = tr("download");
+        if (update_status_ != "update_broken") check.detail = tr("update_found") + L" " + widen(newer_);
         check.quiet = false;
-        check.clicked = [] { open_link(kReleasesPage); };
+        // A copy that was only unpacked is replaced by its owner.
+        const bool own = installed_by_setup();
+        check.button = tr(own ? "update_now" : "download");
+        check.clicked = [this, own] { own ? install_update() : open_link(kReleasesPage); };
+        if (installing_ >= 0) {
+            check.progress = std::min(installing_, 100);
+            check.detail = installing_ == kInstalling ? tr("update_installing") : tr("update_loading") + L" " + percent_text(installing_);
+            check.button.clear();
+            check.clicked = {};
+        }
     }
     items.push_back(check);
-    Item automatic = toggle(L"update.auto", "update_auto", "update", "auto", false, [this] { daily_update_check(); });
+    Item automatic = toggle(L"update.auto", "update_auto", "update", "auto", true, [this] { daily_update_check(); });
     automatic.joined = true;
-    automatic.detail = tr("update_auto_detail");
     items.push_back(automatic);
 }
 
@@ -139,12 +251,13 @@ void Controller::about_page(std::vector<Item>& items) {
     diagnostic_rows(items);
 
     Item reset = make(Item::Kind::action, L"about.reset", tr("reset"));
-    reset.detail = tr("reset_detail");
+    reset.detail = transfer_row_ == reset.id ? transfer_text() : tr("reset_detail");
     reset.button = tr("reset_button");
     reset.quiet = true;
     reset.icon = L'\uE777';
     reset.clicked = [this] { ask_reset(); };
     items.push_back(reset);
+    undo_row(items, L"about.reset");
 }
 
 // Says what every part goes back to before it happens.
@@ -154,23 +267,29 @@ void Controller::ask_reset() {
     for (const FeatureInfo& info : all_features()) parts += has(info.feature);
     for (const int id : profile_ids(settings_)) saved += profile_saved(id);
     for (const MonitorState& monitor : state_.monitors) named += !settings_.get(monitor_section(monitor.id), "name").empty();
-    std::wstring language = tr("language_system");
-    for (const auto& known : languages()) {
-        if (known.tag == settings_.get("general", "language")) language = known.name;
-    }
+    const auto language = [](const std::string& setting) {
+        const std::string tag = language_for(setting);
+        for (const auto& known : languages()) {
+            if (known.tag == tag) return known.name;
+        }
+        return widen(tag);
+    };
     Question question;
     question.title = tr("reset_ask");
-    question.text = tr("ask_changes");
     std::size_t keys = shortcuts(settings_).size();
     for (const char* key : {"up", "down", "toggle", "focus"}) keys += !settings_.get("keys", key).empty();
     question.lines = {
-        {tr("language"), language, tr("language_system")},
-        {tr("page_features"), count(parts) + L" / " + count(all_features().size()), tr("state_all_on")},
-        {tr("page_sun"), schedule_on() ? count(schedule_entries(settings_).size()) : tr("state_off"), tr("state_off")},
+        {tr("language"), language(settings_.get("general", "language")), language("")},
+        {tr("schedule_auto"), schedule_on() ? count(schedule_entries(settings_).size()) : tr("state_off"), tr("state_off")},
     };
+    std::erase_if(question.lines, [](const auto& line) { return line.before == line.after; });
+    if (const std::size_t all = all_features().size(); parts != all) {
+        question.lines.push_back({tr("page_features"), count(parts) + L" / " + count(all), tr("state_all_on")});
+    }
     if (saved) question.lines.push_back({tr("page_profiles"), count(saved), tr("state_removed")});
     if (keys) question.lines.push_back({tr("shortcuts"), count(keys), tr("state_removed")});
     if (named) question.lines.push_back({tr("page_monitors"), count(named), tr("state_names")});
+    question.text = tr(question.lines.empty() ? "ask_details" : "ask_changes");
     question.note = tr("reset_note");
     question.confirm = tr("reset_button");
     question.confirmed = [this] { reset_settings(); };

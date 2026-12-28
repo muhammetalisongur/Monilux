@@ -50,15 +50,35 @@ std::vector<Display> active_displays() {
     return result;
 }
 
-std::vector<std::wstring> monitors_of(HWND window) {
+namespace {
+
+std::vector<std::wstring> monitors_on(HMONITOR screen) {
     MONITORINFOEXW info{};
     info.cbSize = sizeof(info);
     std::vector<std::wstring> ids;
-    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &info)) return ids;
+    if (!GetMonitorInfoW(screen, &info)) return ids;
     for (const Display& display : active_displays()) {
         if (display.gdi_device == info.szDevice) ids.push_back(display.id);
     }
     return ids;
+}
+
+}  // namespace
+
+std::vector<std::wstring> monitors_of(HWND window) { return monitors_on(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY)); }
+
+bool is_desktop(HWND window) {
+    wchar_t name[32]{};
+    GetClassNameW(window, name, 32);
+    return lstrcmpW(name, L"Progman") == 0 || lstrcmpW(name, L"WorkerW") == 0;
+}
+
+std::vector<std::wstring> monitors_of_pointed_desktop() {
+    POINT at{};
+    if (!GetCursorPos(&at)) return {};
+    const HWND under = WindowFromPoint(at);
+    if (!under || !is_desktop(GetAncestor(under, GA_ROOT))) return {};
+    return monitors_on(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST));
 }
 
 }  // namespace monilux

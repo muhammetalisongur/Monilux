@@ -71,3 +71,16 @@ TEST_CASE("the mildest reset a monitor offers is used") {
     CHECK(code("vcp(02 04 08 10 12)") == kResetAll);
     CHECK_FALSE(code("vcp(02 08 10 12 14(04 05))").has_value());
 }
+
+TEST_CASE("an unlisted code counts only when its answer is its own") {
+    const VcpAnswer bright{100, 100}, version{514, 65535}, volume{50, 100};
+    CHECK(really_supports(vcp::kVolume, bright, volume, version, volume));
+    CHECK_FALSE(really_supports(vcp::kVolume, bright, bright, version, version));  // an echo
+    CHECK(really_supports(vcp::kVolume, bright, bright, version, bright));         // as loud as it is bright
+    CHECK_FALSE(really_supports(vcp::kVolume, bright, volume, bright, volume));    // cannot be told
+    CHECK_FALSE(really_supports(vcp::kVolume, bright, {0, 0}, version, {0, 0}));
+    CHECK_FALSE(really_supports(vcp::kMute, bright, volume, version, volume));
+    CHECK(really_supports(vcp::kMute, bright, {2, 2}, version, {2, 2}));
+    CHECK(really_supports(vcp::kPower, bright, {1, 5}, version, {1, 5}));
+    CHECK_FALSE(really_supports(vcp::kPower, bright, {0, 5}, version, {0, 5}));
+}

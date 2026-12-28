@@ -31,6 +31,14 @@ void store_ids(Settings& settings, const std::vector<int>& ids) {
     settings.set("schedule", "entries", text.empty() ? "none" : text);
 }
 
+// Where day or night begins, by the source the night light and the theme use as well.
+void place_phase(const Settings& settings, ScheduleEntry& entry) {
+    const bool day = entry.phase == Phase::day;
+    entry.event.reset();
+    if (settings.get("daynight", "source", "sun") == "sun") entry.event = day ? SunEvent::sunrise : SunEvent::sunset_start;
+    else entry.minute = parse_time(settings.get("daynight", day ? "day" : "night")).value_or(day ? 7 * 60 : 19 * 60);
+}
+
 std::vector<int> entry_ids(const Settings& settings) { return numbers(settings.get("schedule", "entries")); }
 
 }  // namespace
@@ -53,6 +61,8 @@ std::vector<ScheduleEntry> schedule_entries(const Settings& settings) {
             if (when == kEventNames[i]) entry.event = static_cast<SunEvent>(i);
         }
         entry.minute = parse_time(settings.get(section, "time")).value_or(12 * 60);
+        entry.phase = when == "day_start" ? Phase::day : when == "night_start" ? Phase::night : Phase::none;
+        if (entry.phase != Phase::none) place_phase(settings, entry);
         entry.level = std::clamp(settings.get_int(section, "level", 50), 0, 100);
         entry.shade = entry.level > 0 ? 0 : std::clamp(settings.get_int(section, "shade", 0), 0, 100);
         const std::string days = settings.get(section, "days");
@@ -64,7 +74,7 @@ std::vector<ScheduleEntry> schedule_entries(const Settings& settings) {
 
 void save_entry(Settings& settings, const ScheduleEntry& entry) {
     const std::string section = entry_section(entry.id);
-    settings.set(section, "when", entry.event ? kEventNames[static_cast<int>(*entry.event)] : "clock");
+    settings.set(section, "when", entry.phase == Phase::day ? "day_start" : entry.phase == Phase::night ? "night_start" : entry.event ? kEventNames[static_cast<int>(*entry.event)] : "clock");
     settings.set(section, "time", format_time(entry.minute));
     settings.set(section, "days", entry.days == Days::workdays ? "workdays" : entry.days == Days::weekend ? "weekend" : "");
     settings.set(section, "level", std::to_string(entry.level));
@@ -80,6 +90,16 @@ int add_entry(Settings& settings, int minute, int level) {
     settings.set("schedule", "next", std::to_string(id + 1));
     save_entry(settings, {id, std::nullopt, minute, level, 0});
     return id;
+}
+
+int add_phase(Settings& settings, Phase phase, int level) {
+    ScheduleEntry entry;
+    entry.id = add_entry(settings, phase == Phase::day ? 7 * 60 : 19 * 60, level);
+    entry.minute = phase == Phase::day ? 7 * 60 : 19 * 60;
+    entry.level = level;
+    entry.phase = phase;
+    save_entry(settings, entry);
+    return entry.id;
 }
 
 void remove_entry(Settings& settings, int id) {
@@ -145,6 +165,11 @@ void migrate_schedule(Settings& settings, const std::vector<std::string>& monito
     if (settings.get("schedule", "entries").empty()) settings.set("schedule", "entries", "none");
     settings.set("schedule", "per_monitor", per_monitor ? "1" : "0");
     settings.set("schedule", "enabled", mode == "off" ? "0" : "1");
+}
+
+bool counts_at_once(const std::vector<ScheduleEntry>& entries, const ScheduleNow& now, std::int64_t midnight) {
+    return entries.size() > 1 || now.since >= midnight ||
+           std::any_of(entries.begin(), entries.end(), [&](const ScheduleEntry& entry) { return entry.id == now.id && entry.phase != Phase::none; });
 }
 
 std::optional<ScheduleNow> schedule_now(const std::vector<ScheduleEntry>& entries, std::int64_t now, int second_of_day,

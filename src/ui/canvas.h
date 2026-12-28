@@ -53,12 +53,18 @@ public:
     void polygon(const D2D1_POINT_2F* points, int count, const D2D1_COLOR_F& fill, const D2D1_COLOR_F& edge);
     void text(const std::wstring& value, const D2D1_RECT_F& rect, Font font, const D2D1_COLOR_F& color,
               Align align = Align::leading, bool wrap = false);
+    // Centred, wrapped text with a symbol of the icon font on a plate of its own where `value` has a ^.
+    void text_with_symbol(std::wstring value, const D2D1_RECT_F& rect, wchar_t symbol, const D2D1_COLOR_F& color,
+                          const D2D1_COLOR_F& plate);
     // Centred text turned by `degrees` around `centre`.
     void turned_text(const std::wstring& value, const D2D1_RECT_F& rect, Font font, const D2D1_COLOR_F& color,
                      D2D1_POINT_2F centre, float degrees);
     // An icon-font glyph of any size, centred on centre.
     void glyph(wchar_t symbol, D2D1_POINT_2F centre, float size, const D2D1_COLOR_F& color);
     void image(HICON icon, const D2D1_RECT_F& rect);
+    // Until `restore`, coordinates are those of a picture of this width at another place and size.
+    void place(D2D1_POINT_2F corner, float scale, float width);
+    void restore();
     void clip(const D2D1_RECT_F& rect);
     void unclip();
     float text_height(const std::wstring& value, float width, Font font) const;
@@ -88,6 +94,8 @@ private:
     bool rtl_ = false;
     float opacity_ = 1;
     D2D1_MATRIX_3X2_F mirror_{};
+    D2D1_MATRIX_3X2_F upright_ = D2D1::Matrix3x2F::Identity();  // for words, which are never mirrored
+    float whole_ = 0;  // the width outside of a placed picture
     float width_ = 0;
     std::unique_ptr<Picture> picture_;
     Microsoft::WRL::ComPtr<ID2D1Factory> factory_;

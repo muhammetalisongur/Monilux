@@ -28,7 +28,16 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     if (__argc > 1) return monilux::run_command_line(__argc, __wargv);
 
     HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\Monilux.Instance");
-    if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    // One without its window is on its way out, held up by a monitor that has yet to answer: it is
+    // waited for, or an update that starts the new program would leave none running.
+    for (int tries = 0; mutex && GetLastError() == ERROR_ALREADY_EXISTS; ++tries) {
+        if (tries == 75) return 0;
+        CloseHandle(mutex);
+        Sleep(200);
+        if (FindWindowW(monilux::kMainClass, nullptr)) return 0;
+        mutex = CreateMutexW(nullptr, FALSE, L"Local\\Monilux.Instance");
+    }
+    if (!mutex) return 0;
 
     // Screen readers call into the windows through COM, on this thread.
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

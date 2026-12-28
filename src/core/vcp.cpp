@@ -61,6 +61,16 @@ std::optional<Capabilities> parse_capabilities(std::string_view text) {
     return std::nullopt;  // the group never closed
 }
 
+bool really_supports(std::uint8_t code, VcpAnswer before, VcpAnswer first, VcpAnswer after, VcpAnswer second) {
+    if (before == after || first != second) return false;  // nothing to tell an echo by, or one
+    const std::uint32_t value = first.current & 0xFF;
+    switch (code) {
+    case vcp::kMute: return value == 1 || value == 2;
+    case vcp::kPower: return value >= 1 && value <= 5 && first.maximum <= 5;
+    default: return first.maximum > 0 && first.maximum <= 255 && first.current <= first.maximum;
+    }
+}
+
 std::string power_support(const Capabilities& capabilities) {
     if (!capabilities.supports(vcp::kPower)) return "none";
     std::string text;

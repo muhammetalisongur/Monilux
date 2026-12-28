@@ -12,6 +12,7 @@
 #include "core/event_log.h"
 #include "core/flyout_layout.h"
 #include "core/profiles.h"
+#include "platform/sound.h"
 #include "platform/appearance.h"
 #include "platform/programs.h"
 #include "platform/cleaning.h"
@@ -25,7 +26,6 @@ namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kSnapshotMessage = WM_APP + 2;
 constexpr UINT kWheelMessage = WM_APP + 3;
-constexpr UINT kOpenSettingsMessage = WM_APP + 4;
 constexpr UINT kCommandOpen = 1;
 constexpr UINT kCommandExit = 2;
 constexpr UINT kCommandSettings = 3;
@@ -33,6 +33,7 @@ constexpr UINT kCommandSkipNight = 4;
 constexpr UINT kCommandFocus = 5;
 constexpr UINT kCommandPresent = 6;
 constexpr UINT kCommandClean = 7;
+constexpr UINT kCommandRefresh = 8;
 constexpr UINT kCommandHold = 80;      // plus the choice
 constexpr UINT kCommandAwake = 50;     // plus the choice
 constexpr UINT kCommandProfile = 100;  // plus the profile id
@@ -50,7 +51,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
       monitors_(window, kSnapshotMessage),
       flyout_({
           [this] {
-              FlyoutText text{tr("refreshing"), tr("up_to_date"), tr("linked"), tr("each_monitor"), tr("read_again"),
+              FlyoutText text{tr("linked"), tr("each_monitor"),
                               tr("settings"), tr("toggle_theme"), tr("screens_off"), tr("pair_join"), tr("pair_next"),
                               tr("pair_split"), tr("undo_level"), hold_text(), rtl_language(), {}};
               if (has(Feature::panel_profiles)) {
@@ -60,12 +61,20 @@ Controller::Controller(HINSTANCE instance, HWND window)
               }
               text.show_settings = has(Feature::panel_settings);
               text.show_link = has(Feature::panel_link);
-              text.show_refresh = has(Feature::panel_refresh);
               text.show_theme = has(Feature::panel_theme);
               text.show_screens_off = has(Feature::panel_screens_off);
               text.show_undo = can_undo();
               text.show_hold = has(Feature::panel_hold) && schedule_on();
               text.holding = paused_;
+              text.focus = tr("focus_mode");
+              text.show_focus = has(Feature::panel_focus) && state_.monitors.size() > 1;
+              text.focusing = focus_;
+              text.present = tr("present");
+              text.show_present = has(Feature::panel_present);
+              text.presenting = presenting_;
+              text.sound = tr("sound_all");
+              text.show_sound = has(Feature::panel_sound) && (sound_share_ || can_share_sound());
+              text.sounding = sound_share_ != nullptr;
               text.movable = has(Feature::panel_order);
               return text;
           },
@@ -77,10 +86,6 @@ Controller::Controller(HINSTANCE instance, HWND window)
               settings_.set("flyout", "linked", linked_ ? "1" : "0");
               save_settings(settings_);
               flyout_.update(rows(), linked_);
-          },
-          [this] {
-              flyout_.set_busy(true);
-              refresh();
           },
           [this] {
               flyout_closed_at_ = GetTickCount64();
@@ -110,6 +115,15 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [this](const std::vector<std::wstring>& ids) { order_cards(ids); },
           [this](const std::wstring& id, int choice) { choose_in_card(id, choice); },
+          [this] { set_focus_mode(!focus_); },
+          [this] { set_presenting(!presenting_); },
+          [this] {
+              store("sound", "all", sound_share_ ? "0" : "1");
+              sync_sound_share();
+              read_details();
+              flyout_.update(rows(), linked_);
+              settings_window_.refresh();
+          },
       }),
       settings_window_({
           [this] { return pages(); },
@@ -125,8 +139,19 @@ Controller::Controller(HINSTANCE instance, HWND window)
               keys_->capture(capturing);
               if (!capturing) apply_key_settings();
           },
+          [this] {
+              clear_faces();
+              sound_watch_.reset();
+          },
+          [this](HWND window) {
+              if (focus_ && !locked_ && !dimmed_) follow_focus(window);  // our own windows are not reported by Windows
+          },
       }),
       welcome_({
+          [this](bool start) {
+              if (start != autostart_enabled()) set_autostart(start);
+              settings_window_.refresh();
+          },
           // Posted: the window is still closing when it asks.
           [this] { PostMessageW(window_, kOpenSettingsMessage, 0, 0); },
           [this] { store("general", "welcomed", "1"); },
@@ -141,6 +166,8 @@ Controller::Controller(HINSTANCE instance, HWND window)
     refresh();
     // Also once: a monitor takes seconds to say what it offers, and a click should not wait for it.
     load_details();
+    recall_update();
+    recall_undo();
     start_events();
     arm_idle();
     watch_programs();
@@ -150,6 +177,8 @@ Controller::Controller(HINSTANCE instance, HWND window)
 
 void Controller::show_welcome() {
     welcome_.open({tr("welcome_title"), tr("welcome_text"), tr("welcome_done"), tr("welcome_settings"),
+                   // Offered ticked the first time; later it shows how it is.
+                   tr("autostart"), autostart_enabled() || !settings_.get_int("general", "welcomed", 0),
                    {tr("welcome_step1"), tr("welcome_step2"), tr("welcome_step3"), tr("welcome_step4")}, rtl_language()});
 }
 
@@ -179,6 +208,8 @@ Controller::~Controller() {
     flyout_.close();
     tray_.remove();
     if (icon_) DestroyIcon(icon_);
+    settings_window_.close();
+    clear_faces();
     for (const HICON picture : tray_pictures_) {
         if (picture) DestroyIcon(picture);
     }
@@ -238,6 +269,20 @@ void Controller::update_tip() {
     if (tip == tip_) return;
     tip_ = tip;
     tray_.set_tip(tip);
+    if (wheel_tip_.shown()) show_wheel_tip();
+}
+
+void Controller::show_wheel_tip() {
+    RECT icon{};
+    if (flyout_.is_open() || !tray_.bounds(icon)) return;  // the panel shows the levels itself
+    if (!wheel_tip_.shown()) tray_.show_tip(false);
+    wheel_tip_.show(window_, tip_, icon, !taskbar_is_light(), rtl_language());
+}
+
+void Controller::hide_wheel_tip() {
+    if (!wheel_tip_.shown()) return;
+    wheel_tip_.hide();
+    tray_.show_tip(!flyout_.is_open());
 }
 
 // Runs only while the icon is moving.
@@ -309,6 +354,7 @@ std::vector<FlyoutRow> Controller::rows() const {
         const bool open = more && std::find(expanded_.begin(), expanded_.end(), monitor.id) != expanded_.end();
         result.push_back({monitor.label, monitor.percent, monitor.id, FlyoutRow::Kind::brightness, more, open});
         result.back().pair = pair_state(monitor);
+        result.back().range = range_text(limits_of(monitor));
         result.back().inside = !members.empty() && in_group(monitor);
         if (!open) continue;
         if (dims) result.push_back({tr("dimming_short"), shade_of(monitor), monitor.id, FlyoutRow::Kind::dimming});
@@ -364,7 +410,7 @@ void Controller::choose_in_card(const std::wstring& id, int choice) {
             const int input = inputs[static_cast<std::size_t>(choice)];
             if (details.input == input) return;
             details.input = input;
-            monitors_.set_raw(id, vcp::kInput, static_cast<std::uint32_t>(input));
+            switch_input(id, input);
             flyout_.update(rows(), linked_);
             settings_window_.refresh();
             return;
@@ -383,7 +429,7 @@ void Controller::load_details() {
 bool Controller::details_missing() const {
     return std::any_of(state_.monitors.begin(), state_.monitors.end(), [this](const MonitorState& monitor) {
         return !monitor.internal && !monitor.software && std::none_of(details_.begin(), details_.end(),
-                                                 [&](const MonitorDetails& found) { return found.id == monitor.id; });
+                                                 [&](const MonitorDetails& found) { return found.id == monitor.id && !found.capabilities.empty(); });
     });
 }
 
@@ -442,7 +488,7 @@ void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details
     bool learned = false;  // kept: the lock key has no time to ask
     for (const MonitorDetails& found : details_) {
         const std::string section = monitor_section(found.id);
-        if (settings_.get(section, "powers") == found.power) continue;
+        if (found.power.empty() || settings_.get(section, "powers") == found.power) continue;
         settings_.set(section, "powers", found.power);
         learned = true;
     }
@@ -494,12 +540,22 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
 // Changes that follow each other closely are one: a drag, some notches of the wheel.
 void Controller::remember_levels() {
     constexpr ULONGLONG kTogetherMs = 3000;
+    constexpr UINT kUndoMs = 30'000;
     const ULONGLONG now = GetTickCount64();
     if (before_hand_.empty() || now - hand_at_ > kTogetherMs) {
         before_hand_.clear();
         for (const MonitorState& monitor : state_.monitors) before_hand_.emplace_back(monitor.id, on_scale({monitor.percent, shade_of(monitor)}));
     }
     hand_at_ = now;
+    if (has(Feature::panel_undo)) SetTimer(window_, kUndoTimer, kUndoMs, nullptr);
+}
+
+void Controller::forget_levels() {
+    KillTimer(window_, kUndoTimer);
+    const bool offered = can_undo();
+    before_hand_.clear();
+    hand_at_ = 0;
+    if (offered) flyout_.update(rows(), linked_);
 }
 
 bool Controller::can_undo() const {
@@ -540,9 +596,27 @@ void Controller::set_all(int percent) {
     update_icon();
 }
 
+// From the start, as if they had just been connected: one that did not answer gets another chance.
+void Controller::find_monitors() {
+    monitors_.displays_changed();
+    layers_.displays_changed();
+    watch_attached();
+    details_.clear();
+    details_requested_ = false;
+    details_ready_ = false;
+    warmed_.clear();
+    colours_asked_ = false;
+    details_reads_ = 0;
+    cancel_ramp();
+    gate_.changed();
+    synced_at_ = 0;
+    refresh();
+}
+
 void Controller::open_flyout() {
     // The click that just closed it must not open it again.
     if (GetTickCount64() - flyout_closed_at_ < 300) return;
+    hide_wheel_tip();
     tray_.show_tip(false);  // it would lie over the buttons of the panel and take their clicks
     flyout_.show(rows(), linked_, flyout_anchor());  // the last known values at once
     load_details();
@@ -573,6 +647,8 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     }
     apply_monitor_settings();
     sync_shades();
+    // The program may have ended, or the computer restarted, while the lock had them off.
+    if (!locked_ && !std::exchange(woke_at_start_, true)) monitors_.wake_sleeping(power_targets());
     if (!dimmed_ && !before_idle_.empty()) restore_idle();  // one that was still waking up then
     // While dimmed the values read back are the dimmed ones: that is what they are.
     synced_at_ = GetTickCount64();
@@ -580,7 +656,6 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     if (warm_by_monitors() && night_on().value_or(false) && details_ready_ && details_reads_ < kMostReads && details_missing()) load_colours();
     update_icon();
     flyout_.update(rows(), linked_);
-    flyout_.set_busy(false);
     watch_panel();
     run_schedule();
     settings_window_.refresh();
@@ -619,6 +694,7 @@ void Controller::apply_wheel() {
 }
 
 void Controller::show_menu(POINT at) {
+    hide_wheel_tip();
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
     AppendMenuW(menu, MF_STRING, kCommandOpen, tr("open").c_str());
@@ -635,6 +711,7 @@ void Controller::show_menu(POINT at) {
     if (has(Feature::menu_present)) AppendMenuW(menu, MF_STRING | (presenting_ ? MF_CHECKED : 0u), kCommandPresent, tr("present").c_str());
     if (has(Feature::menu_cleaning)) AppendMenuW(menu, MF_STRING, kCommandClean, tr("cleaning").c_str());
     if (has(Feature::menu_awake)) awake_menu(menu, kCommandAwake);
+    if (has(Feature::menu_refresh)) AppendMenuW(menu, MF_STRING, kCommandRefresh, tr("read_again").c_str());
     // Saved profiles are one click away.
     bool separated = false;
     for (const int id : has(Feature::menu_profiles) ? saved_profiles() : std::vector<int>{}) {
@@ -661,6 +738,9 @@ void Controller::on_tray(WPARAM wparam, LPARAM lparam) {
     case NIN_SELECT:
     case NIN_KEYSELECT:
         open_flyout();
+        break;
+    case NIN_BALLOONUSERCLICK:
+        open_notice();
         break;
     case WM_CONTEXTMENU:
         show_menu({GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam)});
@@ -705,6 +785,36 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kDetailsMessage:
         on_details(std::unique_ptr<std::vector<MonitorDetails>>(reinterpret_cast<std::vector<MonitorDetails>*>(lparam)));
         return true;
+    case kSoundMessage:
+        if (!sound_watch_) return true;
+        if (wparam) {  // other outputs than those it knows
+            sound_watch_.reset();
+            sound_watch_ = std::make_unique<SoundWatch>(window_, kSoundMessage);
+        }
+        monitors_.read_sounds(kSoundsMessage);
+        return true;
+    case kSoundsMessage: {
+        const auto sounds = std::unique_ptr<std::map<std::wstring, SoundOutput>>(reinterpret_cast<std::map<std::wstring, SoundOutput>*>(lparam));
+        for (MonitorDetails& found : details_) {
+            const auto sound = sounds->find(found.id);
+            const SoundOutput output = sound == sounds->end() ? SoundOutput{} : sound->second;
+            found.sound = output.id;
+            found.sound_here = output.current;
+            found.sound_volume = output.volume;
+        }
+        settings_window_.refresh();
+        return true;
+    }
+    case kInputMessage: {
+        const auto id = std::unique_ptr<std::wstring>(reinterpret_cast<std::wstring*>(lparam));
+        for (MonitorDetails& found : details_) {
+            if (found.id != *id || !wparam || found.input == static_cast<int>(wparam)) continue;
+            found.input = static_cast<int>(wparam);
+            flyout_.update(rows(), linked_);
+            settings_window_.refresh();
+        }
+        return true;
+    }
     case kCodeMessage:
         on_code_sent(wparam != 0, static_cast<int>(lparam));
         return true;
@@ -717,11 +827,14 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case kPictureMessage:
         choose_wallpaper(wparam != 0);
         return true;
+    case kProgramMessage:
+        choose_program(static_cast<int>(wparam));
+        return true;
     case kFactoryMessage:
         on_factory_reset(std::unique_ptr<FactoryResult>(reinterpret_cast<FactoryResult*>(lparam)));
         return true;
     case kTrialMessage:
-        on_full_off_trial(static_cast<FullOffTrial>(wparam));
+        on_off_trial(static_cast<OffTrial>(wparam));
         return true;
     case kRunningMessage:
         forget_running(static_cast<DWORD>(wparam));
@@ -734,10 +847,15 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         settings_window_.refresh();
         return true;
     case kOpenSettingsMessage:
-        open_settings();
+        wparam ? show_updated() : open_settings();
         return true;
     case kWheelMessage:
+        if (lparam) {  // the pointer has left the icon
+            hide_wheel_tip();
+            return true;
+        }
         on_wheel(static_cast<short>(wparam) * (settings_.get_int("wheel", "invert", 0) ? -1 : 1));
+        show_wheel_tip();
         return true;
     case WM_COMMAND:
         if (LOWORD(wparam) == kCommandOpen) open_flyout();
@@ -746,6 +864,10 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (LOWORD(wparam) == kCommandSkipNight) skip_tonight();
         if (LOWORD(wparam) == kCommandPresent) set_presenting(!presenting_);
         if (LOWORD(wparam) == kCommandClean) clean_screens();
+        if (LOWORD(wparam) == kCommandRefresh) {
+            find_monitors();
+            open_flyout();  // shows what was found
+        }
         if (LOWORD(wparam) == kCommandFocus) set_focus_mode(!focus_);
         if (LOWORD(wparam) >= kCommandHold && LOWORD(wparam) < kCommandProfile) hold_schedule(LOWORD(wparam) - kCommandHold);
         if (LOWORD(wparam) >= kCommandAwake && LOWORD(wparam) < kCommandHold) on_awake_menu(LOWORD(wparam) - kCommandAwake);
@@ -757,19 +879,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case WM_DISPLAYCHANGE:
         log_event("displays changed");
-        monitors_.displays_changed();
-        layers_.displays_changed();
-        watch_attached();
-        details_.clear();
-        details_requested_ = false;
-        details_ready_ = false;
-        warmed_.clear();
-        colours_asked_ = false;
-        details_reads_ = 0;
-        cancel_ramp();
-        gate_.changed();
-        synced_at_ = 0;
-        refresh();
+        find_monitors();
         return false;
     case WM_SETTINGCHANGE:
         if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) {

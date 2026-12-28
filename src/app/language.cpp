@@ -80,10 +80,14 @@ const std::vector<Language>& languages() {
     return list;
 }
 
-void load_language(const std::string& setting) {
+std::string language_for(const std::string& setting) {
     std::vector<std::string> tags;
     for (const auto& language : languages()) tags.push_back(language.tag);
-    g_current = std::ranges::find(tags, setting) != tags.end() ? setting : match_language(windows_language(), tags);
+    return std::ranges::find(tags, setting) != tags.end() ? setting : match_language(windows_language(), tags);
+}
+
+void load_language(const std::string& setting) {
+    g_current = language_for(setting);
     g_catalog.load(resource_text("en"), resource_text(g_current));
     set_percent_sign_first(g_current == "tr");
 }

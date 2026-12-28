@@ -38,6 +38,19 @@ std::optional<std::string> release_version(std::string_view json) {
     return std::string(tag);
 }
 
+std::optional<std::string> release_sha256(std::string_view json, std::string_view file) {
+    const auto name = json.find("\"" + std::string(file) + "\"");
+    if (name == std::string_view::npos) return std::nullopt;
+    // The address of the file closes its description; what follows belongs to the next one.
+    const auto end = json.find("\"browser_download_url\"", name);
+    constexpr std::string_view key = "\"sha256:";
+    const auto at = json.find(key, name);
+    if (at == std::string_view::npos || at > end || json.size() < at + key.size() + 65) return std::nullopt;
+    const std::string_view digits = json.substr(at + key.size(), 64);
+    if (digits.find_first_not_of("0123456789abcdef") != std::string_view::npos || json[at + key.size() + 64] != '"') return std::nullopt;
+    return std::string(digits);
+}
+
 bool newer_version(std::string_view found, std::string_view current) {
     const auto a = parts(found), b = parts(current);
     return a && b && *a > *b;

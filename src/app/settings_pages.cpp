@@ -44,24 +44,40 @@ std::string monitor_section(const std::wstring& id) { return "monitor:" + narrow
 
 void Controller::open_settings() {
     flyout_.close();
+    // Asked anew each time: the monitor's own buttons may have changed something. Not while their
+    // colours are ours.
+    if (!settings_window_.handle() && warmed_.empty()) {
+        details_requested_ = false;
+        details_reads_ = 0;
+    }
     settings_window_.open();
+    if (has(Feature::volume) && !sound_watch_) {
+        sound_watch_ = std::make_unique<SoundWatch>(window_, kSoundMessage);
+        monitors_.read_sounds(kSoundsMessage);
+    }
     refresh();
 }
 
 namespace {
-enum PageId { kGeneral, kFeatures, kMonitors, kSchedule, kTheme, kProfiles, kKeys, kAbout };
+enum PageId { kGeneral, kFeatures, kMonitors, kDay, kProfiles, kKeys, kAbout };
 }
 
 // A page whose features are all off is not there.
+void Controller::open_about() {
+    open_settings();
+    settings_window_.show_page(kAbout);
+}
+
 std::vector<SettingsPage> Controller::pages() const {
     std::vector<SettingsPage> pages{{kGeneral, L'\uE713', tr("page_general")},
                                     {kMonitors, L'\uE7F4', tr("page_monitors")}};
-    if (has(Feature::schedule) || (has(Feature::light_sensor) && feature_possible(Feature::light_sensor))) pages.push_back({kSchedule, L'\uE706', tr("page_sun")});
-    if (has(Feature::theme) || has(Feature::night_light)) pages.push_back({kTheme, L'\uE771', tr(has(Feature::night_light) ? "page_theme" : "theme")});
+    if (has(Feature::schedule) || has(Feature::theme) || has(Feature::night_light) || (has(Feature::light_sensor) && feature_possible(Feature::light_sensor))) {
+        pages.push_back({kDay, L'\uE706', tr("day_night")});
+    }
     if (has(Feature::profiles)) pages.push_back({kProfiles, L'\uE734', tr("page_profiles")});
     pages.push_back({kKeys, L'\uE765', tr("page_keys")});
     pages.push_back({kFeatures, L'\uE71D', tr("page_features")});
-    pages.push_back({kAbout, L'\uE946', tr("page_about")});
+    pages.push_back({kAbout, L'\uE946', tr("page_about"), newer_.empty() ? L"" : tr("update_badge")});
     return pages;
 }
 
@@ -71,8 +87,7 @@ std::vector<Item> Controller::page_items(int page) {
     case kGeneral: general_page(items); break;
     case kFeatures: features_page(items); break;
     case kMonitors: monitors_page(items); break;
-    case kSchedule: sun_page(items); break;
-    case kTheme: theme_page(items); break;
+    case kDay: day_page(items); break;
     case kProfiles: profiles_page(items); break;
     case kKeys: keys_page(items); break;
     default: about_page(items); break;
@@ -103,8 +118,25 @@ void Controller::apply_language() {
 }
 
 void Controller::general_page(std::vector<Item>& items) {
-    comfort_rows(items);
     items.push_back(make(Item::Kind::heading, L"h.monilux", L"Monilux"));
+    Item autostart = make(Item::Kind::toggle, L"autostart", tr("autostart"));
+    autostart.on = autostart_enabled();
+    autostart.toggled = [](bool on) { set_autostart(on); };
+    autostart.icon = L'\uE7E8';
+    items.push_back(autostart);
+    Item language = make(Item::Kind::choice, L"language", tr("language"));
+    language.options.push_back(tr("language_system"));
+    const std::string chosen = settings_.get("general", "language");
+    for (std::size_t i = 0; i < languages().size(); ++i) {
+        language.options.push_back(languages()[i].name);
+        if (languages()[i].tag == chosen) language.selected = static_cast<int>(i) + 1;
+    }
+    language.changed = [this](int index) {
+        store("general", "language", index > 0 && index <= static_cast<int>(languages().size()) ? languages()[index - 1].tag : "");
+        apply_language();
+    };
+    language.icon = L'\uE774';
+    items.push_back(language);
     const auto style = parse_tray_style(settings_.get("tray", "style"));
     Item icon = make(Item::Kind::choice, L"tray.style", tr("look"));
     icon.options = {L"Monilux", tr("icon_rays"), tr("icon_sun"), tr("icon_monitor")};
@@ -134,24 +166,7 @@ void Controller::general_page(std::vector<Item>& items) {
         items.push_back(moves);
         join(items, from);
     }
-    Item autostart = make(Item::Kind::toggle, L"autostart", tr("autostart"));
-    autostart.on = autostart_enabled();
-    autostart.toggled = [](bool on) { set_autostart(on); };
-    autostart.icon = L'\uE7E8';
-    items.push_back(autostart);
-    Item language = make(Item::Kind::choice, L"language", tr("language"));
-    language.options.push_back(tr("language_system"));
-    const std::string chosen = settings_.get("general", "language");
-    for (std::size_t i = 0; i < languages().size(); ++i) {
-        language.options.push_back(languages()[i].name);
-        if (languages()[i].tag == chosen) language.selected = static_cast<int>(i) + 1;
-    }
-    language.changed = [this](int index) {
-        store("general", "language", index > 0 && index <= static_cast<int>(languages().size()) ? languages()[index - 1].tag : "");
-        apply_language();
-    };
-    language.icon = L'\uE774';
-    items.push_back(language);
+    comfort_rows(items);
 }
 
 void Controller::monitors_page(std::vector<Item>& items) {
@@ -174,14 +189,6 @@ void Controller::monitors_page(std::vector<Item>& items) {
         join(items, from);
     }
     if (state_.monitors.size() < 2) return;
-    items.push_back(toggle(L"linked", "linked", "flyout", "linked", false, [this] {
-        linked_ = settings_.get_int("flyout", "linked", 0) != 0;
-        flyout_.update(rows(), linked_);
-    }));
-    items.back().icon = L'\uE71B';
-    group_rows(items);
-    order_rows(items);
-    match_rows(items);
     Item which = make(Item::Kind::action, L"identify", tr("identify"));
     which.anywhere = true;
     which.icon = L'\uE7B3';
@@ -194,7 +201,82 @@ void Controller::monitors_page(std::vector<Item>& items) {
         identify_monitors(names);
     };
     items.push_back(which);
+    slider_rows(items);
+    order_rows(items);
+    match_rows(items);
+    sound_rows(items);
     cleaning_rows(items);
+}
+
+void Controller::sync_sound_share() {
+    const bool wanted = has(Feature::volume) && settings_.get_int("sound", "all", 0) != 0;
+    if (!wanted) sound_share_.reset();
+    else if (!sound_share_) sound_share_ = std::make_unique<SoundShare>();
+}
+
+bool Controller::can_share_sound() const {
+    return std::count_if(details_.begin(), details_.end(), [](const MonitorDetails& found) { return !found.sound.empty(); }) > 1;
+}
+
+// The volume of Windows moves them all; each monitor's own volume balances them.
+void Controller::sound_rows(std::vector<Item>& items) {
+    if (!has(Feature::volume) || (!can_share_sound() && !sound_share_)) return;
+    const auto source = std::find_if(details_.begin(), details_.end(), [](const MonitorDetails& found) { return found.sound_here; });
+    const bool waits = sound_share_ && source == details_.end() && details_ready_;
+    if (!section(items, L"fold.sound", tr("sound_all"), tr(waits && !open_.contains(L"fold.sound") ? "sound_all_wait" : "sound_all_detail"), L'\uE767')) return;
+    const std::size_t from = items.size();
+    Item all = toggle(L"sound.all", "sound_together", "sound", "all", false, [this] {
+        sync_sound_share();
+        read_details();  // where the sound goes now
+        flyout_.update(rows(), linked_);
+    });
+    if (waits) all.detail = tr("sound_all_wait");
+    items.push_back(all);
+    // Alone, a monitor has its volume on its own page.
+    if (sound_share_ && source != details_.end()) {
+        Item common = make(Item::Kind::slider, L"sound.windows", tr("sound_windows"));
+        common.detail = tr("sound_windows_all");
+        common.level = source->sound_volume;
+        common.changed = [this, output = source->sound](int percent) {
+            for (MonitorDetails& found : details_) {
+                if (found.sound == output) found.sound_volume = percent;
+            }
+            monitors_.set_output_volume(output, percent);
+        };
+        items.push_back(common);
+    }
+    for (const MonitorState& monitor : state_.monitors) {
+        if (!sound_share_ || source == details_.end()) break;
+        const auto found = std::find_if(details_.begin(), details_.end(), [&](const MonitorDetails& details) { return details.id == monitor.id; });
+        if (found == details_.end() || found->sound.empty()) continue;
+        if (found->volume) {
+            Item own = make(Item::Kind::slider, (L"sound.own." + monitor.id).c_str(), monitor.label);
+            own.detail = tr("volume");
+            own.level = *found->volume;
+            own.changed = [this, id = monitor.id](int percent) {
+                for (MonitorDetails& details : details_) {
+                    if (details.id == id) details.volume = percent;
+                }
+                monitors_.set_feature(id, vcp::kVolume, percent);
+                flyout_.update(rows(), linked_);
+            };
+            items.push_back(own);
+        }
+        constexpr int kLow = 50;  // in Windows, on top of the common volume
+        if (found->sound_here || found->sound_volume >= kLow) continue;
+        Item low = make(Item::Kind::action, (L"sound.low." + monitor.id).c_str(), monitor.label + L": " + tr("sound_low"));
+        low.detail = tr("sound_low_detail") + L" " + percent_text(found->sound_volume);
+        low.button = tr("sound_low_button");
+        low.clicked = [this, output = found->sound] {
+            for (MonitorDetails& details : details_) {
+                if (details.sound == output) details.sound_volume = 100;
+            }
+            monitors_.set_output_volume(output, 100);
+            settings_window_.refresh();
+        };
+        items.push_back(low);
+    }
+    join(items, from);
 }
 
 // The order of the cards in the panel, changed here by dragging as well.
@@ -219,6 +301,7 @@ void Controller::order_rows(std::vector<Item>& items) {
     }
     items.push_back(make(Item::Kind::note, L"order.note", tr("order_detail")));
     Item panel = make(Item::Kind::toggle, L"order.panel", tr("order_panel"));
+    panel.detail = tr("order_panel_detail");
     panel.on = has(Feature::panel_order);
     panel.toggled = [this](bool on) {
         set_feature_on(settings_, Feature::panel_order, on);
@@ -227,6 +310,12 @@ void Controller::order_rows(std::vector<Item>& items) {
     };
     items.push_back(panel);
     join(items, from);
+}
+
+// Empty while the whole range of the monitor is used.
+std::wstring range_text(const LevelRange& range) {
+    if (range.low == 0 && range.high == 100) return {};
+    return percent_text(range.low) + L" - " + percent_text(range.high);
 }
 
 void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
@@ -244,8 +333,29 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         }
     };
 
+    Item name = row(Item::Kind::field, L"name", "name");
+    name.value = widen(settings_.get(section_name, "name"));
+    name.placeholder = monitor.default_label;
+    name.submitted = [this, section_name, shown = name.value](const std::wstring& text) {
+        if (text == shown) return;
+        store(section_name, "name", narrow(text));
+        apply_monitor_settings();
+        flyout_.update(rows(), linked_);
+        settings_window_.refresh();
+    };
+    items.push_back(name);
+
     Item level = row(Item::Kind::slider, L"level", "brightness");
     level.level = monitor.percent;
+    const LevelRange range = range_of(monitor);
+    if (const std::wstring limits = range_text(range); !limits.empty()) {
+        level.says = [range, limits](int percent) {
+            std::wstring words = tr("level_real");
+            if (const auto at = words.find(L"{n}"); at != std::wstring::npos) words.replace(at, 3, percent_text(to_hardware(percent, range)));
+            return words + L"  \u00B7  " + tr("range_short") + L" " + limits;
+        };
+        level.detail = level.says(monitor.percent);
+    }
     level.changed = [this, with_monitor](int percent) {
         with_monitor([&](MonitorState& found) {
             remember_levels();
@@ -259,23 +369,13 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     items.push_back(level);
     dimming_row(items, monitor);
     if (!monitor.internal && !monitor.software) detail_rows(items, monitor);
-    const LevelRange range = range_of(monitor);
-    std::wstring more = tr(monitor.software ? "connection_none" : "monitor_more");
-    if (range.low != 0 || range.high != 100) {
-        more += L"  \u00B7  " + tr("range") + L" " + percent_text(range.low) + L" - " + percent_text(range.high);
+    // Closed, it says how things stand.
+    std::wstring more = tr("connection_none");
+    if (!monitor.software) more = monitor.internal ? L"" : tr("range") + L" " + percent_text(range.low) + L" - " + percent_text(range.high);
+    if (can_power(monitor)) {
+        more += (more.empty() ? L"" : L"  \u00B7  ") + tr("off_mode") + L": " + tr(settings_.get(section_name, "off") == "full" ? "off_full" : "off_sleep");
     }
-    if (!section(items, L"fold.monitor.more", tr("options"), more)) return;
-    Item name = row(Item::Kind::field, L"name", "name");
-    name.value = widen(settings_.get(section_name, "name"));
-    name.placeholder = monitor.default_label;
-    name.submitted = [this, section_name, shown = name.value](const std::wstring& text) {
-        if (text == shown) return;
-        store(section_name, "name", narrow(text));
-        apply_monitor_settings();
-        flyout_.update(rows(), linked_);
-        settings_window_.refresh();
-    };
-    items.push_back(name);
+    if (!section(items, L"fold.monitor.more", tr("monitor_more"), more)) return;
 
     Item shown = row(Item::Kind::toggle, L"shown", "show_in_panel");
     shown.on = !monitor.hidden;
@@ -285,13 +385,6 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         flyout_.update(rows(), linked_);
     };
     items.push_back(shown);
-    if (can_power(monitor)) {
-        Item power = row(Item::Kind::toggle, L"power", "power_lock");
-        power.detail = tr("power_lock_detail");
-        power.on = settings_.get_int(section_name, "power", 0) != 0;
-        power.toggled = [this, section_name](bool on) { store(section_name, "power", on ? "1" : "0"); };
-        items.push_back(power);
-    }
     if (!monitor.internal && !monitor.software) {
         const auto limit = [&](const wchar_t* key, const char* label, const char* setting, int current) {
             Item item = row(Item::Kind::slider, key, label);
@@ -302,14 +395,23 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
                     gate_.changed();
                     write(found);
                 });
+                flyout_.update(rows(), linked_);
+                settings_window_.refresh();  // the brightness above names the range
             };
             items.push_back(item);
         };
         limit(L"min", "lowest", "min", range.low);
         limit(L"max", "highest", "max", range.high);
         items.push_back(row(Item::Kind::note, L"range.note", "range_detail"));
-        if (has(Feature::power)) full_off_rows(items, monitor);
     }
+    if (can_power(monitor)) {
+        Item power = row(Item::Kind::toggle, L"power", "power_lock");
+        power.detail = tr("power_lock_detail");
+        power.on = settings_.get_int(section_name, "power", 0) != 0;
+        power.toggled = [this, section_name](bool on) { store(section_name, "power", on ? "1" : "0"); };
+        items.push_back(power);
+    }
+    if (!monitor.internal && !monitor.software && has(Feature::power)) off_rows(items, monitor);
     for (const MonitorDetails& details : details_) {
         if (!has(Feature::input) || details.id != id || details.inputs.size() < 2) continue;
         std::wstring all;
@@ -318,7 +420,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         for (const std::uint8_t input : details.inputs) {
             const std::string key = "input:" + std::to_string(input);
             Item own = row(Item::Kind::field, (L"input.name." + std::to_wstring(input)).c_str(), "input_names");
-            own.label = default_input_label(input);
+            own.label = default_input_label(id, input);
             own.value = widen(settings_.get(section_name, key));
             own.placeholder = own.label;
             own.submitted = [this, section_name, key, shown = own.value](const std::wstring& text) {
@@ -335,28 +437,35 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
 }
 
 // Sleep is the safe way; fully off, some monitors no longer listen, so it can be tried first.
-void Controller::full_off_rows(std::vector<Item>& items, const MonitorState& monitor) {
+void Controller::off_rows(std::vector<Item>& items, const MonitorState& monitor) {
     const std::string section_name = monitor_section(monitor.id);
     if (!can_full_off(settings_.get(section_name, "powers"))) return;
     Item mode = make(Item::Kind::choice, (L"off.mode." + monitor.id).c_str(), tr("off_mode"));
     mode.options = {tr("off_sleep"), tr("off_full")};
-    mode.selected = settings_.get(section_name, "off") == "full" ? 1 : 0;
+    const bool full = settings_.get(section_name, "off") == "full";
+    mode.selected = full ? 1 : 0;
+    mode.stays = true;  // what it means and its test stand under it
     mode.changed = [this, section_name](int index) {
+        if (!trying_) trial_monitor_.clear();  // said something about the other one
         store(section_name, "off", index ? "full" : "");
         apply_monitor_settings();
     };
     items.push_back(mode);
-    items.push_back(make(Item::Kind::note, (L"off.note." + monitor.id).c_str(), tr("off_full_detail")));
-    Item trial = make(Item::Kind::action, (L"off.try." + monitor.id).c_str(), tr("off_try"));
+    Item meaning = make(Item::Kind::note, (L"off.note." + monitor.id).c_str(), tr(full ? "off_full_detail" : "off_sleep_detail"));
+    meaning.under = mode.id;
+    items.push_back(meaning);
+    Item trial = make(Item::Kind::action, (L"off.try." + monitor.id).c_str(), tr(full ? "off_try" : "off_sleep_try"));
+    trial.under = mode.id;
     trial.detail = tr(trial_monitor_ == monitor.id ? trial_status_.c_str() : "off_try_detail");
     trial.button = tr("try");
     trial.quiet = true;
     trial.enabled = !trying_;
-    trial.clicked = [this, id = monitor.id] {
+    trial.clicked = [this, full, id = monitor.id] {
         if (std::exchange(trying_, true)) return;
         trial_monitor_ = id;
         trial_status_ = "off_trying";
-        monitors_.try_full_off(id, kTrialMessage);
+        trial_full_ = full;
+        monitors_.try_off(id, full, kTrialMessage);
     };
     items.push_back(trial);
 }
@@ -365,10 +474,12 @@ bool Controller::can_power(const MonitorState& monitor) const {
     return has(Feature::power) && !monitor.internal && can_switch_off(settings_.get(monitor_section(monitor.id), "powers"));
 }
 
-void Controller::on_full_off_trial(FullOffTrial result) {
+void Controller::on_off_trial(OffTrial result) {
     trying_ = false;
-    trial_status_ = result == FullOffTrial::woke ? "off_woke" : result == FullOffTrial::stuck ? "off_stuck" : "off_ignored";
-    if (result == FullOffTrial::stuck) {  // it would stay dark after every unlock
+    trial_status_ = result == OffTrial::stayed_on ? "off_ignored"
+                  : result == OffTrial::woke      ? (trial_full_ ? "off_woke" : "off_sleep_woke")
+                                                  : (trial_full_ ? "off_stuck" : "off_sleep_stuck");
+    if (result == OffTrial::stuck && trial_full_) {  // it would stay dark after every unlock
         store(monitor_section(trial_monitor_), "off", "");
         apply_monitor_settings();
     }
@@ -417,6 +528,35 @@ void Controller::detail_rows(std::vector<Item>& items, const MonitorState& monit
                 monitors_.set_raw(id, vcp::kMute, on ? 1 : 2);
             };
             items.push_back(mute);
+        } else if (has(Feature::volume) && details->volume) {
+            // It does not let the computer mute it: down to nothing, and back to what it was.
+            Item mute = row(Item::Kind::toggle, L"mute", "mute");
+            mute.on = *details->volume == 0;
+            mute.toggled = [this, id](bool on) {
+                for (auto& found : details_) {
+                    if (found.id != id || !found.volume) continue;
+                    if (on && *found.volume) store(monitor_section(id), "loud", std::to_string(*found.volume));
+                    found.volume = on ? 0 : std::clamp(settings_.get_int(monitor_section(id), "loud", 50), 1, 100);
+                    monitors_.set_feature(id, vcp::kVolume, *found.volume);
+                }
+                flyout_.update(rows(), linked_);
+            };
+            items.push_back(mute);
+        }
+        if (has(Feature::volume) && !details->sound.empty()) {
+            Item sound = row(Item::Kind::action, L"sound", "sound_here");
+            sound.detail = tr("sound_here_detail");
+            sound.button = tr(details->sound_here ? "sound_here_now" : "sound_here_button");
+            sound.done = details->sound_here;
+            if (!details->sound_here) {
+                sound.clicked = [this, output = details->sound] {
+                    monitors_.play_through(output);
+                    for (MonitorDetails& found : details_) found.sound_here = found.sound == output;
+                    settings_window_.refresh();
+                    read_details();  // what became of it
+                };
+            }
+            items.push_back(sound);
         }
         if (has(Feature::input) && !details->inputs.empty()) {
             Item input = row(Item::Kind::choice, L"input", "input");
@@ -430,7 +570,7 @@ void Controller::detail_rows(std::vector<Item>& items, const MonitorState& monit
                 for (auto& found : details_) {
                     if (found.id != id || found.input == inputs[chosen]) continue;
                     found.input = inputs[chosen];
-                    monitors_.set_raw(id, vcp::kInput, inputs[chosen]);
+                    switch_input(id, inputs[chosen]);
                 }
             };
             items.push_back(input);
@@ -443,9 +583,14 @@ void Controller::location_rows(std::vector<Item>& items) {
     const auto at = position();
     const std::string method = settings_.get("location", "method", "search");
 
-    // Known: one line, opened to change it. Not known: asked for at once.
-    const bool folded = at.has_value();
-    if (folded) {
+    // One line, opened to choose or change it. Open at once when something waits for it.
+    const auto entries = schedule_entries(settings_);
+    const bool waits = (schedule_on() && std::any_of(entries.begin(), entries.end(), [](const ScheduleEntry& entry) { return entry.event.has_value(); })) ||
+                       night_follows() || (has(Feature::theme) && settings_.get("theme", "mode") == "auto");
+    const bool folded = at || !waits;
+    if (!at && folded) {
+        if (!this->section(items, L"fold.location", tr("location"), tr("location_missing"), L'\uE7B7')) return;
+    } else if (folded) {
         const std::wstring place = widen(settings_.get("sun", "place"));
         const std::wstring where = degrees(settings_.get("sun", "latitude")) + L", " + degrees(settings_.get("sun", "longitude"));
         if (!this->section(items, L"fold.location", tr("location"), place.empty() ? where : place + L"  \u00B7  " + where, L'\uE7B7')) return;
@@ -507,7 +652,7 @@ void Controller::location_rows(std::vector<Item>& items) {
                     store("sun", key, text.empty() ? "" : narrow(text));
                     store("sun", "place", "");
                     search_status_.clear();
-                    run_schedule();
+                    schedule_edited();
                 }
                 settings_window_.refresh();
             };
@@ -548,7 +693,7 @@ void Controller::choose_place(const Place& chosen) {
     places_.clear();
     search_text_.clear();
     search_status_.clear();
-    run_schedule();
+    schedule_edited();
 }
 
 // Without a location there is no sun: the automation goes off with it.
@@ -557,7 +702,7 @@ void Controller::remove_location() {
     settings_.set("sun", "enabled", "0");
     save_settings(settings_);
     search_status_.clear();
-    run_schedule();
+    schedule_edited();
     update_icon();
 }
 
