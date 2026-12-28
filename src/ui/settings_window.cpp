@@ -960,11 +960,11 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
                      hint_id_ == item.id ? colors.high : colors.secondary);
     }
 
-    const auto draw_button = [&](const D2D1_RECT_F& r, const std::wstring& label, bool primary) {
+    const auto draw_button = [&](const D2D1_RECT_F& r, const std::wstring& label, bool primary, bool removes = false) {
         auto fill = primary ? mix(colors.high, colors.sun, hover) : colors.hover;
         if (!primary) fill.a *= 1.0f + hover;
         canvas_.fill(r, 6, fill);
-        canvas_.text(label, r, Canvas::Font::text, primary ? D2D1::ColorF(0x1B1B1F) : text_color, Canvas::Align::center);
+        canvas_.text(label, r, Canvas::Font::text, primary ? D2D1::ColorF(0x1B1B1F) : removes ? colors.danger : text_color, Canvas::Align::center);
     };
 
     // Options under the row, only down to the next row of the card, which glides down and up again:
@@ -1041,7 +1041,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
             canvas_.fill(button, 6, D2D1::ColorF(0x4CC38A));
             canvas_.text(item.button, button, Canvas::Font::text, D2D1::ColorF(0x1B1B1F), Canvas::Align::center);
         } else if (!item.fold) {
-            draw_button(button, item.button, !item.quiet);
+            draw_button(button, item.button, !item.quiet, item.removes);
         } else {
             const float turned = switches_.contains(item.id) ? switches_.at(item.id).at(now) : item.fold == 2 ? 1.0f : 0.0f;
             canvas_.turned_text(L"\uE70D", button, Canvas::Font::icon, item.fold == 2 ? colors.high : colors.secondary,
@@ -1977,6 +1977,7 @@ LRESULT SettingsWindow::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_ACTIVATE:
         if (LOWORD(wparam) == WA_INACTIVE) stop_capture();
         else if (model_.in_front) model_.in_front(window_);
+        if (LOWORD(wparam) != WA_INACTIVE && !items_.empty()) refresh();  // Windows may have been changed meanwhile
         break;
     case WM_EXITSIZEMOVE:
         if (model_.in_front) model_.in_front(window_);

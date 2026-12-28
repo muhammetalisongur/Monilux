@@ -660,7 +660,15 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     apply_monitor_settings();
     sync_shades();
     // The program may have ended, or the computer restarted, while the lock had them off.
-    if (!locked_ && !std::exchange(woke_at_start_, true)) monitors_.wake_sleeping(power_targets());
+    if (!locked_ && !std::exchange(woke_at_start_, true)) {
+        auto asleep = power_targets();
+        if (!settings_.get("keys", "toggle").empty()) {
+            for (const std::wstring& id : key_targets()) {
+                if (std::find(asleep.begin(), asleep.end(), id) == asleep.end()) asleep.push_back(id);
+            }
+        }
+        monitors_.wake_sleeping(asleep);
+    }
     if (!dimmed_ && !before_idle_.empty()) restore_idle();  // one that was still waking up then
     // While dimmed the values read back are the dimmed ones: that is what they are.
     synced_at_ = GetTickCount64();
@@ -671,11 +679,24 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     watch_panel();
     run_schedule();
     settings_window_.refresh();
-    if (wheel_delta_) apply_wheel();
+    if (wheel_delta_ || key_change_) apply_wheel();
 }
 
 void Controller::on_wheel(int delta) {
     wheel_delta_ += delta;
+    move_levels();
+}
+
+void Controller::move_by_key(int direction) {
+    key_change_ += direction * step_of("key_step");
+    move_levels();
+}
+
+int Controller::step_of(const char* key) const { return std::clamp(settings_.get_int("keys", key, 5), 1, 25); }
+
+int Controller::waiting_change() const { return wheel_delta_ / WHEEL_DELTA * step_of("step") + key_change_; }
+
+void Controller::move_levels() {
     if (!gate_.pending() && synced_at_ && GetTickCount64() - synced_at_ < kFreshMs) {
         apply_wheel();
     } else {
@@ -686,10 +707,9 @@ void Controller::on_wheel(int delta) {
 
 // Shows where the wheel is heading, without touching what is known about the monitors.
 void Controller::preview_wheel() {
-    const int notches = wheel_delta_ / WHEEL_DELTA;
-    if (!notches || locked_ || state_.monitors.empty()) return;
+    const int change = waiting_change();
+    if (!change || locked_ || state_.monitors.empty()) return;
     const Snapshot known = state_;
-    const int change = notches * std::clamp(settings_.get_int("keys", "step", 5), 1, 25);
     for (auto& monitor : state_.monitors) {
         monitor.percent = step_level({monitor.percent, shade_of(monitor)}, change, has(Feature::dimming)).percent;
     }
@@ -699,10 +719,11 @@ void Controller::preview_wheel() {
 }
 
 void Controller::apply_wheel() {
-    const int notches = wheel_delta_ / WHEEL_DELTA;
-    wheel_delta_ -= notches * WHEEL_DELTA;
-    if (!notches || state_.monitors.empty()) return;
-    step_levels(notches);
+    const int change = waiting_change();
+    wheel_delta_ %= WHEEL_DELTA;  // what is not a whole notch yet
+    key_change_ = 0;
+    if (!change || state_.monitors.empty()) return;
+    step_levels(change);
 }
 
 void Controller::show_menu(POINT at) {

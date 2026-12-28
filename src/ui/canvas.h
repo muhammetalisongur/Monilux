@@ -13,7 +13,7 @@
 namespace monilux {
 
 struct Palette {
-    D2D1_COLOR_F background, card, text, secondary, track, hover, thumb, low, high, sun;
+    D2D1_COLOR_F background, card, text, secondary, track, hover, thumb, low, high, sun, danger;
 };
 Palette palette(bool light, bool backdrop);
 

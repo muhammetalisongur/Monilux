@@ -52,6 +52,7 @@ struct Item {
     bool on = false;
     bool enabled = true;
     bool quiet = false;    // action: a secondary button
+    bool removes = false;  // action: takes something away for good: its button is red
     bool done = false;     // action: its button only says, in green, that it is done
     bool anywhere = false; // action: a click beside the button counts too
     bool reading = false;  // note: words to be read, not a remark: larger and in the colour of text

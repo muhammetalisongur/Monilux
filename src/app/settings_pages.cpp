@@ -417,7 +417,6 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     }
     if (can_power(monitor)) {
         Item power = row(Item::Kind::toggle, L"power", "power_lock");
-        power.detail = tr("power_lock_detail");
         power.on = settings_.get_int(section_name, "power", 0) != 0;
         power.toggled = [this, section_name](bool on) { store(section_name, "power", on ? "1" : "0"); };
         items.push_back(power);

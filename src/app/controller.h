@@ -147,6 +147,10 @@ private:
     void find_monitors();
     void on_snapshot(std::unique_ptr<Snapshot> snapshot);
     void on_wheel(int delta);
+    void move_by_key(int direction);
+    void move_levels();
+    int step_of(const char* key) const;  // "step" of the wheel, "key_step" of the keys: percent
+    int waiting_change() const;
     void apply_wheel();
     void preview_wheel();
     void on_tray(WPARAM wparam, LPARAM lparam);
@@ -431,8 +435,10 @@ private:
     bool handle_event(UINT message, WPARAM wparam, LPARAM lparam);
     void apply_key_settings();
     void on_brightness_key(int direction);
-    void step_levels(int notches);
+    void step_levels(int change);
     std::vector<std::wstring> power_targets() const;
+    std::vector<std::wstring> key_targets() const;    // for the power key: all, until some are chosen
+    void off_key_rows(std::vector<Item>& items);
     void on_lock(bool locked);
     std::optional<Position> position() const;
     std::optional<SunState> current_sun() const;
@@ -477,6 +483,7 @@ private:
     RefreshGate gate_;
     ULONGLONG synced_at_ = 0;  // when state_ was last known to be true
     int wheel_delta_ = 0;
+    int key_change_ = 0;  // percent, by keys, until the monitors have been read
     ULONGLONG flyout_closed_at_ = 0;
     HICON icon_ = nullptr;
     struct PictureFor {

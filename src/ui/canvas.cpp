@@ -24,11 +24,11 @@ Palette palette(bool light, bool backdrop) {
     if (light) {
         return {D2D1::ColorF(0xF3F3F6, alpha), D2D1::ColorF(0xFFFFFF, backdrop ? 0.70f : 1.0f), D2D1::ColorF(0x1B1B1F),
                 D2D1::ColorF(0x5F5F66), D2D1::ColorF(0x000000, 0.14f), D2D1::ColorF(0x000000, 0.06f),
-                D2D1::ColorF(0xFFFFFF), D2D1::ColorF(0x6D28D9), D2D1::ColorF(0xF97316), D2D1::ColorF(0xD97706)};
+                D2D1::ColorF(0xFFFFFF), D2D1::ColorF(0x6D28D9), D2D1::ColorF(0xF97316), D2D1::ColorF(0xD97706), D2D1::ColorF(0xC42B1C)};
     }
     return {D2D1::ColorF(0x1F1F24, alpha), D2D1::ColorF(0xFFFFFF, 0.06f), D2D1::ColorF(0xFFFFFF), D2D1::ColorF(0xB9B9C2),
             D2D1::ColorF(0xFFFFFF, 0.14f), D2D1::ColorF(0xFFFFFF, 0.08f), D2D1::ColorF(0xFFFFFF),
-            D2D1::ColorF(0x8B5CF6), D2D1::ColorF(0xFB923C), D2D1::ColorF(0xFFD166)};
+            D2D1::ColorF(0x8B5CF6), D2D1::ColorF(0xFB923C), D2D1::ColorF(0xFFD166), D2D1::ColorF(0xFF99A4)};
 }
 
 D2D1_COLOR_F mix(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float t) {

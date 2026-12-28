@@ -533,8 +533,9 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
         items.push_back(save);
     }
     Item remove = make(Item::Kind::action, L"profile.remove" + suffix, tr("profile_remove"));
+    remove.detail = profile_name(id);
     remove.button = tr("remove");
-    remove.quiet = true;
+    remove.quiet = remove.removes = true;
     remove.clicked = [this, id] { delete_profile(id); };
     // The rest is about what is in it: nothing yet.
     if (!profile_saved(id)) {
@@ -543,6 +544,7 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
     }
     const bool back = can_go_back(id);
     Item apply = make(Item::Kind::action, L"profile.apply" + suffix, tr(back ? "profile_return" : "profile_apply"));
+    if (back) apply.detail = tr("profile_return_detail");
     apply.button = tr(back ? "restore" : "apply");
     apply.clicked = [this, id] { choose_profile(id); };
     items.push_back(apply);
@@ -576,11 +578,11 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
     std::wstring colours = !nights ? L"" : tr("night_light") + L": " + tr(night == "on" ? "turn_on" : night == "off" ? "turn_off" : "leave");
     if (themes) {
         colours += (nights ? L"  ·  " : L"") + tr("theme") + L": " +
-                   tr(theme == "light" ? "theme_light" : theme == "dark" ? "theme_dark" : "leave");
+                   tr(theme == "light" ? "tab_light" : theme == "dark" ? "tab_dark" : "leave");
     }
     if ((nights || themes) && section(items, L"fold.colours" + suffix, tr("page_theme"), colours)) {
         if (nights) segments(L"profile.night", "night_light", "night", "on", "off", "turn_on", "turn_off");
-        if (themes) segments(L"profile.theme", "theme", "theme", "light", "dark", "theme_light", "theme_dark");
+        if (themes) segments(L"profile.theme", "theme", "theme", "light", "dark", "tab_light", "tab_dark");
     }
 
     profile_time_row(items, id);

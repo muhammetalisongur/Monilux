@@ -28,7 +28,6 @@ constexpr UINT_PTR kRepeatTimer = 3;
 constexpr UINT_PTR kSyncTimer = 4;
 constexpr UINT kRepeatDelayMs = 450, kRepeatMs = 120, kSyncMs = 700;
 constexpr int kMaxRepeats = 10;                 // a lost key release cannot run away
-constexpr int kKeyNotches = 2;                  // one key press is 10 %
 constexpr DWORD kUnlockDelayMs = 2000;
 constexpr ULONGLONG kEchoMs = 1500;
 constexpr std::int64_t kMaxWaitSeconds = 6 * 3600;
@@ -93,21 +92,20 @@ void Controller::on_brightness_key(int direction) {
     held_direction_ = direction;
     repeats_ = 0;
     if (panel || locked_) return;
-    on_wheel(direction * kKeyNotches * WHEEL_DELTA);
+    move_by_key(direction);
     peek_flyout();
     SetTimer(window_, kRepeatTimer, kRepeatDelayMs, nullptr);
 }
 
-void Controller::step_levels(int notches) {
+void Controller::step_levels(int change) {
     if (locked_) return;
     std::vector<std::wstring> touched;
     for (const auto& monitor : state_.monitors) touched.push_back(monitor.id);
     changed_by_hand(touched);
     cancel_ramp();
     gate_.changed();
-    const int step = std::clamp(settings_.get_int("keys", "step", 5), 1, 25);
     for (auto& monitor : state_.monitors) {
-        step_monitor(monitor, notches * step);
+        step_monitor(monitor, change);
     }
     move_panel(linked_level());
     update_icon();
@@ -119,6 +117,14 @@ std::vector<std::wstring> Controller::power_targets() const {
     std::vector<std::wstring> ids;
     for (const auto& monitor : state_.monitors) {
         if (can_power(monitor) && settings_.get_int(monitor_section(monitor.id), "power", 0)) ids.push_back(monitor.id);
+    }
+    return ids;
+}
+
+std::vector<std::wstring> Controller::key_targets() const {
+    std::vector<std::wstring> ids;
+    for (const auto& monitor : state_.monitors) {
+        if (can_power(monitor) && settings_.get_int(monitor_section(monitor.id), "key_off", 1)) ids.push_back(monitor.id);
     }
     return ids;
 }
@@ -293,7 +299,7 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
         } else if (wparam == kSunTimer) {
             run_schedule();
         } else if (wparam == kRepeatTimer) {
-            on_wheel(held_direction_ * kKeyNotches * WHEEL_DELTA);
+            move_by_key(held_direction_);
             if (++repeats_ >= kMaxRepeats) KillTimer(window_, kRepeatTimer);
             else SetTimer(window_, kRepeatTimer, kRepeatMs, nullptr);
         } else if (wparam == kSyncTimer) {

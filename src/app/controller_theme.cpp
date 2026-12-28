@@ -249,12 +249,14 @@ void Controller::day_page(std::vector<Item>& items) {
 void Controller::theme_rows(std::vector<Item>& items) {
     const auto again = [this] { appearance_again(); };
     constexpr const char* themes[] = {"leave", "auto", "light", "dark"};
-    Item theme = make(Item::Kind::choice, L"theme.mode", tr("theme_mode"));
+    Item theme = make(Item::Kind::choice, L"theme.mode", tr("toggle_theme"));
     theme.icon = L'\uE790';
-    theme.options = {tr("state_off"), tr("theme_auto"), tr("theme_light"), tr("theme_dark")};
+    theme.options = {tr("state_off"), tr("theme_auto"), tr("tab_light"), tr("tab_dark")};
     const std::string mode = settings_.get("theme", "mode", "leave");
     if (mode == "leave") theme.detail = tr("theme_off");
     if (mode == "auto") theme.detail = tr(position() ? "theme_auto_sun" : "theme_auto_clock");
+    if (mode == "light") theme.detail = tr("theme_light_detail");
+    if (mode == "dark") theme.detail = tr("theme_dark_detail");
     for (int i = 0; i < 4; ++i) {
         if (mode == themes[i]) theme.selected = i;
     }
@@ -269,6 +271,7 @@ void Controller::theme_rows(std::vector<Item>& items) {
     if (mode == "auto") day_time_rows(items, "theme");
     if (mode == "leave") return;
     Item bar = make(Item::Kind::choice, L"theme.taskbar", tr("theme_taskbar"));
+    bar.detail = tr("theme_taskbar_detail");
     bar.joined = true;
     bar.options = {tr("taskbar_follow"), tr("taskbar_light"), tr("taskbar_dark")};
     const std::string own = settings_.get("theme", "taskbar");
@@ -300,6 +303,7 @@ void Controller::theme_conditions(std::vector<Item>& items) {
         return item;
     };
     Item skip = make(Item::Kind::toggle, L"theme.skip", tr("skip_change"));
+    skip.detail = tr("skip_change_detail");
     skip.on = !settings_.get("theme", "skip").empty();
     if (theme_postponed_ > unix_now()) {
         const std::time_t until = theme_postponed_;
@@ -312,20 +316,22 @@ void Controller::theme_conditions(std::vector<Item>& items) {
         run_schedule();
     };
     if (phase) items.push_back(skip);
-    std::wstring summary;
-    const auto add = [&](const std::wstring& words) { summary += (summary.empty() ? L"" : L"  \u00B7  ") + words; };
-    if (const int notice = settings_.get_int("theme", "notice", 0)) add(tr("change_notice") + L": " + duration_text(notice));
-    if (settings_.get_int("theme", "games", 1)) add(tr("games_wait"));
-    if (settings_.get_int("theme", "unused", 0)) add(tr("unused_wait"));
-    if (has_battery() && settings_.get_int("theme", "battery", 0)) add(tr("battery_dark"));
-    if (section(items, L"fold.theme.conditions", tr("conditions"), summary)) {
-        items.push_back(minutes(L"theme.notice", "change_notice", "notice", {0, 1, 5, 10, 15, 30}));
+    if (section(items, L"fold.theme.conditions", tr("conditions"), tr("conditions_detail"))) {
+        Item notice = minutes(L"theme.notice", "change_notice", "notice", {0, 1, 5, 10, 15, 30});
+        notice.detail = tr("change_notice_detail");
+        items.push_back(notice);
         const auto look = [this] { run_schedule(); };
-        items.push_back(toggle(L"theme.games", "games_wait", "theme", "games", true, look));
+        Item games = toggle(L"theme.games", "games_wait", "theme", "games", true, look);
+        games.detail = tr("games_wait_detail");
+        items.push_back(games);
         Item unused = minutes(L"theme.unused", "unused_wait", "unused", {0, 1, 3, 5, 10, 15, 30});
         unused.detail = tr("unused_detail");
         items.push_back(unused);
-        if (has_battery()) items.push_back(toggle(L"theme.battery", "battery_dark", "theme", "battery", false, look));
+        if (has_battery()) {
+            Item battery = toggle(L"theme.battery", "battery_dark", "theme", "battery", false, look);
+            battery.detail = tr("battery_dark_detail");
+            items.push_back(battery);
+        }
     }
     join(items, from);
 }
@@ -337,19 +343,25 @@ void Controller::night_rows(std::vector<Item>& items) {
     } else if (!night_on()) {
         items.push_back(make(Item::Kind::note, L"night.unknown", tr("night_unknown")));
     } else {
+        Item now = make(Item::Kind::toggle, L"night.now", tr("night_light"));
+        now.icon = L'\uE708';
+        now.detail = tr("night_now_detail");
+        now.on = *night_on();
+        now.toggled = [this](bool) { toggle_night(); };
+        items.push_back(now);
         Item follow = make(Item::Kind::toggle, L"night.follow", tr("night_auto"));
-        follow.icon = L'\uE708';
+        follow.joined = true;
         follow.detail = tr(position() ? "night_follow_sun" : "night_light_follow");
         follow.on = night_follows();
         follow.toggled = [this, again](bool on) {
             store("night", "follow", on ? "1" : "0");
             store("night", "skip", "0");
-            if (!on) switch_night(false);
-            again();
+            again();  // turned off, the light stays as it is: the switch above is for that
         };
         items.push_back(follow);
         if (follow.on) {
             Item skip = make(Item::Kind::toggle, L"night.skip", tr("not_tonight"));
+            skip.detail = tr("not_tonight_detail");
             skip.joined = true;
             skip.on = settings_.get_int("night", "skip", 0) != 0;
             skip.toggled = [this](bool) { skip_tonight(); };
@@ -358,7 +370,7 @@ void Controller::night_rows(std::vector<Item>& items) {
         }
     }
 
-    warmth_rows(items, night_on().has_value(), night_follows());
+    warmth_rows(items, night_on().has_value(), night_follows() || night_on().value_or(false));
 }
 
 }  // namespace monilux

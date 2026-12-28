@@ -560,10 +560,11 @@ void Controller::entry_rows(std::vector<Item>& items) {
         items.push_back(days);
 
         level_rows(items, entry);
-        Item remove = make(Item::Kind::action, L"entry.remove" + suffix);
+        Item remove = make(Item::Kind::action, L"entry.remove" + suffix, tr("entry_remove"));
+        remove.detail = (minute < 24 * 60 ? clock_text(minute) + L"  ·  " : L"") + summary;
         remove.joined = true;
         remove.button = tr("remove");
-        remove.quiet = true;
+        remove.quiet = remove.removes = true;
         remove.clicked = [this, id = entry.id] {
             remove_entry(settings_, id);
             schedule_edited();

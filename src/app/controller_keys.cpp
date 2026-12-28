@@ -17,7 +17,6 @@
 namespace monilux {
 namespace {
 
-constexpr int kKeyNotches = 2;  // one key press moves two steps
 constexpr int kFixedKeys = 4;   // brighter, darker, off / on, focus mode; the profiles and the user's own follow
 
 Item make(Item::Kind kind, const std::wstring& id, std::wstring label = {}) {
@@ -59,7 +58,7 @@ void Controller::on_key(int job) {
     if (cleaning()) return;
     if (job < 2) {
         if (locked_) return;
-        on_wheel((job == 0 ? 1 : -1) * kKeyNotches * WHEEL_DELTA);
+        move_by_key(job == 0 ? 1 : -1);
         peek_flyout();
     } else if (job == 2) {
         toggle_screens();
@@ -79,7 +78,7 @@ void Controller::on_key(int job) {
 void Controller::toggle_screens() {
     if (!has(Feature::power)) return;
     if (settings_.get("keys", "off") == "windows") return screens_off();
-    if (const auto targets = power_targets(); !targets.empty()) switched_ = targets;
+    if (const auto targets = key_targets(); !targets.empty()) switched_ = targets;
     toggle_power(switched_);
 }
 
@@ -231,8 +230,8 @@ std::wstring Controller::step_name(const ShortcutStep& step) const {
     case Action::contrast:
     case Action::volume: name += percent; break;
     case Action::input: if (step.amount) name += L": " + input_label(widen(step.monitor), static_cast<std::uint8_t>(step.amount)); break;
-    case Action::night: name += L": " + tr(step.amount == 0 ? "switch_over" : step.amount == 1 ? "turn_on" : "turn_off"); break;
-    case Action::theme: name += L": " + tr(step.amount == 0 ? "switch_over" : step.amount == 1 ? "theme_light" : "theme_dark"); break;
+    case Action::night: name += L": " + tr(step.amount == 0 ? "night_switch" : step.amount == 1 ? "turn_on" : "turn_off"); break;
+    case Action::theme: name += L": " + tr(step.amount == 0 ? "theme_switch" : step.amount == 1 ? "tab_light" : "tab_dark"); break;
     case Action::profile: if (step.amount) name += L": " + profile_name(step.amount); break;
     case Action::vcp: name += L": " + hex_byte(step.code) + L" = " + std::to_wstring(step.amount); break;
     default: break;
@@ -299,9 +298,51 @@ void Controller::assigned_key_rows(std::vector<Item>& items) {
     for (const auto& row : fixed) {
         Item item = key_row(row.id, tr(row.label), "keys", row.key);
         item.icon = row.icon;
+        if (row.key == std::string_view("focus")) item.detail = tr("about_panel_focus");
+        if (row.key == std::string_view("toggle")) {
+            const auto targets = key_targets();
+            const auto able = std::count_if(state_.monitors.begin(), state_.monitors.end(), [this](const MonitorState& monitor) { return can_power(monitor); });
+            const bool all = settings_.get("keys", "off") == "windows" || static_cast<std::ptrdiff_t>(targets.size()) == able;
+            if (all) item.detail = tr("all_monitors");
+            else for (const std::wstring& id : targets) item.detail += (item.detail.empty() ? L"" : L", ") + monitor_name(narrow(id));
+        }
         items.push_back(item);
+        if (row.key == std::string_view("toggle") && !settings_.get("keys", "toggle").empty()) off_key_rows(items);
     }
     shortcut_rows(items);
+}
+
+// What the power key does and, for the monitors themselves, to which.
+void Controller::off_key_rows(std::vector<Item>& items) {
+    Item off = make(Item::Kind::choice, L"keys.off", tr("off_action"));
+    off.joined = true;
+    off.options = {tr("off_monitors"), tr("off_windows")};
+    off.selected = settings_.get("keys", "off") == "windows" ? 1 : 0;
+    off.detail = tr(off.selected ? "off_windows_detail" : "off_monitors_detail");
+    off.changed = [this](int index) { store("keys", "off", index ? "windows" : "monitors"); };
+    items.push_back(off);
+    if (off.selected) return;
+
+    Item cards = make(Item::Kind::choice, L"keys.off.monitors");
+    cards.joined = cards.grid = cards.stays = true;
+    cards.selected = -1;
+    cards.picture_width = 190;
+    cards.picture_height = 46;
+    const auto targets = key_targets();
+    std::vector<std::wstring> ids;
+    for (const MonitorState& monitor : state_.monitors) {
+        if (!can_power(monitor)) continue;
+        ids.push_back(monitor.id);
+        cards.options.push_back(monitor.label);
+        cards.marks.push_back(std::find(targets.begin(), targets.end(), monitor.id) != targets.end());
+    }
+    if (ids.size() < 2) return;
+    cards.changed = [this, ids, marks = cards.marks](int index) {
+        // The last one stays: a key for no monitor would do nothing.
+        if (marks[index] && std::count(marks.begin(), marks.end(), true) == 1) return;
+        store(monitor_section(ids[index]), "key_off", marks[index] ? "0" : "1");
+    };
+    items.push_back(cards);
 }
 
 void Controller::key_option_rows(std::vector<Item>& items) {
@@ -315,24 +356,24 @@ void Controller::key_option_rows(std::vector<Item>& items) {
     show.icon = L'\uE7F4';
     items.push_back(show);
 
-    Item step = make(Item::Kind::field, L"keys.step", tr("step"));
-    step.detail = tr("step_detail");
-    step.icon = L'\uE9E9';
-    step.field_kind = FieldKind::number;
-    step.value = std::to_wstring(settings_.get_int("keys", "step", 5));
-    step.submitted = [this, shown = step.value](const std::wstring& text) {
-        if (text == shown) return;
-        store("keys", "step", std::to_string(std::clamp(std::wcstol(text.c_str(), nullptr, 10), 1L, 25L)));
-        settings_window_.refresh();
-    };
-    items.push_back(step);
-
-    Item off = make(Item::Kind::choice, L"keys.off", tr("off_action"));
-    off.icon = L'\uE7E8';
-    off.options = {tr("off_monitors"), tr("off_windows")};
-    off.selected = settings_.get("keys", "off") == "windows" ? 1 : 0;
-    off.changed = [this](int index) { store("keys", "off", index ? "windows" : "monitors"); };
-    if (has(Feature::shortcuts) && !settings_.get("keys", "toggle").empty()) items.push_back(off);
+    const std::wstring steps = tr("step_wheel") + L" " + percent_text(step_of("step")) + L"  \u00B7  " + tr("page_keys") + L" " + percent_text(step_of("key_step"));
+    if (section(items, L"fold.keys.step", tr("step"), steps, L'\uE9E9')) {
+        const auto field = [&](const wchar_t* id, const char* label, const char* key) {
+            Item step = make(Item::Kind::field, id, tr(label));
+            step.joined = true;
+            step.detail = percent_text(1) + L" \u2013 " + percent_text(25);
+            step.field_kind = FieldKind::digits;
+            step.value = std::to_wstring(step_of(key));
+            step.submitted = [this, key, shown = step.value](const std::wstring& text) {
+                if (text == shown) return;
+                if (!text.empty()) store("keys", key, std::to_string(std::clamp(std::wcstol(text.c_str(), nullptr, 10), 1L, 25L)));
+                settings_window_.refresh();
+            };
+            items.push_back(step);
+        };
+        field(L"keys.step", "step_wheel", "step");
+        field(L"keys.key_step", "page_keys", "key_step");
+    }
 
     Item wheel = toggle(L"wheel.enabled", "wheel", "wheel", "enabled", true);
     wheel.detail = tr("wheel_on");
@@ -340,6 +381,7 @@ void Controller::key_option_rows(std::vector<Item>& items) {
     items.push_back(wheel);
     if (!wheel.on) return;
     Item invert = toggle(L"wheel.invert", "wheel_invert", "wheel", "invert", false);
+    invert.detail = tr("wheel_invert_detail");
     invert.joined = true;
     items.push_back(invert);
 }
@@ -386,8 +428,9 @@ void Controller::shortcut_rows(std::vector<Item>& items) {
             items.push_back(more);
         }
         Item remove = make(Item::Kind::action, L"shortcut.remove" + suffix, tr("shortcut_remove"));
+        remove.detail = shortcut_name(shortcut) + (binding ? L"  ·  " + binding_name(*binding) : L"");
         remove.button = tr("remove");
-        remove.quiet = true;
+        remove.quiet = remove.removes = true;
         remove.clicked = [this, id = shortcut.id] {
             remove_shortcut(settings_, id);
             save_settings(settings_);
@@ -457,6 +500,7 @@ void Controller::step_rows(std::vector<Item>& items, const Shortcut& shortcut, s
             if (wanted == Action::profile && !saved.empty()) found.amount = saved.front();
         });
     };
+    if (step.action == Action::off) action.detail = tr("off_switch_detail");
     items.push_back(action);
 
     if (for_a_monitor(step.action)) {
@@ -512,8 +556,8 @@ void Controller::step_rows(std::vector<Item>& items, const Shortcut& shortcut, s
     case Action::contrast: slider("contrast"); break;
     case Action::volume: slider("volume"); break;
     case Action::off: break;
-    case Action::night: choice("night_light", {tr("switch_over"), tr("turn_on"), tr("turn_off")}, {0, 1, 2}); break;
-    case Action::theme: choice("theme", {tr("switch_over"), tr("theme_light"), tr("theme_dark")}, {0, 1, 2}); break;
+    case Action::night: choice("night_light", {tr("night_switch"), tr("turn_on"), tr("turn_off")}, {0, 1, 2}); break;
+    case Action::theme: choice("theme", {tr("theme_switch"), tr("tab_light"), tr("tab_dark")}, {0, 1, 2}); break;
     case Action::profile: {
         const auto saved = saved_profiles();
         if (saved.empty()) {
@@ -582,8 +626,9 @@ void Controller::step_rows(std::vector<Item>& items, const Shortcut& shortcut, s
     }
     if (!several) return;
     Item remove = make(Item::Kind::action, L"shortcut.step.remove" + suffix, tr("step_remove"));
+    remove.detail = std::to_wstring(index + 1) + L".  " + step_name(step);
     remove.button = tr("remove");
-    remove.quiet = true;
+    remove.quiet = remove.removes = true;
     remove.clicked = [this, id = shortcut.id, index] {
         edit_shortcut(id, [&](Shortcut& found) {
             if (found.steps.size() > 1 && index < found.steps.size()) found.steps.erase(found.steps.begin() + static_cast<std::ptrdiff_t>(index));
