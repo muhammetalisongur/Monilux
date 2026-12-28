@@ -84,6 +84,7 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             node.type = UIA_ListItemControlTypeId;
             node.name = std::to_wstring(item.selected + 1) + L". " + name;
             break;
+        case Item::Kind::banner:
         case Item::Kind::strip:
             node.type = UIA_ImageControlTypeId;
             break;
@@ -150,7 +151,7 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             AccessNode entry{kEntry + std::to_wstring(o) + L":" + item.id, item.options[o], UIA_ListItemControlTypeId,
                              pixels(tile_rect(index, o), scroll)};
             entry.invokable = true;
-            entry.selected = o == item.selected;
+            entry.selected = item.marks.empty() ? o == item.selected : item.marks[o];
             nodes.push_back(std::move(entry));
         }
     }

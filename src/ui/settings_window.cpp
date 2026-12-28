@@ -36,6 +36,7 @@ constexpr float kInset = 52;               // words beside an icon
 constexpr float kPicture = 18, kPreviewWidth = 64, kPreviewHeight = 36;
 constexpr float kColourField = 168, kColourSide = 92;  // height of a field of hues, width of the two colours beside it
 constexpr float kSegmentArrow = 40;  // beside segments that do not all fit
+constexpr float kBanner = 88, kLogo = 64;
 constexpr float kRemove = 30;  // the cross in a key's chip
 constexpr float kChipGap = 4;  // between the keys of a combination
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
@@ -43,7 +44,7 @@ constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to ano
 D2D1_RECT_F rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, r, b); }
 bool inside(const D2D1_RECT_F& r, D2D1_POINT_2F p) { return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom; }
 bool interactive(const Item& item) {
-    return item.enabled && item.kind != Item::Kind::heading && item.kind != Item::Kind::note && item.kind != Item::Kind::strip;
+    return item.enabled && item.kind != Item::Kind::heading && item.kind != Item::Kind::note && item.kind != Item::Kind::strip && item.kind != Item::Kind::banner;
 }
 
 std::wstring clipboard_text(HWND window) {
@@ -205,9 +206,17 @@ void SettingsWindow::offer_results() {
 }
 
 // Rows from top to bottom, without the scroll offset.
+float SettingsWindow::page_top(int page) const {
+    const int count = static_cast<int>(pages_.size());
+    const float top = 20 + page * 44.0f;
+    if (page < 0 || page >= count || !pages_[page].bottom) return top;
+    return std::max(top, height_ - 12 - (count - page) * 44.0f);
+}
+
 D2D1_RECT_F SettingsWindow::page_rect(int i) const {
     const float inset = compact() ? 8.0f : 12.0f;
-    return rect(inset, 20 + i * 44.0f, side_ - (compact() ? 8 : 4), 20 + i * 44.0f + 40);
+    const float top = page_top(i);
+    return rect(inset, top, side_ - (compact() ? 8 : 4), top + 40);
 }
 
 void SettingsWindow::layout() {
@@ -238,8 +247,11 @@ void SettingsWindow::layout() {
         case Item::Kind::heading:
             height = 34;
             break;
+        case Item::Kind::banner:
+            height = kBanner;
+            break;
         case Item::Kind::note:
-            height = canvas_.text_height(item.label, detail_width, Canvas::Font::caption) + 12;
+            height = canvas_.text_height(item.label, detail_width, item.reading ? Canvas::Font::text : Canvas::Font::caption) + 12;
             break;
         case Item::Kind::choice:
             if (item.grid) {
@@ -483,7 +495,9 @@ void SettingsWindow::draw() {
     const auto now = GetTickCount64();
     canvas_.clear(colors.background);
 
-    const float marker = 20 + selection_.at(now) * 44;
+    const float chosen = selection_.at(now);
+    const int from = static_cast<int>(std::floor(chosen));
+    const float marker = page_top(from) + (page_top(std::min(from + 1, static_cast<int>(pages_.size()) - 1)) - page_top(from)) * (chosen - from);
     const D2D1_RECT_F first = page_rect(0);
     canvas_.fill(rect(first.left, marker, first.right, marker + 40), 8, colors.card);
     canvas_.fill(rect(first.left + 4, marker + 11, first.left + 7, marker + 29), 1.5f, colors.high);
@@ -811,10 +825,17 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         canvas_.text(item.label, rect(card.left + 4, card.top + 6, card.right, card.bottom), Canvas::Font::strong, colors.text);
         return;
     }
+    if (item.kind == Item::Kind::banner) {
+        const float middle = (card.top + card.bottom) / 2, words = card.left + (item.picture ? 4 + kLogo + 20 : 4);
+        if (item.picture) canvas_.image(item.picture, rect(card.left + 4, middle - kLogo / 2, card.left + 4 + kLogo, middle + kLogo / 2));
+        canvas_.text(item.label, rect(words, middle - 32, card.right, middle + 6), Canvas::Font::title, colors.text);
+        canvas_.text(item.detail, rect(words, middle + 6, card.right, middle + 28), Canvas::Font::caption, colors.secondary);
+        return;
+    }
     if (item.kind == Item::Kind::note) {
         const float indent = item.joined ? place.inset : 4.0f;
-        canvas_.text(item.label, rect(card.left + indent, card.top + 2, card.right - (item.joined ? 16.0f : 4.0f), card.bottom), Canvas::Font::caption,
-                     colors.secondary, Canvas::Align::leading, true);
+        canvas_.text(item.label, rect(card.left + indent, card.top + 2, card.right - (item.joined ? 16.0f : 4.0f), card.bottom), item.reading ? Canvas::Font::text : Canvas::Font::caption,
+                     item.reading ? colors.text : colors.secondary, Canvas::Align::leading, true);
         return;
     }
 
@@ -1118,13 +1139,26 @@ void SettingsWindow::draw_tiles(std::size_t index, D2D1_RECT_F card) {
         tile.bottom += shift;
         if (tile.bottom < 0 || tile.top > height_) continue;
         const bool results = item.kind == Item::Kind::field;
-        const bool chosen = !results && o == (item.grid ? item.selected : std::max(item.selected, 0));
+        const bool marked = !item.marks.empty();
+        const bool chosen = marked ? item.marks[o] : !results && o == (item.grid ? item.selected : std::max(item.selected, 0));
         const bool pointed = o == list_hover_ && (!item.grid || focus_ == static_cast<int>(index) || hovered_ == item.id);
         if (item.views || !item.colours.empty()) {
             if (item.views) canvas_.image(item.views(o), tile);
             else canvas_.fill(tile, 5, D2D1::ColorF(item.colours[o]));
             // Always an edge: a dark colour would be lost on a dark card.
             canvas_.outline(tile, 5, chosen ? colors.high : pointed ? colors.text : colors.track, chosen ? 3.0f : pointed ? 1.5f : 1.0f);
+            continue;
+        }
+        if (marked) {
+            // A card that is on or off: the tick says it without the colour too.
+            auto back = colors.hover;
+            if (pointed) back.a *= 2;
+            canvas_.fill(tile, 8, back);
+            canvas_.outline(rect(tile.left + 1, tile.top + 1, tile.right - 1, tile.bottom - 1), 8, chosen ? colors.high : colors.track, chosen ? 2.0f : 1.0f);
+            const float middle = (tile.top + tile.bottom) / 2;
+            canvas_.glyph(L'\uE7F4', {tile.left + 24, middle}, 18, chosen ? colors.high : colors.secondary);
+            canvas_.text(item.options[o], rect(tile.left + 44, tile.top, tile.right - 34, tile.bottom), chosen ? Canvas::Font::strong : Canvas::Font::text, colors.text);
+            if (chosen) canvas_.glyph(L'\uE73E', {tile.right - 20, middle}, 14, colors.high);
             continue;
         }
         auto back = colors.hover;
@@ -1182,6 +1216,16 @@ void SettingsWindow::show_page(int id) {
     for (int i = 0; i < static_cast<int>(pages_.size()); ++i) {
         if (pages_[i].id == id) return select_page(i);
     }
+}
+
+void SettingsWindow::show_row(int page, const std::wstring& id) {
+    show_page(page);
+    refresh();
+    const auto index = find(id);
+    if (!index) return;
+    if (items_[*index].kind == Item::Kind::choice && !items_[*index].grid) open_list(*index);
+    refresh();
+    reveal(id);
 }
 
 void SettingsWindow::select_page(int page) {

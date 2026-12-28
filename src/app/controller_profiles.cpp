@@ -9,6 +9,7 @@
 #include "app/language.h"
 #include "core/event_log.h"
 #include "core/profiles.h"
+#include "core/vcp.h"
 #include "platform/cleaning.h"
 #include "platform/appearance.h"
 #include "platform/displays.h"
@@ -606,7 +607,9 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
     };
 
     const int chosen = wanted.off ? 2 : wanted.level || wanted.contrast || wanted.volume || wanted.input ? 1 : 0;
+    const bool full = settings_.get(monitor_section(monitor.id), "off") == "full" && can_full_off(settings_.get(monitor_section(monitor.id), "powers"));
     std::wstring summary = tr(chosen == 2 ? "turn_off" : chosen == 1 ? "profile_set" : "leave");
+    if (chosen == 2) summary += L"  ·  " + tr(full ? "off_full" : "off_sleep");
     if (wanted.level) summary += L"  ·  " + tr("brightness") + L" " + level_text(*wanted.level, wanted.shade.value_or(0));
     if (wanted.contrast) summary += L"  ·  " + tr("contrast") + L" " + percent_text(*wanted.contrast);
     // With values to show, "Set" says nothing more.
@@ -630,7 +633,22 @@ void Controller::profile_monitor_rows(std::vector<Item>& items, int id, const Mo
         });
     };
     items.push_back(mode);
-    if (mode.selected != 1) return;
+    if (chosen == 2) {
+        // How it goes off belongs to the monitor: said here, changed there.
+        const bool choice = can_full_off(settings_.get(monitor_section(monitor.id), "powers"));
+        const std::wstring method = tr("off_mode") + L": " + tr(full ? "off_full" : "off_sleep");
+        Item how = make(choice ? Item::Kind::action : Item::Kind::note, L"profile.off" + suffix, choice ? method : method + L". " + tr("off_here_only"));
+        if (choice) {
+            how.detail = tr(full ? "off_here_full" : "off_here_sleep");
+            how.icon = L'\uE946';
+            how.quiet = true;
+            how.button = tr("key_change");
+            how.clicked = [this, id = monitor.id] { open_off_method(id); };
+        }
+        how.joined = true;
+        items.push_back(how);
+    }
+    if (chosen != 1) return;
     const auto slider = [&](const wchar_t* name, const char* label, std::optional<int> ProfileMonitor::*value) {
         if (!(wanted.*value)) return;
         Item item = make(Item::Kind::slider, name + suffix, tr(label));
@@ -699,11 +717,16 @@ void Controller::profile_time_row(std::vector<Item>& items, int id) {
     time.changed = [this, section, kMinutes](int chosen) {
         if (chosen >= 0 && chosen < 5) store(section, "minutes", std::to_string(kMinutes[chosen]));
     };
+    time.detail = tr(time.selected == 0 ? "profile_for_stays" : "profile_for_ends");
+    items.push_back(time);
     // It stays, but its brightness only until the next time of day.
     if (time.selected == 0 && schedule_on() && !paused_) {
-        if (const auto state = schedule_state(schedule_entries(settings_))) time.detail = tr("profile_until") + L": " + clock_of(std::time(nullptr) + state->wait_seconds + 30);
+        if (const auto state = schedule_state(schedule_entries(settings_))) {
+            Item next = make(Item::Kind::note, L"profile.until" + suffix, tr("profile_until") + L" " + clock_of(std::time(nullptr) + state->wait_seconds + 30));
+            next.joined = true;
+            items.push_back(next);
+        }
     }
-    items.push_back(time);
 }
 
 // What brings it up without a press.

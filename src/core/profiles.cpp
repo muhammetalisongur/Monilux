@@ -272,6 +272,20 @@ std::optional<int> profile_for_set(const Settings& settings, const std::vector<s
     return std::nullopt;
 }
 
+std::optional<int> profile_for_change(const Settings& settings, const std::vector<std::string>& before, const std::vector<std::string>& now) {
+    if (const auto exact = profile_for_set(settings, now)) return exact;
+    const auto was = monitor_set(before), is = monitor_set(now);
+    std::optional<int> found;
+    std::size_t most = 0;
+    for (const int id : profile_ids(settings)) {
+        const auto wanted = profile_set(settings, id);
+        if (wanted.size() <= most || !std::ranges::includes(is, wanted) || std::ranges::includes(was, wanted)) continue;
+        found = id;
+        most = wanted.size();
+    }
+    return found;
+}
+
 bool any_profile_set(const Settings& settings) {
     const auto ids = profile_ids(settings);
     return std::any_of(ids.begin(), ids.end(), [&](int id) { return !settings.get(profile_section(id), "attached").empty(); });

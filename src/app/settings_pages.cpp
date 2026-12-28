@@ -60,13 +60,20 @@ void Controller::open_settings() {
 }
 
 namespace {
-enum PageId { kGeneral, kFeatures, kMonitors, kDay, kProfiles, kKeys, kAbout };
+enum PageId { kGeneral, kFeatures, kMonitors, kDay, kProfiles, kKeys, kAbout, kSupport };
 }
 
 // A page whose features are all off is not there.
 void Controller::open_about() {
     open_settings();
     settings_window_.show_page(kAbout);
+}
+
+void Controller::open_off_method(const std::wstring& monitor) {
+    open_.clear();
+    open_.insert(L"monitor." + monitor);
+    open_.insert(L"fold.monitor.more");
+    settings_window_.show_row(kMonitors, L"off.mode." + monitor);
 }
 
 std::vector<SettingsPage> Controller::pages() const {
@@ -78,7 +85,8 @@ std::vector<SettingsPage> Controller::pages() const {
     if (has(Feature::profiles)) pages.push_back({kProfiles, L'\uE734', tr("page_profiles")});
     pages.push_back({kKeys, L'\uE765', tr("page_keys")});
     pages.push_back({kFeatures, L'\uE71D', tr("page_features")});
-    pages.push_back({kAbout, L'\uE946', tr("page_about"), newer_.empty() ? L"" : tr("update_badge")});
+    pages.push_back({kSupport, L'\uEB51', tr("page_support"), true});
+    pages.push_back({kAbout, L'\uE946', tr("page_about"), true, newer_.empty() ? L"" : tr("update_badge")});
     return pages;
 }
 
@@ -91,6 +99,7 @@ std::vector<Item> Controller::page_items(int page) {
     case kDay: day_page(items); break;
     case kProfiles: profiles_page(items); break;
     case kKeys: keys_page(items); break;
+    case kSupport: support_page(items); break;
     default: about_page(items); break;
     }
     return items;

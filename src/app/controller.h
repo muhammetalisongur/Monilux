@@ -196,6 +196,9 @@ private:
     POINT flyout_anchor() const;
     // controller_about.cpp
     void about_page(std::vector<Item>& items);
+    void support_page(std::vector<Item>& items);
+    Item banner(const wchar_t* id, std::wstring title, std::wstring line);  // the logo beside them
+    void open_off_method(const std::wstring& monitor);
     void update_rows(std::vector<Item>& items);
     void open_notice();
     void open_about();

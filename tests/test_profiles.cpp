@@ -208,6 +208,20 @@ TEST_CASE("only the program's screen: a choice that needs a program") {
     CHECK(any_profile_here_only(settings));
 }
 
+TEST_CASE("chosen monitors bring their profile once all of them are attached") {
+    Settings settings;
+    const int one = add_profile(settings), two = add_profile(settings);
+    set_profile_set(settings, one, {"b"});
+    CHECK(profile_for_change(settings, {"a"}, {"a", "b"}) == one);
+    CHECK_FALSE(profile_for_change(settings, {"a", "b"}, {"a", "b", "c"}));  // it was there already
+    CHECK_FALSE(profile_for_change(settings, {"a", "b"}, {"a"}));
+    CHECK(profile_for_change(settings, {"a", "b"}, {"b"}) == one);           // these and no others
+    set_profile_set(settings, two, {"b", "c"});
+    CHECK(profile_for_change(settings, {"a"}, {"a", "b", "c"}) == two);      // the larger set
+    CHECK(profile_for_change(settings, {"a", "b"}, {"a", "b", "c"}) == two);
+    CHECK_FALSE(profile_for_change(settings, {"a"}, {}));
+}
+
 TEST_CASE("a set of monitors has one profile") {
     Settings settings;
     const int home = add_profile(settings), work = add_profile(settings);

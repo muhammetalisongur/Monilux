@@ -13,6 +13,8 @@ namespace {
 
 constexpr UINT kSettleMs = 8000;  // monitors come one by one, and wake up slowly
 
+bool holds(const std::vector<std::string>& ids, const std::string& id) { return std::ranges::find(ids, id) != ids.end(); }
+
 }  // namespace
 
 // What Windows shows a picture on, and what a profile has switched off: that is still attached.
@@ -34,10 +36,11 @@ void Controller::on_attached_timer() {
     // Dark screens may leave the list without being unplugged. Whatever ends this looks again.
     if (locked_ || dimmed_ || presenting_ || !screens_on_ || !has(Feature::attached) || !any_profile_set(settings_)) return;
     const auto now = attached_monitors();
-    if (now.empty() || now == attached_set(settings_)) return;
+    const auto before = attached_set(settings_);
+    if (now.empty() || now == before) return;
     set_attached_set(settings_, now);
     save_settings(settings_);
-    const auto id = profile_for_set(settings_, now);
+    const auto id = profile_for_change(settings_, before, now);
     log_event("monitors attached: " + std::to_string(now.size()) + (id ? ", profile " + std::to_string(*id) : ""));
     if (id) apply_profile(*id);
 }
@@ -46,30 +49,53 @@ void Controller::attached_row(std::vector<Item>& items, int id) {
     if (!has(Feature::attached)) return;
     const auto wanted = profile_set(settings_, id);
     const auto now = attached_monitors();
-    const auto& shown = wanted.empty() ? now : wanted;
-    std::wstring names;
-    std::size_t known = 0;
-    for (const MonitorState& monitor : state_.monitors) {
-        if (std::find(shown.begin(), shown.end(), narrow(monitor.id)) == shown.end()) continue;
-        names += (names.empty() ? L"" : L" + ") + monitor.label;
-        ++known;
-    }
-    if (known != shown.size()) names = tr("page_monitors") + L" (" + std::to_wstring(shown.size()) + L")";
+    const auto choose = [this, id, now](const std::vector<std::string>& chosen) {
+        set_profile_set(settings_, id, chosen);
+        if (!chosen.empty()) set_attached_set(settings_, now);  // they are here already: from the next time on
+        save_settings(settings_);
+        settings_window_.refresh();
+    };
     Item item;
     item.kind = Item::Kind::toggle;
     item.id = L"profile.attached." + std::to_wstring(id);
     item.label = tr("attached");
-    item.detail = names;
+    item.detail = tr("attached_detail");
     item.joined = true;
     item.on = !wanted.empty();
-    item.toggled = [this, id](bool on) {
-        const auto attached = attached_monitors();
-        set_profile_set(settings_, id, on ? attached : std::vector<std::string>{});
-        if (on) set_attached_set(settings_, attached);  // they are here already: from the next time on
-        save_settings(settings_);
-        settings_window_.refresh();
-    };
+    item.toggled = [choose, now](bool on) { choose(on ? now : std::vector<std::string>{}); };
     items.push_back(item);
+    if (wanted.empty()) return;
+
+    // A card for each monitor, chosen ones that are not attached now among them.
+    std::vector<std::string> ids;
+    for (const MonitorState& monitor : state_.monitors) {
+        const std::string known = narrow(monitor.id);
+        if (holds(now, known) || holds(wanted, known)) ids.push_back(known);
+    }
+    for (const auto* more : {&now, &wanted}) {
+        for (const std::string& other : *more) {
+            if (!holds(ids, other)) ids.push_back(other);
+        }
+    }
+    Item cards;
+    cards.kind = Item::Kind::choice;
+    cards.id = L"profile.monitors." + std::to_wstring(id);
+    cards.joined = true;
+    cards.grid = true;
+    cards.stays = true;
+    cards.selected = -1;
+    cards.picture_width = 190;
+    cards.picture_height = 46;
+    for (const std::string& known : ids) {
+        cards.options.push_back(monitor_name(known));
+        cards.marks.push_back(holds(wanted, known));
+    }
+    cards.changed = [choose, ids, wanted](int index) {
+        auto chosen = wanted;
+        if (!std::erase(chosen, ids[index])) chosen.push_back(ids[index]);
+        choose(chosen);
+    };
+    items.push_back(cards);
 }
 
 }  // namespace monilux

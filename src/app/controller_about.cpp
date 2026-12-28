@@ -14,6 +14,7 @@
 #include "platform/links.h"
 #include "platform/package.h"
 #include "platform/system.h"
+#include "../../res/resource.h"
 
 namespace monilux {
 namespace {
@@ -24,6 +25,12 @@ constexpr wchar_t kReleasesPage[] = L"https://github.com/muhammetalisongur/Monil
 
 constexpr wchar_t kFileHost[] = L"github.com";
 constexpr wchar_t kFilePath[] = L"/muhammetalisongur/Monilux/releases/download/v";
+constexpr wchar_t kLicensePage[] = L"https://github.com/muhammetalisongur/Monilux/blob/main/LICENSE";
+constexpr wchar_t kPrivacyPage[] = L"https://github.com/muhammetalisongur/Monilux/blob/main/docs/privacy.md";
+constexpr wchar_t kMapPage[] = L"https://www.openstreetmap.org/copyright";
+constexpr wchar_t kProjectPage[] = L"https://github.com/muhammetalisongur/Monilux";
+constexpr wchar_t kTranslatePage[] = L"https://github.com/muhammetalisongur/Monilux/blob/main/CONTRIBUTING.md#translations";
+constexpr wchar_t kSponsorPage[] = L"https://github.com/sponsors/muhammetalisongur";
 constexpr std::size_t kSetupLimit = 64 * 1024 * 1024;
 constexpr int kInstalling = 101, kInstallFailed = 102;
 
@@ -64,6 +71,13 @@ Item make(Item::Kind kind, const wchar_t* id, std::wstring label = {}) {
     item.id = id;
     item.label = std::move(label);
     return item;
+}
+
+// From the first release to the year this program was built in.
+std::wstring copyright() {
+    constexpr std::string_view built = __DATE__;  // "Dec 29 2026"
+    const std::string year(built.substr(built.size() - 4));
+    return L"\u00A9 2026" + (year == "2026" ? L"" : L"\u2013" + widen(year)) + L" Muhammet Ali Songur";
 }
 
 std::int64_t today() {
@@ -236,11 +250,43 @@ void Controller::update_rows(std::vector<Item>& items) {
     items.push_back(automatic);
 }
 
+Item Controller::banner(const wchar_t* id, std::wstring title, std::wstring line) {
+    const std::wstring key = L"logo";
+    if (!previews_.contains(key)) {
+        previews_.emplace(key, static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_MONILUX), IMAGE_ICON, 128, 128, 0)));
+    }
+    Item item = make(Item::Kind::banner, id, std::move(title));
+    item.picture = previews_.at(key);
+    item.detail = std::move(line);
+    return item;
+}
+
+void Controller::support_page(std::vector<Item>& items) {
+    items.push_back(banner(L"support", tr("support_title"), tr("about_text")));
+    const auto words = [&](const wchar_t* id, std::wstring text) {
+        Item item = make(Item::Kind::note, id, std::move(text));
+        item.reading = true;
+        items.push_back(item);
+    };
+    words(L"support.text", tr("support_text"));
+    words(L"support.more", tr("support_more"));
+    const auto way = [&](const wchar_t* id, std::wstring label, std::wstring detail, wchar_t icon, const char* button, const wchar_t* page) {
+        Item item = make(Item::Kind::action, id, std::move(label));
+        item.detail = std::move(detail);
+        item.icon = icon;
+        item.button = tr(button);
+        item.quiet = page != kSponsorPage;
+        item.clicked = [page] { open_link(page); };
+        items.push_back(item);
+    };
+    way(L"support.github", L"GitHub Sponsors", {}, L'\uEB51', "page_support", kSponsorPage);
+    way(L"support.star", tr("support_star"), tr("support_star_detail"), L'\uE734', "open_page", kProjectPage);
+    way(L"support.translate", tr("support_translate"), tr("support_translate_detail"), L'\uE774', "open_page", kTranslatePage);
+    words(L"support.thanks", tr("support_thanks") + L"\nMuhammet Ali Songur");
+}
+
 void Controller::about_page(std::vector<Item>& items) {
-    items.push_back(make(Item::Kind::heading, L"h.about", L"Monilux " MONILUX_VERSION_W));
-    items.push_back(make(Item::Kind::note, L"about", tr("about_text")));
-    items.push_back(make(Item::Kind::note, L"license", tr("license")));
-    items.push_back(make(Item::Kind::note, L"privacy", tr("privacy")));
+    items.push_back(banner(L"h.about", L"Monilux " MONILUX_VERSION_W, copyright()));
 
     if (!is_packaged()) update_rows(items);
     project_rows(items);
@@ -263,6 +309,21 @@ void Controller::about_page(std::vector<Item>& items) {
     reset.clicked = [this] { ask_reset(); };
     items.push_back(reset);
     undo_row(items, L"about.reset");
+
+    // What is only read once, folded away at the end.
+    if (!section(items, L"fold.legal", tr("license"), tr("legal_about"), L'\uE8A5')) return;
+    const auto legal = [&](const wchar_t* id, const char* label, const char* detail, const wchar_t* page) {
+        Item item = make(Item::Kind::action, id, tr(label));
+        if (detail) item.detail = tr(detail);
+        item.button = tr("open_page");
+        item.quiet = true;
+        item.joined = true;
+        item.clicked = [page] { open_link(page); };
+        items.push_back(item);
+    };
+    legal(L"license", "license_detail", nullptr, kLicensePage);
+    legal(L"privacy", "privacy", "privacy_detail", kPrivacyPage);
+    legal(L"maps", "map_data", "map_data_detail", kMapPage);
 }
 
 // Says what every part goes back to before it happens.

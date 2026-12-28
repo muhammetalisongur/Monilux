@@ -70,6 +70,9 @@ std::vector<std::string> monitor_set(std::vector<std::string> ids);  // in order
 std::vector<std::string> profile_set(const Settings& settings, int id);
 void set_profile_set(Settings& settings, int id, const std::vector<std::string>& monitors);
 std::optional<int> profile_for_set(const Settings& settings, const std::vector<std::string>& monitors);
+// Of the sets that are attached now as a whole, though perhaps among others: exactly these first,
+// else the largest that has just been completed.
+std::optional<int> profile_for_change(const Settings& settings, const std::vector<std::string>& before, const std::vector<std::string>& now);
 bool any_profile_set(const Settings& settings);
 // The set seen last, so that a change while Monilux was closed is noticed too.
 std::vector<std::string> attached_set(const Settings& settings);

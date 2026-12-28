@@ -22,9 +22,10 @@ struct Item {
     // place: a row dragged among the place rows beside it; selected is where it is, changed gets
     // where it goes.
     // strip: `pictures` beside each other, only to look at.
+    // banner: a large picture with a title and a line under it.
     // colour: a field of hues, drawn in the first of `pictures`, with the colour now and the one
     // before beside it; a press on that is `clicked`.
-    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time, place, strip, colour };
+    enum class Kind { heading, toggle, choice, segments, slider, action, field, key, note, time, place, strip, colour, banner };
     Kind kind = Kind::note;
     wchar_t icon = 0;      // of a card, in the icon font; the rows under it line up with its words
     HICON picture = nullptr;  // of a joined row, in place of a symbol; stays the caller's
@@ -37,6 +38,7 @@ struct Item {
     std::wstring placeholder;           // field: shown while empty
     std::vector<std::wstring> options;  // choice and segments; field: results, offered in a list
     std::vector<HICON> pictures;        // choice: one beside each option, or none; strip: all; they stay the caller's
+    std::vector<bool> marks;            // choice with a grid: which are chosen, where that can be several
     std::vector<unsigned> colours;      // choice with a grid: plain ones in place of pictures
     std::function<HICON(int)> views;    // choice: the options are small pictures, 16 to 9, asked for when they are seen
     bool grid = false;     // choice with views: they are always there, larger, without a row of their own
@@ -52,6 +54,7 @@ struct Item {
     bool quiet = false;    // action: a secondary button
     bool done = false;     // action: its button only says, in green, that it is done
     bool anywhere = false; // action: a click beside the button counts too
+    bool reading = false;  // note: words to be read, not a remark: larger and in the colour of text
     bool joined = false;   // part of the card above
     int fold = 0;          // action: 1 a closed section, 2 an open one; 0 an ordinary row
     bool glyphs = false;   // segments: the options are icon-font symbols
@@ -81,6 +84,7 @@ struct SettingsPage {
     int id = 0;  // stays the same while other pages come and go
     wchar_t icon = 0;
     std::wstring name;
+    bool bottom = false;      // at the lower end of the list
     std::wstring badge = {};  // something waits there; a dot where only the icons fit
 };
 
@@ -116,6 +120,7 @@ public:
     void open();  // or bring to the front
     void show_page(int id);  // of the open window
     void refresh();  // the model changed
+    void show_row(int page, const std::wstring& id);  // with its list open, if it has one
     // One row alone, without asking the model for the page: for what follows the hand.
     void change(const std::wstring& id, const std::function<void(Item&)>& edit);
     void hint(const std::wstring& id, const std::wstring& text) { show_hint(id, text); }  // beside a row, for a moment
@@ -135,6 +140,7 @@ private:
         float tile_width = 0;
     };
 
+    float page_top(int page) const;
     static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
     void layout();
