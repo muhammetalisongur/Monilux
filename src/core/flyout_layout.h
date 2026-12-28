@@ -68,6 +68,6 @@ int percent_at(int x, bool compact);                  // slider position of a po
 int thumb_x(int percent, bool compact);
 
 // Offset of the tray icon for a theme, day or night and level, in resource order.
-int tray_icon_index(bool night, bool light_taskbar, int percent);
+int tray_icon_index(bool night, int percent);
 
 }  // namespace monilux

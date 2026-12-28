@@ -14,6 +14,7 @@
 #include "core/profiles.h"
 #include "core/clock_schedule.h"
 #include "platform/appearance.h"
+#include "platform/links.h"
 #include "platform/system.h"
 #include "ui/identify.h"
 
@@ -145,7 +146,8 @@ void Controller::general_page(std::vector<Item>& items) {
         if (tray_pictures_[i]) DestroyIcon(tray_pictures_[i]);
         TrayLook look;
         look.style = static_cast<TrayStyle>(i);
-        look.light_taskbar = apps_are_light() || i == static_cast<std::size_t>(style);  // dark on the chosen tile
+        look.light_taskbar = apps_are_light();
+        look.on_colour = i == static_cast<std::size_t>(style);
         tray_pictures_[i] = make_tray_icon(GetModuleHandleW(nullptr), look);
         icon.pictures.push_back(tray_pictures_[i]);
     }
@@ -583,20 +585,19 @@ void Controller::location_rows(std::vector<Item>& items) {
     const auto at = position();
     const std::string method = settings_.get("location", "method", "search");
 
-    // One line, opened to choose or change it. Open at once when something waits for it.
-    const auto entries = schedule_entries(settings_);
-    const bool waits = (schedule_on() && std::any_of(entries.begin(), entries.end(), [](const ScheduleEntry& entry) { return entry.event.has_value(); })) ||
-                       night_follows() || (has(Feature::theme) && settings_.get("theme", "mode") == "auto");
-    const bool folded = at || !waits;
-    if (!at && folded) {
-        if (!this->section(items, L"fold.location", tr("location"), tr("location_missing"), L'\uE7B7')) return;
-    } else if (folded) {
-        const std::wstring place = widen(settings_.get("sun", "place"));
-        const std::wstring where = degrees(settings_.get("sun", "latitude")) + L", " + degrees(settings_.get("sun", "longitude"));
-        if (!this->section(items, L"fold.location", tr("location"), place.empty() ? where : place + L"  \u00B7  " + where, L'\uE7B7')) return;
-    } else {
-        items.push_back(make(Item::Kind::heading, L"h.location", tr("needs_location")));
+    // One line, opened to choose or change it, with what it is good for.
+    std::wstring summary = tr("location_missing");
+    if (at) {
+        summary = widen(settings_.get("sun", "place"));
+        if (summary.empty()) summary = degrees(settings_.get("sun", "latitude")) + L", " + degrees(settings_.get("sun", "longitude"));
+        const auto place = schedule_place();
+        for (const SunEvent event : {SunEvent::sunrise, SunEvent::sunset}) {
+            const auto start = sun_event(event, std::time(nullptr), place->latitude, place->longitude);
+            const int offset = event == SunEvent::sunrise ? place->offsets.sunrise : place->offsets.sunset;
+            if (start) summary += L"  \u00B7  " + tr(event == SunEvent::sunrise ? "sunrise" : "sunset") + L" " + clock_of(*start + offset * 60);
+        }
     }
+    if (!section(items, L"fold.location", tr("location"), summary, L'\uE7B7')) return;
     const std::size_t from = items.size();
     Item selector = make(Item::Kind::segments, L"location.method");
     selector.options = {tr("method_windows"), tr("method_search"), tr("method_coordinates")};
@@ -652,6 +653,7 @@ void Controller::location_rows(std::vector<Item>& items) {
                     store("sun", key, text.empty() ? "" : narrow(text));
                     store("sun", "place", "");
                     search_status_.clear();
+                    if (position()) follow_sun(settings_);
                     schedule_edited();
                 }
                 settings_window_.refresh();
@@ -661,8 +663,15 @@ void Controller::location_rows(std::vector<Item>& items) {
         coordinate(L"location.latitude", "latitude", "latitude", 90);
         coordinate(L"location.longitude", "longitude", "longitude", 180);
     }
-    if (!search_status_.empty()) items.push_back(make(Item::Kind::note, L"search.status", tr(search_status_.c_str())));
-    if (folded) join(items, from);
+    if (search_status_ == "location_failed") {  // Windows asks only once, or never while its location is off
+        Item open = make(Item::Kind::action, L"location.settings", tr("location_settings"));
+        open.detail = tr("location_failed");
+        open.button = tr("open_page");
+        open.quiet = true;
+        open.clicked = [] { open_link(L"ms-settings:privacy-location"); };
+        items.push_back(open);
+    } else if (!search_status_.empty()) items.push_back(make(Item::Kind::note, L"search.status", tr(search_status_.c_str())));
+    join(items, from);
 }
 
 bool Controller::section(std::vector<Item>& items, const std::wstring& id, std::wstring label, std::wstring summary, wchar_t icon) {
@@ -693,11 +702,20 @@ void Controller::choose_place(const Place& chosen) {
     places_.clear();
     search_text_.clear();
     search_status_.clear();
+    follow_sun(settings_);
     schedule_edited();
 }
 
-// Without a location there is no sun: the automation goes off with it.
+// Without a location there is no sun: what followed it keeps the time it has today.
 void Controller::remove_location() {
+    if (const auto place = schedule_place()) {
+        for (ScheduleEntry& entry : schedule_entries(settings_)) {
+            if (!entry.event) continue;
+            if (const auto minute = event_minute(*entry.event)) entry.minute = *minute;
+            entry.event.reset();
+            save_entry(settings_, entry);
+        }
+    }
     for (const char* key : {"latitude", "longitude", "place"}) settings_.set("sun", key, "");
     settings_.set("sun", "enabled", "0");
     save_settings(settings_);

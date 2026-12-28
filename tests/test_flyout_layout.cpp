@@ -62,7 +62,7 @@ TEST_CASE("footer buttons and profiles sit under the cards and do not overlap") 
         const Rect first = footer_button_rect(rows, count, 0, false), second = footer_button_rect(rows, count, 1, false);
         CHECK(first.right <= second.left);
         CHECK(footer_button_rect(rows, count, 3, false).right <= footer_button_rect(rows, count, 0, true).left);
-        for (const int buttons : {7, 8}) {  // as many as there are, undo included
+        for (const int buttons : {7, 8, 9}) {  // as many as there are, undo included
             CHECK(footer_button_rect(rows, count, buttons - 1, false, buttons).right <= footer_button_rect(rows, count, 0, true).left);
         }
         CHECK(first.bottom <= flyout_height(rows, count));
@@ -100,14 +100,13 @@ TEST_CASE("the panel comes out from behind the taskbar and never lies over it") 
     CHECK(emerge(60, 400, 48, false, 0).shift == 0);
 }
 
-TEST_CASE("tray icon index covers theme, day or night and eleven knob positions") {
-    CHECK(tray_icon_index(false, false, 0) == 0);
-    CHECK(tray_icon_index(false, false, 100) == 10);
-    CHECK(tray_icon_index(false, false, 44) == 4);
-    CHECK(tray_icon_index(false, false, 45) == 5);
-    CHECK(tray_icon_index(false, true, 0) == 11);
-    CHECK(tray_icon_index(true, false, 0) == 22);
-    CHECK(tray_icon_index(true, true, 250) == 43);
+TEST_CASE("tray icon index covers day or night and eleven knob positions") {
+    CHECK(tray_icon_index(false, 0) == 0);
+    CHECK(tray_icon_index(false, 100) == 10);
+    CHECK(tray_icon_index(false, 44) == 4);
+    CHECK(tray_icon_index(false, 45) == 5);
+    CHECK(tray_icon_index(true, 0) == 11);
+    CHECK(tray_icon_index(true, 250) == 21);
 }
 TEST_CASE("a carried card takes the place it was brought to") {
     const std::vector<int> heights{72, 72, 200};

@@ -122,10 +122,37 @@ HICON glyph_icon(wchar_t glyph, COLORREF ink, int size, int scale, int angle) {
     DeleteDC(dc);
     return icon;
 }
+// The drawings of the build are white; only their shape counts.
+HICON tinted(HICON icon, COLORREF ink) {
+    ICONINFO parts{};
+    if (!icon || !GetIconInfo(icon, &parts)) return icon;
+    BITMAP size{};
+    HICON result = nullptr;
+    const HDC dc = CreateCompatibleDC(nullptr);
+    if (dc && parts.hbmColor && GetObjectW(parts.hbmColor, sizeof(size), &size) && size.bmWidth == size.bmHeight) {
+        const Bitmap32 color(dc, size.bmWidth);
+        BITMAPINFO info{};
+        info.bmiHeader = {sizeof(info.bmiHeader), size.bmWidth, -size.bmHeight, 1, 32, BI_RGB};
+        if (color.handle && GetDIBits(dc, parts.hbmColor, 0, size.bmHeight, color.pixels, &info, DIB_RGB_COLORS)) {
+            const std::uint32_t rgb = (GetRValue(ink) << 16) | (GetGValue(ink) << 8) | GetBValue(ink);
+            for (int i = 0; i < size.bmWidth * size.bmHeight; ++i) color.pixels[i] = (color.pixels[i] & 0xFF000000) | rgb;
+            ICONINFO made{TRUE, 0, 0, parts.hbmMask, color.handle};
+            result = CreateIconIndirect(&made);
+        }
+    }
+    if (dc) DeleteDC(dc);
+    DeleteObject(parts.hbmColor);
+    DeleteObject(parts.hbmMask);
+    if (!result) return icon;
+    DestroyIcon(icon);
+    return result;
+}
+
 }  // namespace
 
 HICON make_tray_icon(HINSTANCE instance, const TrayLook& look) {
-    const COLORREF ink = look.light_taskbar ? RGB(17, 17, 17) : RGB(255, 255, 255);
+    // On a light taskbar our orange, dark enough to be read there; black is what everything else has.
+    const COLORREF ink = look.on_colour ? RGB(17, 17, 17) : look.light_taskbar ? RGB(194, 65, 12) : RGB(255, 255, 255);
     const int size = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
     if (look.style == TrayStyle::rays) {
         if (const HICON icon = sun_icon(ink, size, look.step)) return icon;
@@ -139,10 +166,10 @@ HICON make_tray_icon(HINSTANCE instance, const TrayLook& look) {
             return icon;
         }
     }
-    const int resource = IDI_TRAY_FIRST + tray_icon_index(look.night, look.light_taskbar, look.step * 10);
+    const int resource = IDI_TRAY_FIRST + tray_icon_index(look.night, look.step * 10);
     HICON icon = nullptr;
     LoadIconMetric(instance, MAKEINTRESOURCEW(resource), LIM_SMALL, &icon);
-    return icon;
+    return look.on_colour || look.light_taskbar ? tinted(icon, ink) : icon;
 }
 
 }  // namespace monilux

@@ -84,10 +84,11 @@ Rect choice_rect(const RowShapes& rows, int row, int choice) {
 }
 
 Rect footer_button_rect(const RowShapes& rows, int profiles, int slot, bool at_end, int count) {
-    const int step = kButtonSize + (count > 7 ? 3 : 4);
+    // Those at the end keep their size; when all the others are there, they are a little narrower.
+    const int width = !at_end && count > 8 ? kButtonSize - 4 : kButtonSize, step = width + (count > 8 ? 2 : count > 7 ? 3 : 4);
     const int top = footer_top(rows, profiles) + (kFooterHeight - kButtonSize) / 2;
     const int left = at_end ? kWidth - kMargin - kButtonSize - slot * step : kMargin + slot * step;
-    return {left, top, left + kButtonSize, top + kButtonSize};
+    return {left, top, left + width, top + kButtonSize};
 }
 
 // The profiles share the width.
@@ -144,9 +145,9 @@ int thumb_x(int percent, bool compact) {
     return track_left(compact) + (percent * (track_right(compact) - track_left(compact)) + 50) / 100;
 }
 
-int tray_icon_index(bool night, bool light_taskbar, int percent) {
+int tray_icon_index(bool night, int percent) {
     const int step = (std::clamp(percent, 0, 100) + 5) / 10;
-    return (night ? 22 : 0) + (light_taskbar ? 11 : 0) + step;
+    return (night ? 11 : 0) + step;
 }
 
 }  // namespace monilux

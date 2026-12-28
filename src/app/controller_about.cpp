@@ -150,8 +150,10 @@ void Controller::on_update(std::unique_ptr<std::string> found) {
         if (!asked_by_hand_) {
             tray_.notify(tr("update_found") + L" " + widen(newer_) + L"\n" + tr("update_click"));
             update_notice_ = true;
+            theme_notice_ = false;
         }
     }
+    flyout_.update(rows(), linked_);
     settings_window_.refresh();
 }
 
@@ -173,8 +175,10 @@ void Controller::replace_settings(const Settings& next) {
     restore_held();
     wake_profile_screens();
     give_colours_back();
+    give_back_looks();
     backed_up_ = backup_settings();
     settings_ = next;
+    migrate_wallpaper(settings_);
     save_settings(settings_);
     record_events();
     cancel_ramp();
@@ -195,6 +199,7 @@ void Controller::replace_settings(const Settings& next) {
 
 // Another notice may be the one that was clicked.
 void Controller::open_notice() {
+    if (std::exchange(theme_notice_, false)) return postpone_theme();
     if (std::exchange(update_notice_, false)) open_about();
 }
 

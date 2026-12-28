@@ -110,6 +110,7 @@ void Controller::on_power() {
     log_event(battery ? "on battery" : "plugged in");
     if (battery) use_battery_profile();
     else if (battery_profile_) restore_held();
+    if (settings_.get_int("theme", "battery", 0)) run_schedule();
 }
 
 void Controller::use_battery_profile() {

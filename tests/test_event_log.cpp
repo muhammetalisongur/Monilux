@@ -42,6 +42,7 @@ TEST_CASE("the settings to share say nothing personal") {
     settings.set("sun", "place", "Hometown");
     settings.set("wallpaper", "dark", R"(D:\Pictures\me.jpg)");
     settings.set("wallpaper", "mode", "own");
+    settings.set("wallpaper", "before", R"(pictures||D:\Pictures\me.jpg)");
     settings.set("profile:1", "apps", "secretgame.exe");
     settings.set("profile:1", "name", "Private");
     settings.set("profile:1", "level:" + kId, "30");

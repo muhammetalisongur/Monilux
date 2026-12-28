@@ -66,6 +66,11 @@ Controller::Controller(HINSTANCE instance, HWND window)
               text.show_undo = can_undo();
               text.show_hold = has(Feature::panel_hold) && schedule_on();
               text.holding = paused_;
+              text.hold_choice = hold_choice_;
+              text.hold_title = paused_ ? hold_text() : tr("hold_ask");
+              if (!newer_.empty()) text.update = tr("update_found") + L" " + widen(newer_);
+              text.hold_options = hold_options();
+              text.hold_options[0] = tr("resume");
               text.focus = tr("focus_mode");
               text.show_focus = has(Feature::panel_focus) && state_.monitors.size() > 1;
               text.focusing = focus_;
@@ -75,6 +80,12 @@ Controller::Controller(HINSTANCE instance, HWND window)
               text.sound = tr("sound_all");
               text.show_sound = has(Feature::panel_sound) && (sound_share_ || can_share_sound());
               text.sounding = sound_share_ != nullptr;
+              if (has(Feature::panel_night) && night_possible()) {
+                  const bool on = night_on().value_or(false);
+                  text.show_night = night_on() && (on || night_follows() || night_button_);
+                  text.night_on = on;
+                  text.night = tr(on ? "night_turn_off" : "night_turn_on");
+              }
               text.movable = has(Feature::panel_order);
               return text;
           },
@@ -89,6 +100,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [this] {
               flyout_closed_at_ = GetTickCount64();
+              night_button_ = false;
               pair_first_.clear();
               tray_.show_tip(true);
               monitors_.release_panel();
@@ -105,14 +117,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [this](const std::wstring& id) { pair_monitor(id); },
           [this] { undo_levels(); },
-          [this](HWND owner, POINT at) {
-              HMENU menu = hold_menu(1);
-              if (!menu) return;
-              set_dark_menus(!light_theme());
-              const UINT chosen = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN | (rtl_language() ? TPM_LAYOUTRTL : 0u), at.x, at.y, owner, nullptr));
-              DestroyMenu(menu);
-              if (chosen) hold_schedule(static_cast<int>(chosen) - 1);
-          },
+          [this](int choice) { hold_schedule(choice); },
           [this](const std::vector<std::wstring>& ids) { order_cards(ids); },
           [this](const std::wstring& id, int choice) { choose_in_card(id, choice); },
           [this] { set_focus_mode(!focus_); },
@@ -124,6 +129,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               flyout_.update(rows(), linked_);
               settings_window_.refresh();
           },
+          [this] { toggle_night(); },
       }),
       settings_window_({
           [this] { return pages(); },
@@ -141,6 +147,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           },
           [this] {
               clear_faces();
+              clear_previews();
               sound_watch_.reset();
           },
           [this](HWND window) {
@@ -157,6 +164,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this] { store("general", "welcomed", "1"); },
       }) {
     record_events();
+    migrate_wallpaper(settings_);
     load_language(settings_.get("general", "language"));
     update_icon();
     // At sign-in the taskbar may not exist yet; TaskbarCreated adds the icon then.
@@ -210,6 +218,7 @@ Controller::~Controller() {
     if (icon_) DestroyIcon(icon_);
     settings_window_.close();
     clear_faces();
+    clear_previews();
     for (const HICON picture : tray_pictures_) {
         if (picture) DestroyIcon(picture);
     }
@@ -226,7 +235,7 @@ void Controller::show_icon(const TrayLook& look) {
 void Controller::update_icon() {
     TrayLook look = look_;
     look.style = parse_tray_style(settings_.get("tray", "style"));
-    look.light_taskbar = light_theme() == apps_are_light() ? taskbar_is_light() : light_theme();
+    look.light_taskbar = light_taskbar();
     // A moon in dark mode, a sun in light mode; what is called a sun is always one.
     look.night = !light_theme() && look.style != TrayStyle::sun && look.style != TrayStyle::rays;
     look.scale = 100;
@@ -825,7 +834,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_COPYDATA:
         return on_command(reinterpret_cast<HWND>(wparam), *reinterpret_cast<const COPYDATASTRUCT*>(lparam));
     case kPictureMessage:
-        choose_wallpaper(wparam != 0);
+        choose_wallpaper();
         return true;
     case kProgramMessage:
         choose_program(static_cast<int>(wparam));
@@ -885,6 +894,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) {
             update_icon();
             flyout_.theme_changed();
+            apply_looks();
         }
         // The way Windows writes the time may have changed.
         if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"intl") == 0) settings_window_.refresh();

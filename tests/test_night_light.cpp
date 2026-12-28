@@ -44,6 +44,17 @@ TEST_CASE("switching gives byte for byte what Windows writes") {
     CHECK(with_night_light(kOnByWindows, false, varint(kOffByWindows, 10), varint(kOffByWindows, 28)) == kOffByWindows);
 }
 
+TEST_CASE("switched twice within a second, the later state still counts as newer") {
+    const auto at = varint(kOnByWindows, 10);
+    const auto off = with_night_light(kOnByWindows, false, at, 1);
+    REQUIRE(off);
+    CHECK(varint(*off, 10) == at + 1);
+    const auto on = with_night_light(*off, true, at, 2);
+    REQUIRE(on);
+    CHECK(varint(*on, 10) == at + 2);
+    CHECK(night_light_on(*on) == true);
+}
+
 TEST_CASE("an unknown or damaged blob is left alone") {
     CHECK_FALSE(night_light_on(Bytes{}));
     CHECK_FALSE(with_night_light(Bytes{1, 2, 3}, true, 1, 1));
@@ -76,7 +87,7 @@ TEST_CASE("the strength is read and written byte for byte as Windows does") {
         CAPTURE(percent);
         CHECK(night_strength(blob) == percent);
         CHECK(with_night_strength(kUsual, percent, varint(blob, 10)) == blob);
-        CHECK(with_night_strength(kStrengths[1].second, percent, varint(blob, 10)) == blob);
+        if (percent) CHECK(with_night_strength(kStrengths[0].second, percent, varint(blob, 10)) == blob);
     }
     for (int percent = 0; percent <= 100; ++percent) CHECK(night_strength(*with_night_strength(kUsual, percent, 1)) == percent);
 }

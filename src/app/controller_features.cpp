@@ -88,6 +88,7 @@ void Controller::features_changed() {
     sync_sound_share();
     watch_programs();
     run_schedule();
+    apply_looks();
     sync_warmth();
     flyout_.update(rows(), linked_);
 }

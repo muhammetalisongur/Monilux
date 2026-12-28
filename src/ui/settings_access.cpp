@@ -60,8 +60,8 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             node.toggled = item.on;
             break;
         case Item::Kind::choice:
-            node.type = UIA_ComboBoxControlTypeId;
-            node.invokable = true;
+            node.type = item.grid ? UIA_ListControlTypeId : UIA_ComboBoxControlTypeId;
+            node.invokable = !item.grid;
             node.value = item.selected >= 0 && item.selected < static_cast<int>(item.options.size()) ? item.options[item.selected] : item.value;
             break;
         case Item::Kind::segments: {
@@ -115,25 +115,14 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
         }
         nodes.push_back(std::move(node));
     }
-    if (const auto index = find(expanded_); index && items_[*index].kind == Item::Kind::choice && placed_[*index].columns) {
-        const Item& item = items_[*index];
+    for (std::size_t index = 0; index < items_.size(); ++index) {
+        const Item& item = items_[index];
+        if ((!item.grid && item.id != expanded_) || !placed_[index].columns) continue;
         for (int o = 0; o < static_cast<int>(item.options.size()); ++o) {
-            AccessNode entry{kEntry + std::to_wstring(o) + L":" + expanded_, item.options[o], UIA_ListItemControlTypeId,
-                             pixels(tile_rect(*index, o), scroll)};
+            AccessNode entry{kEntry + std::to_wstring(o) + L":" + item.id, item.options[o], UIA_ListItemControlTypeId,
+                             pixels(tile_rect(index, o), scroll)};
             entry.invokable = true;
             entry.selected = o == item.selected;
-            nodes.push_back(std::move(entry));
-        }
-    } else if (index) {
-        const D2D1_RECT_F list = list_rect(*index);
-        const auto& options = items_[*index].options;
-        for (std::size_t o = 0; o < options.size(); ++o) {
-            const float top = list.top + o * 36.0f - list_scroll_;
-            if (top + 36 < list.top || top > list.bottom) continue;
-            AccessNode entry{kEntry + std::to_wstring(o) + L":" + expanded_, options[o], UIA_ListItemControlTypeId,
-                             pixels(D2D1::RectF(list.left, top, list.right, top + 36), scroll)};
-            entry.invokable = true;
-            entry.selected = static_cast<int>(o) == items_[*index].selected;
             nodes.push_back(std::move(entry));
         }
     }

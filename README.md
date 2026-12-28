@@ -43,14 +43,15 @@ menu, and some docks and adapters do not support it. Monilux dims such monitors 
 ![The Monitors page: a card for each monitor, brightness matching and sound on all monitors](docs/images/settings-monitors.png)
 
 **Automation**
-- One start of day and night, by the sun or the clock, for brightness, night light and theme.
-- Further times with their own brightness, for every day, workdays or weekends, with gradual transitions.
+- A list of times with a brightness each, by the clock or, with a location, by sunrise and sunset.
+- Times for every day, workdays or weekends, with gradual transitions.
 - Night light through Windows or the colours of the monitors, with automatic light and dark theme.
-- Separate wallpapers or slideshows for day and night.
+- Wallpapers for the light and dark theme, also one for each monitor: Windows pictures, gradients, solid colours, your own pictures or a slideshow.
+- Accent colour and mouse pointer for each theme, with conditions for when the theme may change.
 - Idle dimming that respects video playback, calls and full-screen applications.
 - Ambient light adjustment on computers with a light sensor.
 
-![The Day and night page: the start of day and night, the brightness for each, night light and theme](docs/images/settings-day.png)
+![The Day and night page: the location and the times with their brightness](docs/images/settings-day.png)
 
 **Profiles**
 - Brightness, contrast, volume, input and power state stored for each monitor.

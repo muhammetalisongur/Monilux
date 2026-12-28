@@ -36,6 +36,11 @@ std::string export_settings(Settings settings) {
     settings.set("awake", "until", "");
     // What the monitors of this computer were before the night light.
     settings.set("night", "warm", "");
+    for (const char* section : {"wallpaper", "accent", "pointers"}) settings.set(section, "before", "");
+    for (const char* section : {"accent", "pointers"}) settings.set(section, "applied", "");
+    settings.set("theme", "skip", "");
+    settings.set("wallpaper", "recent", "");
+    if (!settings.get("wallpaper", "applied").empty()) settings.set("wallpaper", "applied", "again");
     for (const std::string& section : settings.sections()) {
         if (section.starts_with(kMonitor)) settings.set(section, "gains", "");
         if (is_program_section(section)) settings.set(section, "path", "");
@@ -46,7 +51,7 @@ std::string export_settings(Settings settings) {
 bool settings_differ(const Settings& now, const Settings& next) {
     const auto chosen = [](const Settings& from) {
         Settings kept = *Settings::parse(export_settings(from));
-        for (const char* section : {"night", "theme"}) kept.set(section, "applied", "");
+        for (const char* section : {"night", "theme", "wallpaper"}) kept.set(section, "applied", "");
         for (const std::string& section : kept.sections()) {
             if (is_program_section(section)) kept.erase_section(section);
             if (!section.starts_with(kMonitor)) continue;
@@ -100,7 +105,9 @@ void adapt_monitors(Settings& settings, const std::vector<std::string>& connecte
 
 void revive_backup(Settings& backup, const Settings& now) {
     for (const char* key : {"day", "found", "told"}) backup.set("update", key, now.get("update", key));
-    for (const char* section : {"night", "theme"}) backup.set(section, "applied", "");
+    for (const char* section : {"night", "theme", "accent", "pointers"}) backup.set(section, "applied", "");
+    for (const char* section : {"accent", "pointers"}) backup.set(section, "before", "");  // given back by now
+    if (!backup.get("wallpaper", "applied").empty()) backup.set("wallpaper", "applied", "again");
 }
 
 void keep_own_choices(Settings& imported, const Settings& now) {

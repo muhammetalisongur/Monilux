@@ -353,7 +353,12 @@ void Canvas::image(HICON icon, const D2D1_RECT_F& rect) {
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
             if (SUCCEEDED(target_->CreateBitmap(D2D1::SizeU(size.bmWidth, size.bmHeight), pixels.data(), size.bmWidth * 4,
                                                 properties, &bitmap))) {
-                target_->DrawBitmap(bitmap.Get(), rect, opacity_);
+                // Never mirrored, unlike the page around it in languages from right to left.
+                D2D1_MATRIX_3X2_F current;
+                target_->GetTransform(&current);
+                target_->SetTransform(upright_);
+                target_->DrawBitmap(bitmap.Get(), rtl_ ? D2D1::RectF(width_ - rect.right, rect.top, width_ - rect.left, rect.bottom) : rect, opacity_);
+                target_->SetTransform(current);
             }
         }
     }

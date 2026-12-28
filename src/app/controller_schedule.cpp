@@ -81,14 +81,12 @@ std::int64_t Controller::apply_brightness() {
     const std::int64_t applied = std::strtoll(settings_.get("schedule", "applied", "0").c_str(), nullptr, 10);
     if (!state_.monitors.empty() && preset_due(state->since, applied, locked_)) {
         settings_.set("schedule", "gliding", "");
-        SYSTEMTIME local;
-        GetLocalTime(&local);
-        const std::int64_t midnight = unix_now() - (local.wHour * 3600 + local.wMinute * 60 + local.wSecond);
+        const bool began = applied || counts_at_once(entries, *state, midnight());
         for (const ScheduleEntry& entry : entries) {
-            if (entry.id == state->id && (applied || counts_at_once(entries, *state, midnight))) apply_entry(entry, state->since);
+            if (entry.id == state->id && began) apply_entry(entry, state->since);
         }
         settings_.set("schedule", "applied", std::to_string(state->since));
-        settings_.set("schedule", "applied_id", std::to_string(state->id));
+        settings_.set("schedule", "applied_id", began ? std::to_string(state->id) : "");
         settings_.set("schedule", "gliding", slow_.empty() ? "" : std::to_string(state->since));
         save_settings(settings_);
     } else if (!state_.monitors.empty() && !locked_ && slow_.empty() && !settings_.get("schedule", "gliding").empty()) {
@@ -211,45 +209,32 @@ void Controller::cancel_ramp() {
     ramp_.clear();
 }
 
-void Controller::settle_schedule(bool keep_levels) {
-    const auto entries = schedule_entries(settings_);
-    const auto state = schedule_state(entries);
-    const std::string id = state ? std::to_string(state->id) : "";
-    if (settings_.get("schedule", "applied_id") != id) stop_slow();  // it was on the way to another one
-    const bool phase = state && std::any_of(entries.begin(), entries.end(), [&](const ScheduleEntry& entry) { return entry.id == state->id && entry.phase != Phase::none; });
-    if (phase && !keep_levels && settings_.get("schedule", "applied_id") != id) {
-        settings_.set("schedule", "applied", "0");
-    } else {
-        settings_.set("schedule", "applied", std::to_string(state ? state->since : 0));
-        settings_.set("schedule", "applied_id", id);
-    }
-    save_settings(settings_);
+std::int64_t Controller::midnight() const {
+    SYSTEMTIME local;
+    GetLocalTime(&local);
+    return unix_now() - (local.wHour * 3600 + local.wMinute * 60 + local.wSecond);
 }
 
 void Controller::schedule_edited() {
-    settle_schedule(false);
-    schedule_at_once_ = true;
+    const auto entries = schedule_entries(settings_);
+    const auto state = schedule_state(entries);
+    const bool same = state && settings_.get("schedule", "applied_id") == std::to_string(state->id) && counts_at_once(entries, *state, midnight());
+    if (!same) {
+        stop_slow();  // it was on the way to another one
+        settings_.set("schedule", "applied_id", "");
+    }
+    settings_.set("schedule", "applied", std::to_string(state ? state->since : 0));
+    save_settings(settings_);
     run_schedule();
-    schedule_at_once_ = false;
 }
 
-// The one of now begins with the brightness there is, so that nothing jumps.
-void Controller::start_phases() {
-    // Without a place the sun says nothing: the clock works from the first moment.
-    if (settings_.get("daynight", "source").empty() && !position()) settings_.set("daynight", "source", "clock");
-    const auto now = day_night();
-    const bool night = now && now->night;
-    add_phase(settings_, Phase::day, night ? 80 : linked_level());
-    add_phase(settings_, Phase::night, night ? linked_level() : 40);
-    settle_schedule(true);
-}
-
+// Its slider moved: seen at once while it is the one in force.
 void Controller::show_entry_level(int id) {
     if (!schedule_on() || paused_ || locked_ || dimmed_ || held_ || focus_ || presenting_) return;
     if (settings_.get("schedule", "applied_id") != std::to_string(id)) return;
     const auto entries = schedule_entries(settings_);
     const auto entry = std::find_if(entries.begin(), entries.end(), [&](const ScheduleEntry& found) { return found.id == id; });
-    if (entry == entries.end() || entry->phase == Phase::none) return;
+    if (entry == entries.end()) return;
     const bool own = settings_.get_int("schedule", "per_monitor", 0) != 0;
     active_profile_ = 0;
     cancel_ramp();
@@ -266,7 +251,7 @@ void Controller::show_entry_level(int id) {
 }
 
 std::vector<std::wstring> Controller::hold_options() const {
-    return {tr("hold_none"), duration_text(60), duration_text(180), tr("hold_morning"), tr("hold_resumed")};
+    return {tr("state_off"), duration_text(60), duration_text(180), tr("hold_morning"), tr("hold_resumed")};
 }
 
 void Controller::hold_schedule(int choice) {
@@ -321,7 +306,7 @@ void Controller::schedule_rows(std::vector<Item>& items) {
     if (!has(Feature::schedule)) return;
     Item enabled = make(Item::Kind::toggle, L"schedule.enabled", tr("schedule_auto"));
     enabled.on = schedule_on();
-    if (!enabled.on) enabled.detail = tr("schedule_off");
+    enabled.detail = tr(position() ? "schedule_off_sun" : "schedule_off");
     enabled.icon = L'\uE787';
     enabled.toggled = [this](bool on) {
         settings_.set("schedule", "enabled", on ? "1" : "0");
@@ -333,7 +318,7 @@ void Controller::schedule_rows(std::vector<Item>& items) {
         cancel_ramp();
         settings_.set("schedule", "applied", "0");
         settings_.set("schedule", "applied_id", "");
-        if (on && schedule_entries(settings_).empty()) start_phases();
+        if (on && schedule_entries(settings_).empty()) start_entries(settings_, position().has_value());
         save_settings(settings_);
         schedule_at_once_ = true;
         run_schedule();
@@ -343,42 +328,31 @@ void Controller::schedule_rows(std::vector<Item>& items) {
     if (!enabled.on) return;
 
     const auto entries = schedule_entries(settings_);
-    Item phases = make(Item::Kind::toggle, L"schedule.phases", tr("day_levels"));
-    phases.joined = true;
-    phases.on = std::any_of(entries.begin(), entries.end(), [](const ScheduleEntry& entry) { return entry.phase != Phase::none; });
-    phases.toggled = [this](bool on) {
-        if (on) return start_phases(), run_schedule();
-        for (const ScheduleEntry& entry : schedule_entries(settings_)) {
-            if (entry.phase != Phase::none) remove_entry(settings_, entry.id);
-        }
-        schedule_edited();
-    };
-    items.push_back(phases);
-    for (const Phase phase : {Phase::day, Phase::night}) {
-        for (const ScheduleEntry& entry : entries) {
-            if (entry.phase == phase) level_rows(items, entry);
-        }
+    if (paused_) {  // from the menu of the icon; here only the way back
+        Item pause = make(Item::Kind::action, L"schedule.pause", hold_text());
+        pause.detail = tr("pause_schedule_detail");
+        pause.button = tr("resume");
+        pause.joined = true;
+        pause.clicked = [this] { hold_schedule(0); };
+        items.push_back(pause);
     }
-
-    Item pause = make(Item::Kind::choice, L"schedule.pause", tr("pause_schedule"));
-    pause.detail = paused_ ? hold_text() : tr("pause_schedule_detail");
-    pause.joined = true;
-    pause.options = hold_options();
-    pause.selected = hold_choice_;
-    pause.changed = [this](int chosen) { hold_schedule(chosen); };
-    items.push_back(pause);
 
     entry_rows(items);
 
     const bool sun = std::any_of(entries.begin(), entries.end(), [](const ScheduleEntry& entry) { return entry.event.has_value(); });
 
     // What few people change stays folded away.
-    if (section(items, L"schedule.more", tr("options"), schedule_summary(), L'\uE713')) {
+    if (section(items, L"schedule.more", tr("monitor_more"), schedule_summary(), L'\uE713')) {
         const std::size_t from = items.size();
+        Item hold = make(Item::Kind::choice, L"schedule.hold", tr("pause_schedule"));
+        hold.detail = tr("pause_schedule_detail");
+        hold.options = hold_options();
+        hold.selected = hold_choice_;
+        hold.changed = [this](int chosen) { hold_schedule(chosen); };
+        items.push_back(hold);
         if (state_.monitors.size() > 1) {
             items.push_back(toggle(L"schedule.per_monitor", "per_monitor", "schedule", "per_monitor", false, [this] {
-                settings_.set("schedule", "applied_id", "");
-                schedule_edited();
+                show_entry_level(settings_.get_int("schedule", "applied_id", 0));
             }));
         }
         Item gradual = make(Item::Kind::choice, L"schedule.gradual", tr("gradual"));
@@ -421,6 +395,16 @@ void Controller::schedule_rows(std::vector<Item>& items) {
     }
 }
 
+std::optional<int> Controller::event_minute(SunEvent event) const {
+    const auto place = schedule_place();
+    if (!place) return std::nullopt;
+    auto start = sun_event(event, unix_now(), place->latitude, place->longitude);
+    if (!start) return std::nullopt;
+    if (event <= SunEvent::sunrise) *start += place->offsets.sunrise * 60;
+    else if (event >= SunEvent::golden_hour) *start += place->offsets.sunset * 60;
+    return local_minute(*start);
+}
+
 // The options that are on, in a line.
 std::wstring Controller::schedule_summary() const {
     std::wstring summary;
@@ -436,28 +420,25 @@ std::wstring Controller::schedule_summary() const {
 // The level of an entry: one for all monitors or one for each.
 void Controller::level_rows(std::vector<Item>& items, const ScheduleEntry& entry) {
     const std::wstring suffix = L"." + std::to_wstring(entry.id);
-    const bool phase = entry.phase != Phase::none;
-    const std::wstring name = tr(entry.phase == Phase::day ? "level_day" : entry.phase == Phase::night ? "level_night" : "brightness");
     const bool dims = has(Feature::dimming);
     if (settings_.get_int("schedule", "per_monitor", 0) == 0 || state_.monitors.size() < 2) {
-        Item level = make(Item::Kind::slider, L"entry.level" + suffix, name);
+        Item level = make(Item::Kind::slider, L"entry.level" + suffix, tr("brightness"));
         level.joined = true;
         level.level = entry.level;
-        level.changed = [this, phase, entry = entry](int value) mutable {
-            // Of day and night the dimming is only there at 0 %.
-            const bool shaded = entry.shade > 0 && value > 0, zero = phase && (entry.level == 0) != (value == 0);
+        level.changed = [this, entry = entry](int value) mutable {
+            const bool shaded = entry.shade > 0 && value > 0;
             entry.level = value;
             if (shaded) entry.shade = 0;
             save_entry(settings_, entry);
             save_settings(settings_);
             show_entry_level(entry.id);
-            if (shaded || zero) settings_window_.refresh();
+            if (shaded) settings_window_.refresh();
         };
         items.push_back(level);
-        if (!dims || (phase && entry.level > 0)) return;
+        if (!dims) return;
         Item shade = make(Item::Kind::slider, L"entry.shade" + suffix, tr("dimming"));
         shade.joined = true;
-        shade.detail = phase ? name : tr("dimming_detail");
+        shade.detail = tr("dimming_detail");
         shade.level = entry.shade;
         shade.changed = [this, entry = entry](int value) mutable {
             const bool lit = entry.level > 0 && value > 0;
@@ -474,7 +455,6 @@ void Controller::level_rows(std::vector<Item>& items, const ScheduleEntry& entry
     for (const MonitorState& monitor : state_.monitors) {
         Item level = make(Item::Kind::slider, L"entry.level" + suffix + L"." + monitor.id, monitor.label);
         level.joined = true;
-        if (phase) level.detail = name;
         level.level = entry_level(settings_, entry, narrow(monitor.id));
         level.changed = [this, id = entry.id, monitor = narrow(monitor.id)](int value) {
             const bool zero = settings_.get_int(entry_section(id), "level:" + monitor, -1) == 0;
@@ -500,19 +480,9 @@ void Controller::level_rows(std::vector<Item>& items, const ScheduleEntry& entry
     }
 }
 
-// One card per time the user added, in the order they happen today.
+// One card per time, in the order they happen today.
 void Controller::entry_rows(std::vector<Item>& items) {
     const auto place = schedule_place();
-    const std::int64_t now = unix_now();
-    // Today's time of a moment of the sun, offsets included.
-    const auto event_minute = [&](SunEvent event) -> std::optional<int> {
-        if (!place) return std::nullopt;
-        auto start = sun_event(event, now, place->latitude, place->longitude);
-        if (!start) return std::nullopt;
-        if (event <= SunEvent::sunrise) *start += place->offsets.sunrise * 60;
-        else if (event >= SunEvent::golden_hour) *start += place->offsets.sunset * 60;
-        return local_minute(*start);
-    };
     std::vector<std::wstring> choices;
     for (int i = 0; i < kSunEvents; ++i) {
         std::wstring name = tr(kEventLabels[i]);
@@ -522,7 +492,6 @@ void Controller::entry_rows(std::vector<Item>& items) {
     choices.push_back(tr("at_clock"));
 
     auto entries = schedule_entries(settings_);
-    std::erase_if(entries, [](const ScheduleEntry& entry) { return entry.phase != Phase::none; });
     const auto minute_of = [&](const ScheduleEntry& entry) {
         return entry.event ? event_minute(*entry.event).value_or(24 * 60) : entry.minute;
     };
@@ -533,7 +502,7 @@ void Controller::entry_rows(std::vector<Item>& items) {
     for (const ScheduleEntry& entry : entries) {
         const std::wstring suffix = L"." + std::to_wstring(entry.id);
         const int minute = minute_of(entry);
-        std::wstring summary = entry.event ? tr(kEventLabels[static_cast<int>(*entry.event)]) : tr("at_clock");
+        std::wstring summary = entry.event ? tr(kEventLabels[static_cast<int>(*entry.event)]) : L"";
         std::wstring levels;
         if (own) {
             for (const MonitorState& monitor : state_.monitors) {
@@ -542,11 +511,12 @@ void Controller::entry_rows(std::vector<Item>& items) {
         } else {
             levels = level_text(entry.level, entry.shade);
         }
-        if (entry.days != Days::all) summary += L"  ·  " + tr(entry.days == Days::workdays ? "days_work" : "days_weekend");
-        summary += L"  ·  " + levels;
+        if (entry.days != Days::all) summary += (summary.empty() ? L"" : L"  ·  ") + tr(entry.days == Days::workdays ? "days_work" : "days_weekend");
+        summary += (summary.empty() ? L"" : L"  ·  ") + levels;
         if (entry.event && !place) summary = tr("needs_location");
         if (!section(items, L"entry" + suffix, minute < 24 * 60 ? clock_text(minute) : L"--:--", summary, entry.event ? L'\uE706' : L'\uE823')) continue;
 
+        // Without a place nobody knows when the sun rises: then there is only the time.
         Item when = make(Item::Kind::choice, L"entry.when" + suffix, tr("when"));
         when.joined = true;
         when.options = choices;
@@ -564,7 +534,7 @@ void Controller::entry_rows(std::vector<Item>& items) {
             save_entry(settings_, entry);
             schedule_edited();
         };
-        items.push_back(when);
+        if (place || entry.event) items.push_back(when);
 
         if (!entry.event) {
             Item time = make(Item::Kind::time, L"entry.time" + suffix, tr("time"));

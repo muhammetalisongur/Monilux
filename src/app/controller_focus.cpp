@@ -121,7 +121,7 @@ void Controller::arm_break() {
 void Controller::on_break_timer() {
     // Somebody who has been away has had their break; a full screen is not interrupted.
     if (!locked_ && !presenting_ && idle_milliseconds() < kRestedMs && !full_screen_in_front()) {
-        update_notice_ = false;
+        update_notice_ = theme_notice_ = false;
         // The notice brings the sound of Windows itself, also in place of one that is missing.
         const int sound = sound_of(settings_);
         const bool played = sound > kWindowsSound && play_sound(kSounds[sound].file);

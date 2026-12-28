@@ -90,6 +90,15 @@ std::vector<std::uint8_t> wrap(const std::vector<std::uint8_t>& inner, std::uint
     return result;
 }
 
+// Windows keeps the time of a change in whole seconds and goes by it: of two within the same
+// second the later one has to look later, or it can be passed over.
+std::uint64_t later_than(std::span<const std::uint8_t> blob, std::uint64_t unix_seconds) {
+    Reader read(blob);
+    std::uint64_t before = 0;
+    if (!read.take(kOuter) || !read.varint(&before)) return unix_seconds;
+    return std::max(unix_seconds, before + 1);
+}
+
 struct Strength {
     std::size_t inner = 0, from = 0, to = 0, end = 0;  // where the temperature stands, or would
     int percent = kUsualStrength;
@@ -136,7 +145,7 @@ std::optional<std::vector<std::uint8_t>> with_night_strength(std::span<const std
     put(inner, kKelvin);
     put_varint(inner, 2ull * static_cast<unsigned>(kCoolest - kKelvinPerPercent * std::clamp(percent, 0, 100)));
     inner.insert(inner.end(), after.begin(), after.end());
-    return wrap(inner, unix_seconds);
+    return wrap(inner, later_than(blob, unix_seconds));
 }
 
 std::optional<bool> night_light_on(std::span<const std::uint8_t> blob) {
@@ -164,7 +173,7 @@ std::optional<std::vector<std::uint8_t>> with_night_light(std::span<const std::u
     put_varint(inner, file_time);
     inner.push_back(0);
 
-    return wrap(inner, unix_seconds);
+    return wrap(inner, later_than(blob, unix_seconds));
 }
 
 }  // namespace monilux

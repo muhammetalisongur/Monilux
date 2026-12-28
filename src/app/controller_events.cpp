@@ -175,7 +175,8 @@ void Controller::run_schedule() {
     update_icon();  // day and night forms
     daily_update_check();
     // Nothing changes under a game or a film. Looked at again a minute later, only then.
-    const bool paused = settings_.get_int("general", "pause_fullscreen", 1) != 0 && full_screen_in_front();
+    // What the user has just switched on in the settings is seen at once all the same.
+    const bool paused = !schedule_at_once_ && settings_.get_int("general", "pause_fullscreen", 1) != 0 && full_screen_in_front();
     // A profile that is only for a while is not overwritten by the schedule meanwhile.
     const std::int64_t wait = paused || dimmed_ || held_ || focus_ || presenting_ ? 60 : std::min(apply_brightness(), apply_appearance());
     SetCoalescableTimer(window_, kSunTimer, static_cast<UINT>(std::clamp<std::int64_t>(wait, 1, kMaxWaitSeconds) * 1000),
@@ -221,7 +222,7 @@ void Controller::on_location_access(bool allowed) {
 
 void Controller::on_location(std::unique_ptr<Position> found) {
     if (!found) {
-        update_notice_ = false;
+        update_notice_ = theme_notice_ = false;
         tray_.notify(tr("location_failed"));
         search_status_ = "location_failed";
         settings_window_.refresh();
@@ -233,6 +234,7 @@ void Controller::on_location(std::unique_ptr<Position> found) {
     save_settings(settings_);
     search_status_ = "location_saved";
     settings_window_.refresh();
+    follow_sun(settings_);
     schedule_edited();
 }
 

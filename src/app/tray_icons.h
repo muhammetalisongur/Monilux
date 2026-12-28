@@ -10,6 +10,7 @@ struct TrayLook {
     TrayStyle style = TrayStyle::monilux;
     bool night = false;
     bool light_taskbar = false;
+    bool on_colour = false;  // on a tile of our orange: dark
     int step = kRestStep;  // knob position of the Monilux icon, 0 .. 10
     int scale = 100;    // size of a Windows glyph, in percent
     bool bright = true; // which Windows sun: long or short rays

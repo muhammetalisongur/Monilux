@@ -25,6 +25,7 @@ struct Item {
     Kind kind = Kind::note;
     wchar_t icon = 0;      // of a card, in the icon font; the rows under it line up with its words
     HICON picture = nullptr;  // of a joined row, in place of a symbol; stays the caller's
+    HICON preview = nullptr;  // action: a small view beside its button, 16 to 9; stays the caller's
     std::wstring id;       // stable across rebuilds: animation and editing state hang on it
     std::wstring label;
     std::wstring detail;
@@ -33,6 +34,8 @@ struct Item {
     std::wstring placeholder;           // field: shown while empty
     std::vector<std::wstring> options;  // choice and segments; field: results, offered in a list
     std::vector<HICON> pictures;        // choice: one beside each option, or none; they stay the caller's
+    std::function<HICON(int)> views;    // choice: the options are small pictures, 16 to 9, asked for when they are seen
+    bool grid = false;     // choice with views: they are always there, larger, without a row of their own
     int selected = 0;      // choice: -1 for none, when choosing does something once; the first option stands out then
     std::wstring value_short;  // choice: in place of a value that does not fit; only the arrow while open
     std::wstring under;    // the choice whose open list this row belongs to: hidden while it is closed
@@ -121,6 +124,7 @@ private:
     void layout();
     D2D1_RECT_F tile_rect(std::size_t index, int option) const;  // where the page is not scrolled
     int tile_at(std::size_t index, D2D1_POINT_2F content) const;  // -1 none
+    bool grid_key(int key);  // the arrows and Enter among the pictures of a grid
     void draw_tiles(std::size_t index, D2D1_RECT_F card);
     std::optional<std::size_t> popup() const;  // the open list or picker that floats over the page
     void reveal(const std::wstring& id);       // scrolls so that an opened card can be seen
@@ -164,8 +168,6 @@ private:
     void close_list();
     void hide_rows();  // those of lists that are not open
     D2D1_RECT_F list_rect(std::size_t index) const;
-    int list_entry(std::size_t index, D2D1_POINT_2F at) const;  // -1 outside
-    void scroll_list(std::size_t index, float target);
     void choose(std::size_t index, int option);
     void draw_list();
     // The time picker is a list with columns: hours, minutes and, with 12 hours, AM and PM.
@@ -177,7 +179,7 @@ private:
     void pick_time(std::size_t index, int column, int row);
     void draw_picker(std::size_t index);
     void scroll_to(float target);    // Scrollbars of the page and of an open list: drag, click beside the thumb, or arrows.
-    enum class Bar { none, page, list };
+    enum class Bar { none, page };
     struct BarShape {
         D2D1_RECT_F up{}, track{}, down{};
         float visible = 0, content = 0, scroll = 0;
@@ -186,7 +188,7 @@ private:
     Bar bar_at(D2D1_POINT_2F at) const;
     void press_bar(Bar which, D2D1_POINT_2F at);
     void drag_bar(float y);
-    void move_bar(Bar which, float target, bool gently);
+    void move_bar(float target, bool gently);
     void step_bar();
     void release_bar();
     void draw_bar(Bar which);
@@ -233,7 +235,6 @@ private:
     int hovered_page_ = -1;
     std::wstring offered_;  // the results already offered, so that a closed list stays closed
     int list_hover_ = -1;  // highlighted entry of the open list
-    float list_scroll_ = 0;
     float column_scroll_[3]{};   // of the picker
     bool halves_ = false;        // the picker has a column for AM and PM
     int picker_column_ = 0, picker_hover_ = -1;  // hover: column * 100 + row
@@ -244,6 +245,7 @@ private:
     int bar_direction_ = 0;  // held arrow: -1 up, 1 down, 0 dragging the thumb
     D2D1_POINT_2F pointer_{};
     int focus_ = -1;  // keyboard focus on an item, -1 until Tab is used
+    std::wstring clicked_;  // the row clicked last: Tab goes on from there
     Tween scroll_, selection_;
     float scroll_target_ = 0;
     bool caret_on_ = true;

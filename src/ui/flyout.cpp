@@ -22,6 +22,9 @@ constexpr UINT_PTR kFrameTimer = 1;
 
 constexpr UINT_PTR kPeekTimer = 3;
 constexpr UINT kPeekMs = 1800;
+constexpr UINT_PTR kDrawerTimer = 4;
+constexpr UINT kChosenMs = 2000;  // long enough to read until when
+constexpr int kDrawerTitle = 30;
 constexpr UINT kFrameMs = 10;
 constexpr std::uint32_t kValueMs = 260;
 constexpr std::uint32_t kHoverMs = 120;
@@ -33,7 +36,7 @@ constexpr UINT kPressMessage = WM_APP + 2;  // WPARAM: a button to press once th
 constexpr int kWheelStep = 5;
 constexpr int kEdgeGap = 12;  // to the taskbar and the side of the screen, as in Windows
 // The footer from its start; undo comes and goes, so it stands last and moves nothing.
-constexpr int kFromStart[] = {3, 2, 1, 6, 7, 8, 5, 4};
+constexpr int kFromStart[] = {3, 2, 1, 6, 7, 8, 9, 5, 4};
 constexpr wchar_t kLinkGlyph[] = L"\uE71B";
 constexpr wchar_t kSettingsGlyph[] = L"\uE713";
 
@@ -217,6 +220,8 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         }
     }
     linked_ = linked;
+    if (drawer_open_ && !shown(5)) open_holds(false);
+    mark_hold();
     for (std::size_t i = 0; i < rows.size(); ++i) {
         rows_[i].data = rows[i];
         // The row being dragged follows the pointer, not older readings.
@@ -243,7 +248,7 @@ void Flyout::place() {
 
     const auto now = ticks();
     const int width = MulDiv(flyout::kWidth, dpi_, 96);
-    const int height = MulDiv(static_cast<int>(std::lround(height_.at(now))), dpi_, 96);
+    const int height = MulDiv(window_height(now), dpi_, 96);
     const int gap = MulDiv(kEdgeGap, dpi_, 96);
     // In the corner by the clock, where Windows opens its own panels; at the other end of the
     // taskbar when the icon is there (right-to-left Windows).
@@ -275,11 +280,13 @@ void Flyout::frame() {
     }
     const bool sliding = !slide_.done(now);
     if (!sliding) canvas_.drop_picture();
-    if (sliding || !height_.done(now)) place();
+    const bool growing = !height_.done(now) || !drawer_.done(now) || home_.bottom - home_.top != MulDiv(window_height(now), dpi_, 96);
+    if (sliding || growing) place();
     else if (RECT at{}; GetWindowRect(window_, &at) && !EqualRect(&at, &home_) && !closing_) place();
     InvalidateRect(window_, nullptr, FALSE);
-    if (sliding) {
+    if (sliding || growing) {
         UpdateWindow(window_);  // drawn at the size it has just been given
+        KillTimer(window_, kFrameTimer);
         pace();
     } else if (!moving(now)) {
         KillTimer(window_, kFrameTimer);  // one last frame, then silence
@@ -298,13 +305,13 @@ void Flyout::pace() {
 bool Flyout::shown(int button) const {
     const bool wanted[kButtons] = {strings_.show_settings, strings_.show_link, strings_.show_theme,
                                    strings_.show_screens_off, strings_.show_undo, strings_.show_hold,
-                                   strings_.show_focus, strings_.show_present, strings_.show_sound};
+                                   strings_.show_focus, strings_.show_present, strings_.show_sound, strings_.show_night};
     return button < 0 || button >= kButtons || wanted[button];
 }
 
 bool Flyout::lit(int button) const {
     return (button == 1 && linked_) || (button == 5 && strings_.holding) || (button == 6 && strings_.focusing) ||
-           (button == 7 && strings_.presenting) || (button == 8 && strings_.sounding);
+           (button == 7 && strings_.presenting) || (button == 8 && strings_.sounding) || (button == 9 && strings_.night_on);
 }
 
 bool Flyout::footer() const {
@@ -315,7 +322,10 @@ bool Flyout::footer() const {
 }
 
 bool Flyout::moving(std::uint64_t now) const {
-    if (!slide_.done(now) || !height_.done(now)) return true;
+    if (!slide_.done(now) || !height_.done(now) || !drawer_.done(now)) return true;
+    for (int i = 0; i < holds(); ++i) {
+        if (!hold_hover_[i].done(now) || !hold_fill_[i].done(now)) return true;
+    }
     for (const Row& row : rows_) {
         if (!row.shown.done(now) || !row.hover.done(now) || !row.header.done(now) || !row.top.done(now) || !row.in.done(now)) return true;
     }
@@ -368,6 +378,9 @@ void Flyout::destroy() {
     shapes_.clear();
     canvas_.release();
     for (Tween& tween : button_hover_) tween.set(0);
+    drawer_.set(0);
+    drawer_open_ = false;
+    holds_.clear();
     hovered_ = pressed_ = dragging_ = focus_ = -1;
     closing_ = tracking_ = peeking_ = pacing_ = false;
     wheel_rest_ = 0;
@@ -533,18 +546,21 @@ void Flyout::draw_footer(std::uint64_t now) {
     const Palette colors = palette(light_, backdrop_);
     // The footer follows the animated height, so it never jumps.
     const int lift = full_height() - static_cast<int>(std::lround(height_.at(now)));
+    const float drawer = drawer_.at(now), open = drawer_height() ? std::clamp(drawer / static_cast<float>(drawer_height()), 0.0f, 1.0f) : 0.0f;
     const auto button_rect = [&](int i) {
-        Rect r = button_bounds(i);
-        r.top -= lift;
-        r.bottom -= lift;
+        Rect r = resting_bounds(i);
+        const int down = (i < kButtons ? static_cast<int>(std::lround(drawer)) : 0) - lift;
+        r.top += down;
+        r.bottom += down;
         return r;
     };
 
     if (footer()) {
         const float strip = static_cast<float>(full_height() - flyout::kFooterHeight - lift);
         // Longer than it is: while the window grows it may be a frame ahead of its contents.
-        canvas_.fill(D2D1::RectF(0, strip, static_cast<float>(flyout::kWidth), strip + 2 * flyout::kFooterHeight), 0,
+        canvas_.fill(D2D1::RectF(0, strip, static_cast<float>(flyout::kWidth), strip + drawer + 2 * flyout::kFooterHeight), 0,
                      D2D1::ColorF(0x000000, light_ ? 0.04f : 0.2f));
+        if (drawer > 0) draw_drawer(strip, open, now);
     }
 
     // Saved profiles above it, by name: the one in use is filled.
@@ -569,7 +585,7 @@ void Flyout::draw_footer(std::uint64_t now) {
     // The settings at the end of the footer, the others at its start.
     // The theme button shows what is on now: a sun in light mode, a moon in dark mode.
     const wchar_t* const glyphs[kButtons] = {kSettingsGlyph, kLinkGlyph, light_ ? L"\uE706" : L"\uE708", L"\uE7E8", L"\uE7A7",
-                                             L"\uE769",      L"\uE7B3",  L"\uE786",                          L"\uE767"};
+                                             L"\uE769",      L"\uE7B3",  L"\uE786",                          L"\uE767", L"\uF08C"};
     for (int i = 0; i < kButtons; ++i) {
         if (!shown(i)) continue;
         const Rect r = button_rect(i);
@@ -582,13 +598,23 @@ void Flyout::draw_footer(std::uint64_t now) {
         canvas_.fill(shape, 8, active ? mix(colors.high, colors.sun, hover) : back);
 
         canvas_.text(glyphs[i], to_d2d(r), Canvas::Font::icon, active ? D2D1::ColorF(0x1B1B1F) : colors.text, Canvas::Align::center);
+        if (i == 0 && !strings_.update.empty()) canvas_.circle({r.right - 9.0f, r.top + 9.0f}, 4, colors.high);
+        if (i == 5 && open > 0) {  // the drawer belongs to it
+            auto edge = colors.high;
+            edge.a *= open;
+            canvas_.outline(shape, 8, edge);
+        }
         if (focus_ == rows() + i) canvas_.outline(shape, 8, colors.text);
     }
 
     // Says what the pointed button does, in a bubble above it.
     const auto is_button = [&](int control) { return control >= rows() && control < rows() + buttons(); };
     int button = is_button(hovered_) ? hovered_ - rows() : is_button(focus_) ? focus_ - rows() : -1;
-    if (button >= kButtons) button = -1;  // a profile shows its name itself
+    if (button == 5 && drawer_open_) button = -1;  // the drawer has a title
+    if (button >= kButtons) {  // a profile shows its name itself, unless it is cut short
+        const Rect r = button_rect(button);
+        if (canvas_.text_width(button_name(button), Canvas::Font::caption) <= r.right - r.left - 26) button = -1;
+    }
     if (button >= 0) draw_hint(button_rect(button), button_name(button));
     else if (const int pointed = std::max(hovered_, focus_); pointed >= pair_control(0) && pointed < pair_control(rows())) {
         draw_hint(pair_rect(shapes_, pointed - pair_control(0)), pair_name(pointed - pair_control(0)));
@@ -601,7 +627,7 @@ std::wstring Flyout::pair_name(int row) const {
 }
 
 std::wstring Flyout::button_name(int button) const {
-    if (button == 0) return strings_.settings;
+    if (button == 0) return strings_.settings + (strings_.update.empty() ? L"" : L"  \u00B7  " + strings_.update);
     if (button == 1) return linked_ ? strings_.each_monitor : strings_.one_slider;
     if (button == 2) return strings_.theme;
     if (button == 3) return strings_.screens_off;
@@ -610,6 +636,7 @@ std::wstring Flyout::button_name(int button) const {
     if (button == 6) return strings_.focus;
     if (button == 7) return strings_.present;
     if (button == 8) return strings_.sound;
+    if (button == 9) return strings_.night;
     return strings_.profiles[button - kButtons].name;
 }
 
@@ -658,12 +685,19 @@ std::vector<AccessNode> Flyout::access_nodes() const {
         more.toggled = row.expanded;
         nodes.push_back(std::move(more));
     }
+    for (int i = 0; drawer_open_ && i < holds(); ++i) {
+        AccessNode option{L"hold:" + std::to_wstring(i), strings_.hold_options[holds_[i]], UIA_ButtonControlTypeId, pixels(hold_rect(i))};
+        option.invokable = true;
+        option.focused = focus_ == hold_control(i);
+        option.toggled = strings_.holding && holds_[i] == strings_.hold_choice;
+        nodes.push_back(std::move(option));
+    }
     for (int i = 0; i < buttons(); ++i) {
         if (!shown(i)) continue;
         AccessNode button{L"button:" + std::to_wstring(i), button_name(i), UIA_ButtonControlTypeId, pixels(button_bounds(i))};
         button.invokable = true;
         button.focused = focus_ == rows() + i;
-        if (i >= 5 && i < kButtons) button.toggled = lit(i);
+        if (i >= 5 && i < 9) button.toggled = lit(i);  // the night light says what it would do
         if (i >= kButtons) button.toggled = strings_.profiles[i - kButtons].active;
         nodes.push_back(std::move(button));
     }
@@ -672,9 +706,10 @@ std::vector<AccessNode> Flyout::access_nodes() const {
 
 void Flyout::access_invoke(const std::wstring& id) {
     const int number = static_cast<int>(std::wcstol(id.c_str() + id.find(L':') + 1, nullptr, 10));
-    // One of them opens a menu, and a screen reader must not wait until that is closed.
+    // Some of them close the panel, and a screen reader must not wait for that.
     if (id.starts_with(L"button:") && number >= 0 && number < buttons()) PostMessageW(window_, kPressMessage, number, 0);
     if (id.starts_with(L"choice:")) press(number);
+    if (id.starts_with(L"hold:")) choose_hold(number);
     if (id.starts_with(L"more:") && number >= 0 && number < rows()) press(buttons() + number);
     if (id.starts_with(L"pair:") && number >= 0 && number < rows()) press(pair_control(number) - rows());
 }
@@ -690,7 +725,103 @@ void Flyout::draw_hint(Rect r, const std::wstring& hint) {
     canvas_.text(hint, bubble, Canvas::Font::caption, colors.text, Canvas::Align::center);
 }
 
+int Flyout::window_height(std::uint64_t now) const {
+    return static_cast<int>(std::lround(height_.at(now) + drawer_.at(now)));
+}
+
+// Two beside each other; going on, when it is there, has the last line for itself, so that it
+// comes and goes without moving the others.
+int Flyout::drawer_height() const { return holds_.empty() ? 0 : kDrawerTitle + (holds() + 1) / 2 * (flyout::kChoiceHeight + flyout::kChoiceGap); }
+
+Rect Flyout::hold_rect(int index) const {
+    const int wide = flyout::kWidth - 2 * flyout::kMargin, half = (wide - flyout::kChoiceGap) / 2;
+    const bool whole = holds() % 2 && index + 1 == holds();
+    const int left = flyout::kMargin + index % 2 * (half + flyout::kChoiceGap);
+    const int top = full_height() - flyout::kFooterHeight + kDrawerTitle + index / 2 * (flyout::kChoiceHeight + flyout::kChoiceGap);
+    return {left, top, left + (whole ? wide : half), top + flyout::kChoiceHeight};
+}
+
+void Flyout::open_holds(bool open) {
+    if (open == drawer_open_) return;
+    KillTimer(window_, kDrawerTimer);
+    drawer_open_ = open;
+    if (open) {
+        list_holds();
+        for (Tween& tween : hold_hover_) tween.set(0);
+        for (int i = 0; i < holds(); ++i) hold_fill_[i].set(strings_.holding && holds_[i] == strings_.hold_choice ? 1.0f : 0.0f);
+    } else {
+        if (hovered_ >= hold_control(0)) hovered_ = -1;
+        if (focus_ >= hold_control(0)) focus_ = rows() + 5;
+    }
+    drawer_.aim(open ? static_cast<float>(drawer_height()) : 0.0f, ticks(), ms(kValueMs));
+    if (!animations_) place();
+    animate();
+}
+
+void Flyout::list_holds() {
+    holds_.clear();
+    const int count = std::min(static_cast<int>(strings_.hold_options.size()), kMostHolds);
+    for (int i = 1; i < count; ++i) holds_.push_back(i);
+    if (strings_.holding && count) holds_.push_back(0);
+}
+
+void Flyout::choose_hold(int index) {
+    if (!drawer_open_ || index < 0 || index >= holds() || !callbacks_.hold) return;
+    callbacks_.hold(holds_[index]);
+    if (!window_) return;
+    SetTimer(window_, kDrawerTimer, kChosenMs, nullptr);
+}
+
+void Flyout::mark_hold() {
+    if (!drawer_open_) return;
+    const int before = holds();
+    list_holds();
+    if (holds() != before) {
+        const int last = std::max(before, holds()) - 1;  // the one that came or went
+        hold_hover_[last].set(0);
+        hold_fill_[last].set(0);
+        if (hovered_ == hold_control(last)) hovered_ = -1;
+        if (focus_ == hold_control(last)) focus_ = hold_control(0);
+        drawer_.aim(static_cast<float>(drawer_height()), ticks(), ms(kValueMs));
+    }
+    for (int i = 0; i < holds(); ++i) hold_fill_[i].aim(strings_.holding && holds_[i] == strings_.hold_choice ? 1.0f : 0.0f, ticks(), ms(kHoverMs));
+}
+
+void Flyout::draw_drawer(float top, float open, std::uint64_t now) {
+    const Palette colors = palette(light_, backdrop_);
+    const float full = static_cast<float>(drawer_height());
+    canvas_.clip(D2D1::RectF(0, top, static_cast<float>(flyout::kWidth), top + full * open));
+    canvas_.fade(open);
+    const float shift = top - static_cast<float>(full_height() - flyout::kFooterHeight) - (1 - open) * 14;  // comes up with the footer
+    canvas_.text(strings_.hold_title, D2D1::RectF(flyout::kMargin + 4.0f, top + 6 - (1 - open) * 14, static_cast<float>(flyout::kWidth - flyout::kMargin), top + kDrawerTitle - 2 - (1 - open) * 14),
+                 Canvas::Font::caption, colors.secondary);
+    for (int i = 0; i < holds(); ++i) {
+        const int control = hold_control(i);
+        const float shrink = pressed_ == control && hovered_ == control ? 2.0f : 0.0f;
+        auto r = to_d2d(hold_rect(i));
+        r = D2D1::RectF(r.left + shrink, r.top + shift + shrink, r.right - shrink, r.bottom + shift - shrink);
+        const float fill = hold_fill_[i].at(now);
+        auto back = colors.hover;
+        back.a *= 1.0f + 1.4f * hold_hover_[i].at(now);
+        canvas_.fill(r, 7, mix(back, colors.high, fill));
+        canvas_.text(strings_.hold_options[holds_[i]], D2D1::RectF(r.left + 6, r.top, r.right - 6, r.bottom), Canvas::Font::caption,
+                     fill > 0.5f ? D2D1::ColorF(0x1B1B1F) : colors.text, Canvas::Align::center);
+        if (focus_ == control) canvas_.outline(r, 7, colors.text);
+    }
+    canvas_.fade(1);
+    canvas_.unclip();
+}
+
 Rect Flyout::button_bounds(int button) const {
+    Rect r = resting_bounds(button);
+    if (drawer_open_ && button < kButtons && shown(button)) {
+        r.top += drawer_height();
+        r.bottom += drawer_height();
+    }
+    return r;
+}
+
+Rect Flyout::resting_bounds(int button) const {
     if (button >= kButtons) return profile_rect(shapes_, chips(), button - kButtons);
     if (!shown(button)) return {};
     if (button == 0) return footer_button_rect(shapes_, chips(), 0, true);
@@ -709,6 +840,9 @@ POINT Flyout::to_dips(LPARAM lparam) const {
 }
 
 int Flyout::control_at(POINT p) const {
+    for (int i = 0; drawer_open_ && i < holds(); ++i) {
+        if (hold_rect(i).contains(p.x, p.y)) return hold_control(i);
+    }
     for (int i = 0; i < buttons(); ++i) {
         if (button_bounds(i).contains(p.x, p.y)) return rows() + i;
     }
@@ -836,6 +970,7 @@ void Flyout::hover(int control) {
         if (which >= 0 && which < rows()) rows_[which].hover.aim(value, now, ms(kHoverMs));
         else if (which >= rows() && which < rows() + buttons()) button_hover_[which - rows()].aim(value, now, ms(kHoverMs));
         else if (which >= header_control(0) && which < header_control(rows())) rows_[which - header_control(0)].header.aim(value, now, ms(kHoverMs));
+        else if (which >= hold_control(0) && which < hold_control(holds())) hold_hover_[which - hold_control(0)].aim(value, now, ms(kHoverMs));
     };
     aim(hovered_, 0);
     hovered_ = control;
@@ -873,6 +1008,7 @@ std::vector<int> Flyout::tab_order() const {
         if (rows_[i].data.expandable) order.push_back(header_control(i));
     }
     for (int i = kButtons; i < buttons(); ++i) order.push_back(rows() + i);
+    for (int i = 0; drawer_open_ && i < holds(); ++i) order.push_back(hold_control(i));
     for (const int i : kFromStart) {
         if (shown(i)) order.push_back(rows() + i);
     }
@@ -889,13 +1025,9 @@ void Flyout::press(int button) {
     if (button == 6 && callbacks_.focus) callbacks_.focus();
     if (button == 7 && callbacks_.present) callbacks_.present();
     if (button == 8 && callbacks_.sound) callbacks_.sound();
-    if (button == 5 && callbacks_.hold) {
-        const Rect r = button_bounds(5);
-        POINT at{MulDiv(strings_.rtl ? flyout::kWidth - r.right : r.left, dpi_, 96), MulDiv(r.top, dpi_, 96)};
-        ClientToScreen(window_, &at);
-        callbacks_.hold(window_, at);
-        return;
-    }
+    if (button == 9 && callbacks_.night) callbacks_.night();
+    if (button == 5) return open_holds(!drawer_open_);
+    if (const int option = button + rows() - hold_control(0); option >= 0) return choose_hold(option);
     if (button >= kButtons && button < buttons() && callbacks_.profile) callbacks_.profile(button - kButtons);
     if (const int row = button + rows() - pair_control(0); row >= 0) {
         if (row < rows() && callbacks_.pair) {
@@ -954,6 +1086,11 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (wparam == kPeekTimer) {
             KillTimer(window_, kPeekTimer);
             if (peeking_) close();
+            return 0;
+        }
+        if (wparam == kDrawerTimer) {
+            KillTimer(window_, kDrawerTimer);
+            open_holds(false);
             return 0;
         }
         frame();
@@ -1043,7 +1180,8 @@ LRESULT Flyout::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (closing_) return 0;
         const int key = static_cast<int>(wparam);
         if (key == VK_ESCAPE) {
-            close();
+            if (drawer_open_) open_holds(false);
+            else close();
             return 0;
         }
         if (key == 'Z' && GetKeyState(VK_CONTROL) < 0) {

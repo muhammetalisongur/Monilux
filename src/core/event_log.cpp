@@ -25,9 +25,10 @@ std::string now() {
 
 bool personal(std::string_view section, std::string_view key) {
     if (section == "sun") return key == "latitude" || key == "longitude" || key == "place";
-    if (section == "wallpaper") return key.starts_with("light") || key.starts_with("dark");
+    if (section == "wallpaper") return key.starts_with("light") || key.starts_with("dark") || key == "before" || key == "recent";
+    if (section == "pointers") return true;  // may lie in a folder of the user
     if (key == "name" || key == "apps") return true;
-    return section.starts_with("monitor:") && key.starts_with("input:");  // the user's own names
+    return section.starts_with("monitor:") && (key.starts_with("input:") || key.starts_with("wallpaper_"));  // the user's own names
 }
 
 }  // namespace

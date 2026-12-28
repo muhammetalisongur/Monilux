@@ -47,11 +47,17 @@ struct FlyoutText {
     // Which footer buttons the user wants to see.
     bool show_settings = true, show_link = true, show_theme = true, show_screens_off = true;
     bool show_hold = false, holding = false;  // the schedule waits
+    std::vector<std::wstring> hold_options;   // for how long; the first one goes on
+    int hold_choice = 0;
+    std::wstring hold_title;
+    std::wstring update;  // a new version waits in the settings: a dot on their button
     bool show_undo = false;  // there is something to take back
     std::wstring focus, present, sound;
     bool show_focus = false, focusing = false;
     bool show_present = false, presenting = false;
     bool show_sound = false, sounding = false;  // on all monitors together
+    std::wstring night;  // what the button would do
+    bool show_night = false, night_on = false;
     bool movable = true;  // the cards can be put in another order
 };
 
@@ -67,10 +73,11 @@ struct FlyoutCallbacks {
     std::function<void()> screens_off;
     std::function<void(const std::wstring& id)> pair;  // join the monitor with others, or part it
     std::function<void()> undo;
-    std::function<void(HWND owner, POINT at)> hold;  // shows its menu there
+    std::function<void(int choice)> hold;  // one of its options
     std::function<void(const std::vector<std::wstring>& ids)> order;  // the cards from top to bottom
     std::function<void(const std::wstring& id, int choice)> choose;  // a button of an open card
     std::function<void()> focus, present, sound;  // on or off
+    std::function<void()> night;  // the night light
 };
 
 // The window and every graphics resource exist only while it is open. Motion follows the
@@ -93,7 +100,8 @@ public:
 
 private:
     static constexpr int kMostChoices = 16;
-    static constexpr int kButtons = 9;  // settings, link, theme, screens off, undo, hold, focus, presentation, sound
+    static constexpr int kMostHolds = 6;
+    static constexpr int kButtons = 10;  // settings, link, theme, screens off, undo, hold, focus, presentation, sound, night light
     static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT handle(UINT message, WPARAM wparam, LPARAM lparam);
     bool create();
@@ -123,6 +131,17 @@ private:
     int header_control(int row) const { return rows() + buttons() + row; }
     int choice_control(int row, int choice) const { return 2 * rows() + buttons() + row * kMostChoices + choice; }
     int pair_control(int row) const { return choice_control(rows(), 0) + row; }
+    int hold_control(int index) const { return pair_control(rows()) + index; }
+    // How long the schedule waits is chosen in a drawer that opens above the footer.
+    void open_holds(bool open);
+    void choose_hold(int index);
+    void mark_hold();  // the option in force fills with colour
+    void list_holds();
+    int holds() const { return static_cast<int>(holds_.size()); }
+    int drawer_height() const;
+    Rect hold_rect(int index) const;  // where it lies once the drawer is open
+    void draw_drawer(float top, float open, std::uint64_t now);
+    int window_height(std::uint64_t now) const;
     // Cards that are put in another order; one with what is open under it is a block.
     std::vector<int> heads() const;  // the first row of every block
     int block_end(int head) const;
@@ -144,6 +163,7 @@ private:
     bool lit(int button) const;    // what it stands for is on
     int full_height() const { return flyout_height(shapes_, chips(), footer()); }
     Rect button_bounds(int button) const;
+    Rect resting_bounds(int button) const;  // with the drawer closed
     int rows() const { return static_cast<int>(rows_.size()); }
     int control_at(POINT dips) const;
     std::uint32_t ms(std::uint32_t duration) const { return animations_ ? duration : 0; }
@@ -173,7 +193,11 @@ private:
     Tween button_hover_[kButtons + flyout::kMostProfiles];
     FlyoutText strings_;
     Canvas canvas_;
-    Tween height_;
+    Tween height_;    // without the drawer
+    Tween drawer_;    // its height
+    bool drawer_open_ = false;
+    std::vector<int> holds_;  // the options in it: going on is there only while the schedule waits
+    Tween hold_hover_[kMostHolds], hold_fill_[kMostHolds];
     Tween slide_;  // 1 = out of sight, 0 = in place
     bool linked_ = false;
     bool closing_ = false;

@@ -30,6 +30,7 @@ add_library(monilux_core STATIC
     src/core/clock_schedule.cpp
     src/core/night_light.cpp
     src/core/profiles.cpp
+    src/core/looks.cpp
     src/core/monitor_labels.cpp
     src/core/refresh_gate.cpp
     src/core/settings.cpp
@@ -38,6 +39,7 @@ add_library(monilux_core STATIC
     src/core/tween.cpp
     src/core/vcp.cpp
     src/core/version.cpp
+    src/core/wallpaper_state.cpp
     src/core/warmth.cpp
     src/core/welcome_scene.cpp
     src/core/worker.cpp)
@@ -69,6 +71,8 @@ add_library(monilux_app OBJECT
     src/app/controller.cpp
     src/app/controller_events.cpp
     src/app/controller_theme.cpp
+    src/app/controller_wallpaper.cpp
+    src/app/controller_looks.cpp
     src/app/controller_profiles.cpp
     src/app/controller_programs.cpp
     src/app/controller_schedule.cpp
@@ -93,6 +97,7 @@ add_library(monilux_app OBJECT
     src/app/controller_attached.cpp
     src/app/controller_keys.cpp
     src/platform/appearance.cpp
+    src/platform/looks.cpp
     src/platform/programs.cpp
     src/platform/cleaning.cpp
     src/app/key_names.cpp
@@ -148,6 +153,7 @@ enable_testing()
 add_executable(monilux_tests
     tests/test_main.cpp
     tests/test_features.cpp
+    tests/test_looks.cpp
     tests/test_percent.cpp
     tests/test_shade.cpp
     tests/test_ambient.cpp
@@ -178,6 +184,7 @@ add_executable(monilux_tests
     tests/test_tween.cpp
     tests/test_vcp.cpp
     tests/test_version.cpp
+    tests/test_wallpaper_state.cpp
     tests/test_warmth.cpp
     tests/test_welcome_scene.cpp
     tests/test_worker.cpp)

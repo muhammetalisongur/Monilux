@@ -30,7 +30,7 @@ void Controller::set_presenting(bool on) {
         }
         apply_present_level();
         if (settings_.get_int("present", "notify", 1) && !flyout_.is_open()) {  // its button in the panel says so itself
-            update_notice_ = false;
+            update_notice_ = theme_notice_ = false;
             tray_.notify(tr("present_text"));
         }
     } else {

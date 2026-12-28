@@ -1,0 +1,86 @@
+#include "core/wallpaper_state.h"
+
+#include <algorithm>
+#include <cwchar>
+
+namespace monilux {
+namespace {
+
+std::vector<std::wstring> parts_of(std::wstring_view text) {
+    std::vector<std::wstring> parts;
+    for (std::size_t at = 0; at <= text.size();) {
+        const std::size_t end = std::min(text.find(L'|', at), text.size());
+        parts.emplace_back(text.substr(at, end - at));
+        at = end + 1;
+    }
+    return parts;
+}
+
+}  // namespace
+
+std::wstring wallpaper_text(const Wallpaper& wallpaper) {
+    const std::wstring start = colour_text(wallpaper.colour) + (wallpaper.layout < 0 ? L"" : L":" + std::to_wstring(wallpaper.layout)) + L"|";
+    if (!wallpaper.folder.empty()) {
+        return start + L"slides|" + std::to_wstring(wallpaper.minutes) + (wallpaper.shuffle ? L"|1|" : L"|0|") + wallpaper.folder;
+    }
+    if (wallpaper.pictures.empty()) return start + L"colour";
+    std::wstring text = start + L"pictures";
+    for (const auto& [monitor, file] : wallpaper.pictures) text += L"|" + monitor + L"|" + file;
+    return text;
+}
+
+std::optional<Wallpaper> parse_wallpaper(std::wstring_view text) {
+    auto parts = parts_of(text);
+    const auto colour = parse_colour(parts[0].substr(0, 6));
+    const std::wstring layout = parts[0].substr(std::min<std::size_t>(parts[0].size(), 6));
+    if (!layout.empty() && (layout.size() != 2 || layout[0] != L':' || layout[1] < L'0' || layout[1] > L'5')) return std::nullopt;
+    if (!colour || parts.size() < 2) return std::nullopt;
+    parts.erase(parts.begin());
+    Wallpaper wallpaper;
+    wallpaper.colour = *colour;
+    if (!layout.empty()) wallpaper.layout = layout[1] - L'0';
+    if (parts[0] == L"colour" && parts.size() == 1) return wallpaper;
+    if (parts[0] == L"slides" && parts.size() == 4 && !parts[3].empty()) {
+        wallpaper.minutes = static_cast<int>(std::wcstol(parts[1].c_str(), nullptr, 10));
+        if (wallpaper.minutes <= 0) return std::nullopt;
+        wallpaper.minutes = std::min(wallpaper.minutes, 1440);
+        wallpaper.shuffle = parts[2] == L"1";
+        wallpaper.folder = parts[3];
+        return wallpaper;
+    }
+    if (parts[0] != L"pictures" || parts.size() < 3 || parts.size() % 2 == 0) return std::nullopt;
+    for (std::size_t i = 1; i < parts.size(); i += 2) wallpaper.pictures.emplace_back(parts[i], parts[i + 1]);
+    return wallpaper;
+}
+
+std::wstring colour_text(unsigned colour) {
+    constexpr wchar_t kDigits[] = L"0123456789ABCDEF";
+    std::wstring text;
+    for (int shift = 20; shift >= 0; shift -= 4) text += kDigits[colour >> shift & 0xF];
+    return text;
+}
+
+std::optional<unsigned> parse_colour(std::wstring_view text) {
+    if (text.size() != 6 || text.find_first_not_of(L"0123456789ABCDEFabcdef") != std::wstring_view::npos) return std::nullopt;
+    return static_cast<unsigned>(std::wcstoul(std::wstring(text).c_str(), nullptr, 16));
+}
+
+std::span<const unsigned> plain_colours(bool light) {
+    static constexpr unsigned kLight[] = {0xDCE9F7, 0xF3F3F3, 0xFFFFFF, 0xD9EFE3, 0xFBE7D3, 0xF6DDE3, 0xE6E0F5, 0xEDE6D6, 0xBFD7EA};
+    static constexpr unsigned kDark[] = {0x202020, 0x000000, 0x0F1B2D, 0x10261F, 0x2B1B12, 0x2A121C, 0x1E1533, 0x2F3640, 0x12343B};
+    return light ? std::span<const unsigned>(kLight) : std::span<const unsigned>(kDark);
+}
+
+void migrate_wallpaper(Settings& settings) {
+    const std::string mode = settings.get("wallpaper", "mode");
+    if (mode == "windows") {
+        settings.set("wallpaper", "mode", "own");
+        settings.set("wallpaper", "light", "");  // nothing chosen: the picture of Windows
+        settings.set("wallpaper", "dark", "");
+    }
+    if (mode.empty() || mode == "leave" || !settings.get("wallpaper", "applied").empty()) return;
+    const std::string applied = settings.get("theme", "applied");
+    settings.set("wallpaper", "applied", applied.empty() ? "again" : applied);
+}
+
+}  // namespace monilux

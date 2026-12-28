@@ -1,0 +1,87 @@
+#include <doctest.h>
+
+#include <set>
+
+#include "core/looks.h"
+
+using namespace monilux;
+
+namespace {
+unsigned sum(unsigned colour) { return (colour >> 16) + (colour >> 8 & 0xFF) + (colour & 0xFF); }
+}  // namespace
+
+TEST_CASE("drawn pictures are light or dark everywhere, as their theme") {
+    for (const bool light : {true, false}) {
+        for (const Blend& blend : blends(light)) {
+            for (float down = 0; down <= 1; down += 0.125f) {
+                for (float across = 0; across <= 1; across += 0.125f) {
+                    const unsigned brightness = sum(blend_pixel(blend, across, down));
+                    CHECK((light ? brightness > 480 : brightness < 480));
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("a chosen wallpaper is told apart by its text") {
+    CHECK(chosen_colour(colour_choice_text(0x0A1B2C)) == 0x0A1B2Cu);
+    CHECK_FALSE(chosen_colour(L"#12345"));
+    CHECK_FALSE(chosen_colour(L"#12345G"));
+    CHECK_FALSE(chosen_colour(LR"(D:\a.jpg)"));
+    for (const bool light : {true, false}) {
+        for (int i = 0; i < static_cast<int>(blends(light).size()); ++i) CHECK(chosen_blend(blend_choice_text(light, i)) == &blends(light)[i]);
+    }
+    for (const wchar_t* text : {L"", L"blend:light:", L"blend:light:8", L"blend:dark:x", L"blend:dark:11", LR"(D:\blend:dark:1)"}) CHECK_FALSE(chosen_blend(text));
+}
+
+TEST_CASE("the pictures chosen last are kept, each once and not endlessly") {
+    std::wstring recent;
+    for (int i = 0; i < 20; ++i) recent = with_recent(recent, L"D:\\" + std::to_wstring(i) + L".jpg");
+    CHECK(recent_pictures(recent).size() == 12);
+    CHECK(recent_pictures(recent).front() == L"D:\\19.jpg");
+    recent = with_recent(recent, L"D:\\15.jpg");
+    CHECK(recent_pictures(recent).size() == 12);
+    CHECK(recent_pictures(recent).front() == L"D:\\15.jpg");
+    CHECK(recent_pictures(L"").empty());
+}
+
+TEST_CASE("the shades of an accent go from light to dark around it") {
+    std::set<unsigned> seen;
+    for (const unsigned colour : accents()) {
+        CHECK(seen.insert(colour).second);
+        const auto bytes = accent_palette(colour);
+        const auto shade = [&](int i) { return static_cast<unsigned>(bytes[i * 4] << 16 | bytes[i * 4 + 1] << 8 | bytes[i * 4 + 2]); };
+        CHECK(shade(3) == colour);
+        for (int i = 1; i < 7; ++i) CHECK(sum(shade(i)) < sum(shade(i - 1)));
+    }
+}
+
+TEST_CASE("a pointer scheme gives a file for each pointer, empty ones too") {
+    const auto files = pointer_files(LR"(a.cur,b.cur,c.ani,d.ani,,,g.cur,h.cur,i.cur,j.cur,k.cur,l.cur,m.cur,n.cur,o.cur,p.cur,q.cur,@main.cpl,-1020)");
+    REQUIRE(files.size() == kPointers);
+    CHECK(files[0] == L"a.cur");
+    CHECK(files[4].empty());
+    CHECK(files[16] == L"q.cur");
+    const auto old = pointer_files(L"a.cur,b.cur,@main.cpl,-1");
+    REQUIRE(old.size() == kPointers);
+    CHECK(old[1] == L"b.cur");
+    CHECK(old[2].empty());
+    CHECK(parted(joined(old)) == old);
+}
+
+TEST_CASE("an automatic change of the theme waits for what the user asked it to") {
+    ThemeChange change;
+    change.now = 1000;
+    CHECK(theme_wait(change) == 0);
+    change.wanted_unused = 300;
+    change.unused = 120;
+    CHECK(theme_wait(change) == 180);
+    change.unused = 300;
+    CHECK(theme_wait(change) == 0);
+    change.playing = true;
+    CHECK(theme_wait(change) == 60);
+    change.postponed = 4600;
+    CHECK(theme_wait(change) == 3600);
+    change.by_hand = true;
+    CHECK(theme_wait(change) == 0);
+}

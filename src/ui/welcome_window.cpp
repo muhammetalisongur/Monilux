@@ -169,7 +169,7 @@ void WelcomeWindow::draw() {
 void WelcomeWindow::draw_tray_icon(D2D1_POINT_2F centre, float size, float level) {
     const int step = std::clamp(static_cast<int>(std::lround(level * 10)), 0, 10);
     if (!icons_[step]) {
-        const int resource = IDI_TRAY_FIRST + tray_icon_index(false, false, step * 10);
+        const int resource = IDI_TRAY_FIRST + tray_icon_index(false, step * 10);
         icons_[step] = static_cast<HICON>(
             LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(resource), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR));
     }

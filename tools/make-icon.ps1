@@ -150,18 +150,16 @@ if ($StoreOut) {
 }
 if (-not $TrayOut) { return }
 
-# "dark" and "light" name the taskbar the icon is for. Resource ids follow tray_icon_index().
+# White; the program gives them the colour the taskbar asks for. Resource ids follow tray_icon_index().
 $tray = Join-Path $TrayOut 'tray'
 New-Item -ItemType Directory -Force $tray | Out-Null
 $lines = @()
 $id = 200
 foreach ($night in $false, $true) {
-    foreach ($taskbar in @(@{ Name = 'dark'; Ink = '#FFFFFF' }, @{ Name = 'light'; Ink = '#111111' })) {
-        foreach ($step in 0..10) {
-            $name = '{0}-{1}-{2:00}.ico' -f ($(if ($night) { 'night' } else { 'day' })), $taskbar.Name, $step
-            Save-Icon (New-TrayArt $taskbar.Ink $night $step) @(16, 20, 24, 32) (Join-Path $tray $name)
-            $lines += '{0} ICON "tray/{1}"' -f $id++, $name
-        }
+    foreach ($step in 0..10) {
+        $name = '{0}-{1:00}.ico' -f ($(if ($night) { 'night' } else { 'day' })), $step
+        Save-Icon (New-TrayArt '#FFFFFF' $night $step) @(16, 20, 24, 32) (Join-Path $tray $name)
+        $lines += '{0} ICON "tray/{1}"' -f $id++, $name
     }
 }
 Set-Content (Join-Path $TrayOut 'tray-icons.rc') $lines -Encoding Ascii

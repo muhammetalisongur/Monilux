@@ -47,7 +47,7 @@ void Controller::update_awake() {
         save_settings(settings_);
         // Not for one that ended while nothing ran.
         if (settings_.get_int("awake", "notify", 1) && ended && now - ended < 120) {
-            update_notice_ = false;
+            update_notice_ = theme_notice_ = false;
             tray_.notify(tr("awake_ended"));
         }
         return watch_programs();  // comes back here

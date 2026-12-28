@@ -197,6 +197,8 @@ void Controller::warmth_rows(std::vector<Item>& items, bool joined, bool on) {
         else if (!missing.empty()) note.label = tr("night_missing") + L" " + missing;
         if (!note.label.empty()) items.push_back(note);
     }
+    // Where the program can do all of it by itself, there is nothing to look for in Windows.
+    if (!is_packaged() && night_on()) return;
     Item page;
     page.kind = Item::Kind::action;
     page.id = L"night.windows";

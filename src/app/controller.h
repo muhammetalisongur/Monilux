@@ -26,6 +26,7 @@
 #include "core/shade.h"
 #include "core/shortcuts.h"
 #include "core/sun.h"
+#include "core/wallpaper_state.h"
 #include "platform/geocode.h"
 #include "platform/location.h"
 #include "ui/settings_window.h"
@@ -49,7 +50,7 @@ inline constexpr int kAwakeMinutes[] = {30, 60, 120, 240};  // offered in the me
 inline constexpr UINT kRampStepMs = 150;
 inline constexpr UINT kForegroundMessage = WM_APP + 17;
 inline constexpr UINT kRunningMessage = WM_APP + 23;  // WPARAM: a program that kept the screen on has ended
-inline constexpr UINT kPictureMessage = WM_APP + 25;  // WPARAM: 1 choose the wallpaper of the light theme, 0 of the dark one
+inline constexpr UINT kPictureMessage = WM_APP + 25;  // choose the wallpaper of picture_for_
 inline constexpr UINT kProgramMessage = WM_APP + 29;  // WPARAM: the profile a program is chosen for, 0 for keeping the screen on
 inline constexpr UINT kInputMessage = WM_APP + 30;  // WPARAM: the input a monitor shows, LPARAM: std::wstring*, the monitor
 inline constexpr UINT kSoundMessage = WM_APP + 31;   // the sound outputs or their volume changed
@@ -67,6 +68,7 @@ std::string monitor_section(const std::wstring& id);  // its section in the sett
 struct DayNight {
     bool night = false;
     std::int64_t wait = 0;
+    bool turns = false;  // the other one begins after that, not only another part of the same
 };
 
 // Owns the tray icon, the flyout and the last known monitor state. UI thread only.
@@ -257,7 +259,7 @@ private:
     void give_colours_back();
     void choose_night_source(bool monitors);
     void warmth_rows(std::vector<Item>& items, bool joined, bool on);
-    void set_day_time(const std::string& key, int minute);
+    void set_day_time(const std::string& section, const std::string& key, int minute);
     // controller_awake.cpp
     void update_awake();
     void watch_awake_programs();
@@ -309,8 +311,29 @@ private:
     void night_rows(std::vector<Item>& items);
     void theme_rows(std::vector<Item>& items);
     void wallpaper_rows(std::vector<Item>& items);
-    void choose_wallpaper(bool light);
-    void day_night_rows(std::vector<Item>& items);
+    void theme_conditions(std::vector<Item>& items);
+    void slide_rows(std::vector<Item>& items);
+    // One theme's wallpaper, of one monitor or, with an empty one, of all: its row and the gallery under it.
+    void gallery(std::vector<Item>& items, bool light, const std::wstring& monitor);
+    void pick_wallpaper(bool light, const std::wstring& monitor, const std::wstring& choice);
+    std::wstring wallpaper_choice(bool light, const std::wstring& monitor = {}) const;
+    bool wallpaper_each() const;  // a picture of its own for each monitor
+    void wallpaper_again();
+    void apply_wallpaper();
+    void show_wallpaper(bool light);
+    void keep_wallpaper();
+    bool own_wallpaper(const Wallpaper& shown) const;
+    HICON preview_of(const std::wstring& choice);  // a picture, a folder, a colour or a blend
+    // controller_looks.cpp: the accent colour and the pointers, which go with the theme too
+    void apply_looks();      // the wallpaper as well
+    void give_back_looks();  // as Windows had them before
+    void looks_rows(std::vector<Item>& items);
+    void apply_accent(bool wanted);
+    void apply_pointers(bool wanted);
+    HICON pointer_view(const std::wstring& file);
+    void clear_previews();
+    void choose_wallpaper();
+    void day_time_rows(std::vector<Item>& items, const std::string& section);
     void appearance_again();
     // controller_profiles.cpp
     std::wstring input_label(const std::wstring& monitor, std::uint8_t input) const;  // its own name first
@@ -361,13 +384,18 @@ private:
     void profiles_page(std::vector<Item>& items);
     void profile_rows(std::vector<Item>& items, int id);
     // controller_theme.cpp
-    std::optional<DayNight> day_night() const;
+    std::optional<DayNight> day_night(const std::string& section) const;  // the times of the night light or the theme
+    int day_time(const std::string& section, const std::string& key) const;
     std::int64_t apply_appearance();
-    void apply_theme(std::optional<bool> night);
+    std::int64_t apply_theme(const std::optional<DayNight>& phase);  // seconds until it wants to look again
+    std::int64_t theme_notice(const DayNight& phase);               // the same, for the notice before a change
+    bool light_bar(bool light) const;                               // of the taskbar and Start under that theme
+    void postpone_theme();
     void show_theme(bool light);
     void toggle_theme();
     bool night_follows() const;
     void skip_tonight();
+    void toggle_night();
     std::int64_t apply_brightness();
     void choose_place(const Place& place);
     void remove_location();
@@ -396,12 +424,10 @@ private:
     int gradual_minutes() const;  // 0: at once or within seconds
     void cancel_ramp();
     std::optional<ScheduleNow> schedule_state(const std::vector<ScheduleEntry>& entries) const;
-    // After the list or the times of day and night were edited: the level of day or night follows
-    // at once when the other one is in force now, a time of the user's waits until it comes.
-    void schedule_edited();
-    void settle_schedule(bool keep_levels);
-    void start_phases();  // adds day and night to the list
-    void show_entry_level(int id);  // its slider moved: seen at once while day or night is in force
+    std::optional<int> event_minute(SunEvent event) const;  // today's time, offsets included
+    std::int64_t midnight() const;  // the last one, Unix seconds
+    void schedule_edited();         // the brightness stays until the next time comes
+    void show_entry_level(int id);
     // The schedule waits: 0 it runs, then for an hour, three, until the morning, until resumed.
     void hold_schedule(int choice);
     void end_hold();  // without looking what fell due
@@ -430,6 +456,12 @@ private:
     int wheel_delta_ = 0;
     ULONGLONG flyout_closed_at_ = 0;
     HICON icon_ = nullptr;
+    struct PictureFor {
+        bool light = false;
+        std::wstring monitor;
+    } picture_for_;          // the wallpaper being chosen in a dialog
+    int gallery_kind_ = 0;   // Windows, blends, colours, own
+    std::map<std::wstring, HICON> previews_;  // of wallpapers, while the settings are open
     std::map<std::wstring, ProgramFace> faces_;  // by file name, in small letters
     std::array<HICON, kTrayStyles> tray_pictures_{};  // on the General page
     TrayLook look_;              // what the tray shows now
@@ -470,6 +502,7 @@ private:
     bool colours_asked_ = false, details_have_colours_ = false;  // read only for the night light
     std::map<std::wstring, int> warmed_;  // monitors made warmer, and how much
     bool preview_warmth_ = false;
+    bool night_button_ = false;  // was just used: stays until the panel closes
     std::map<std::string, int> times_refused_;  // a start of day or night that is the other one's
     int details_reads_ = 0;       // some monitors only answer the second time
     // The last reset to factory values: what it is about, what became of it, what was there.
@@ -499,6 +532,9 @@ private:
     std::jthread locating_;
     std::jthread checking_thread_;
     bool checking_ = false, dimmed_ = false;
+    std::int64_t theme_postponed_ = 0, theme_change_ = 0, theme_noticed_ = 0;  // Unix seconds: until when, the coming one, the one told about
+    bool theme_notice_ = false;   // the last notice was about the theme
+    bool theme_at_once_ = false;  // chosen by hand: no condition makes it wait
     bool update_notice_ = false;  // the last notice was about a new version
     std::string update_status_;  // a string key, empty when there is nothing to say
     bool asked_by_hand_ = false;
