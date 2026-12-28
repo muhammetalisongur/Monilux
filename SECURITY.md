@@ -6,8 +6,8 @@ Security fixes go into the latest release. Please update before you report a pro
 
 Do not open a public issue. Report it in private, in one of these ways:
 
-- on GitHub: **Security** → **Report a vulnerability**
-- by e-mail: hello@masongur.com
+- on GitHub: [report a vulnerability](https://github.com/muhammetalisongur/Monilux/security/advisories/new) (needs a GitHub account; only the maintainer sees it)
+- by e-mail: [hello@masongur.com](mailto:hello@masongur.com)
 
 Please include the version (Settings → About), your version of Windows, and the steps that show the problem.
 You will be told whether it is confirmed and when a release with the fix is out.
