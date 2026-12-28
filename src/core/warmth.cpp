@@ -8,15 +8,16 @@
 namespace monilux {
 namespace {
 
-constexpr double kDaylight = 65, kBulb = 27;  // hundreds of kelvins
+constexpr double kDaylight = 65, kPerPercent = 0.53;  // hundreds of kelvins, on the scale of the night light of Windows
+constexpr double kLeast = 0.05;  // without any, a monitor could not be told from one that gives no answer
 
 // Green and blue of a black body beside full red, 0 .. 255 (Tanner Helland's approximation,
 // good from 1900 K to 6600 K).
 double green_of(double kelvins) { return 99.4708025861 * std::log(kelvins) - 161.1195681661; }
-double blue_of(double kelvins) { return 138.5177312231 * std::log(kelvins - 10) - 305.0447927307; }
+double blue_of(double kelvins) { return 138.5177312231 * std::log(std::max(kelvins - 10, 1.0)) - 305.0447927307; }
 
 std::uint32_t part(std::uint32_t own, double share) {
-    return static_cast<std::uint32_t>(std::lround(own * std::clamp(share, 0.0, 1.0)));
+    return static_cast<std::uint32_t>(std::lround(own * std::clamp(share, kLeast, 1.0)));
 }
 
 }  // namespace
@@ -40,7 +41,7 @@ std::optional<Gains> parse_gains(std::string_view text) {
 }
 
 Gains warm_gains(const Gains& own, int percent) {
-    const double kelvins = kDaylight - (kDaylight - kBulb) * std::clamp(percent, 0, 100) / 100;
+    const double kelvins = kDaylight - kPerPercent * std::clamp(percent, 0, 100);
     Gains warm = own;
     warm.green = part(own.green, green_of(kelvins) / green_of(kDaylight));
     warm.blue = part(own.blue, blue_of(kelvins) / blue_of(kDaylight));

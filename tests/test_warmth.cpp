@@ -19,12 +19,15 @@ TEST_CASE("warmer takes away blue first, then green, and never red") {
         const Gains warm = warm_gains(own, percent);
         CHECK(warm.red == 100);
         CHECK(warm.green < before.green);
-        CHECK(warm.blue < before.blue);
+        CHECK(warm.blue <= before.blue);
         CHECK(warm.blue < warm.green);
         before = warm;
     }
-    CHECK(before.green > 50);  // the picture stays readable
-    CHECK(before.blue > 20);
+    CHECK(before.green > 30);  // the picture stays readable
+    CHECK(before.blue > 0);    // and what is read back is a value
+    const Gains usual = warm_gains(own, 48);  // 3956 K, as in Windows
+    CHECK(usual.green == 81);
+    CHECK(usual.blue == 66);
     CHECK(warm_gains(own, 400) == warm_gains(own, 100));
 }
 
