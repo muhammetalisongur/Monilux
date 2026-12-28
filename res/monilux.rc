@@ -19,7 +19,7 @@ BEGIN
             VALUE "FileDescription", "Monilux"
             VALUE "FileVersion", MONILUX_VERSION_TEXT
             VALUE "InternalName", "Monilux"
-            VALUE "LegalCopyright", "Copyright (c) Muhammet Ali Songur, MIT License"
+            VALUE "LegalCopyright", "Copyright (c) Muhammet Ali Songur, GPL-3.0-or-later"
             VALUE "OriginalFilename", "Monilux.exe"
             VALUE "ProductName", "Monilux"
             VALUE "ProductVersion", MONILUX_VERSION_TEXT

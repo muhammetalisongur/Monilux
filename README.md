@@ -3,7 +3,7 @@
 **Brightness and power control for all your monitors, from the Windows notification area.**
 
 [![Build](https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml/badge.svg)](https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
 ![The panel: sliders for three monitors, one card opened for contrast, volume and input](docs/images/panel.gif)
 
@@ -120,4 +120,7 @@ request, to check GitHub once a day for a new version (optional), and to downloa
 
 ## License
 
-[MIT](LICENSE)
+Copyright (c) 2026 Muhammet Ali Songur
+
+Monilux is free software under the [GNU General Public License](LICENSE), version 3 or (at your option) any
+later version. It comes without any warranty. Version 1.0.0 was released under the MIT License.

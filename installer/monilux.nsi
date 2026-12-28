@@ -37,7 +37,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "${APP} Setup"
 VIAddVersionKey "CompanyName" "Muhammet Ali Songur"
-VIAddVersionKey "LegalCopyright" "Copyright (c) Muhammet Ali Songur, MIT License"
+VIAddVersionKey "LegalCopyright" "Copyright (c) Muhammet Ali Songur, GPL-3.0-or-later"
 
 !define MUI_ICON "..\res\monilux.ico"
 !define MUI_UNICON "..\res\monilux.ico"
