@@ -10,7 +10,7 @@
 namespace monilux {
 namespace {
 
-constexpr wchar_t kPage[] = L"page:", kEntry[] = L"entry:", kOption[] = L"option:", kClear[] = L"clear:";
+constexpr wchar_t kPage[] = L"page:", kEntry[] = L"entry:", kOption[] = L"option:", kSave[] = L"save:", kClear[] = L"clear:";
 constexpr wchar_t kAcross[] = L"across:", kDown[] = L"down:", kBefore[] = L"before:";
 
 // Row and option of "option:3:row-id" or "entry:3:row-id".
@@ -116,8 +116,12 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             node.type = UIA_ButtonControlTypeId;
             node.invokable = true;
             if (item.fold) node.toggled = item.fold == 2;
-            if (!item.button.empty()) node.name = name + L": " + item.button;
-            if (!item.value.empty()) node.name += L" (" + item.value + L")";
+            if (!item.button.empty()) node.name = name + L": " + (capturing_ == item.id ? text_.cancel : item.button);
+            if (capturing_ == item.id) {
+                std::wstring keys;
+                for (const std::wstring& part : capture_parts(item)) keys += (keys.empty() ? L"" : L" + ") + part;
+                if (!keys.empty()) node.name += L" (" + keys + L")";
+            } else if (!item.value.empty()) node.name += L" (" + item.value + L")";
             break;
         case Item::Kind::field: {
             node.type = UIA_EditControlTypeId;
@@ -127,7 +131,11 @@ std::vector<AccessNode> SettingsWindow::access_nodes() const {
             break;
         }
         }
-        if (item.kind == Item::Kind::key && item.clicked) {
+        if (item.kind == Item::Kind::key && capturing_ == item.id && chosen_key_) {
+            AccessNode save{kSave + item.id, item.label + L": " + text_.save, UIA_ButtonControlTypeId, pixels(placed.save, scroll)};
+            save.invokable = true;
+            nodes.push_back(std::move(save));
+        } else if (item.kind == Item::Kind::key && item.clicked && capturing_ != item.id) {
             AccessNode clear{kClear + item.id, item.label + L": " + text_.remove, UIA_ButtonControlTypeId,
                              pixels(D2D1::RectF(placed.control.right - 30, placed.control.top, placed.control.right, placed.control.bottom), scroll)};
             clear.invokable = true;
@@ -163,6 +171,8 @@ void SettingsWindow::access_invoke(const std::wstring& id) {
         const auto changed = items_[*index].changed;  // the callback rebuilds the rows
         changed(option);
         refresh();
+    } else if (id.starts_with(kSave)) {
+        if (capturing_ == id.substr(std::size(kSave) - 1)) save_capture();
     } else if (id.starts_with(kClear)) {
         const auto index = find(id.substr(std::size(kClear) - 1));
         if (!index || !items_[*index].clicked) return;

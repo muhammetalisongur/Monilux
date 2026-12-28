@@ -276,6 +276,11 @@ Item Controller::key_row(const std::wstring& id, std::wstring label, const std::
         store(section, key, text);
         apply_key_settings();
     };
+    item.key_parts = [](const KeyBinding& chosen) { return binding_parts(chosen); };
+    item.key_owner = [this, section, key](const KeyBinding& chosen) {
+        const KeyOwner now = key_owner(settings_, to_string(chosen));
+        return now.section.empty() || now == KeyOwner{section, key} ? std::wstring() : owner_name(now);
+    };
     item.captured = [store_key](std::optional<KeyBinding> chosen) { store_key(chosen ? to_string(*chosen) : ""); };
     if (binding) item.clicked = [store_key] { store_key(""); };
     return item;

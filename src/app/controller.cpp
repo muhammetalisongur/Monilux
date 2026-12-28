@@ -136,7 +136,8 @@ Controller::Controller(HINSTANCE instance, HWND window)
           [this](int page) { return page_items(page); },
           [this] {
               return SettingsText{L"Monilux - " + tr("settings"), tr("key_press"), tr("numbers_only"), tr("key_reserved"),
-                                  tr("key_single"), tr("key_cancel"), tr("remove"), tr("hex_only")};
+                                  tr("key_single"), tr("key_cancel"), tr("remove"), tr("hex_only"),
+                                  tr("save"), tr("key_ready"), tr("key_taken")};
           },
           [] { return rtl_language(); },
           [this](bool capturing) {

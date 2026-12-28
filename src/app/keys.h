@@ -13,7 +13,7 @@ namespace monilux {
 struct KeyCallbacks {
     std::function<void(int direction)> brightness;  // +1 / -1 while a brightness key is down, 0 released
     std::function<void(int job)> assigned;          // an assigned key, by its place in the list
-    std::function<void(unsigned modifiers, unsigned key)> captured;  // while capture(true)
+    std::function<void(unsigned modifiers, unsigned key)> captured;  // while capture(true); key 0: only the modifiers changed
 };
 
 struct KeyJob {

@@ -26,6 +26,7 @@ bool g_down[256]{};
 HHOOK g_capture = nullptr;
 UINT g_captured = 0;
 bool g_eaten[256]{};
+unsigned g_choosing = 0, g_windows = 0;  // modifiers held while a key is chosen; which Windows keys
 HHOOK g_mouse = nullptr;
 HHOOK g_capture_mouse = nullptr;
 std::optional<KeyBinding> g_buttons[kActions];
@@ -159,12 +160,35 @@ std::vector<std::pair<unsigned short, unsigned short>> key_channels() {
     return result;
 }
 
+// The modifiers after this event, which the state of the keys does not know yet.
+unsigned modifiers_after(DWORD key, bool pressed) {
+    if (key == VK_LWIN || key == VK_RWIN) {
+        const unsigned bit = key == VK_LWIN ? 1 : 2;
+        g_windows = pressed ? g_windows | bit : g_windows & ~bit;
+    }
+    unsigned held = current_modifiers() | (g_windows ? kWin : 0);
+    const struct { DWORD left, right; unsigned bit; } sides[] = {{VK_LSHIFT, VK_RSHIFT, kShift}, {VK_LCONTROL, VK_RCONTROL, kControl}, {VK_LMENU, VK_RMENU, kAlt}};
+    for (const auto& side : sides) {
+        if (key != side.left && key != side.right) continue;
+        const bool other = (GetAsyncKeyState(static_cast<int>(key == side.left ? side.right : side.left)) & 0x8000) != 0;
+        held = pressed || other ? held | side.bit : held & ~side.bit;
+    }
+    return held;
+}
+
 LRESULT CALLBACK on_capture(int code, WPARAM wparam, LPARAM lparam) {
     if (code == HC_ACTION) {
         const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
         const DWORD code_of = key.vkCode & 0xFF;
         const bool pressed = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
-        const unsigned modifiers = current_modifiers();
+        if (is_modifier(code_of)) {
+            const unsigned held = modifiers_after(code_of, pressed);
+            if (held != g_choosing) PostMessageW(g_target, g_captured, 0, held);
+            g_choosing = held;
+            // Kept from Windows, or Start would open over the page when it is let go.
+            if (code_of == VK_LWIN || code_of == VK_RWIN) return 1;
+        }
+        const unsigned modifiers = current_modifiers() | (g_windows ? kWin : 0);
         // The ways out of the window keep working.
         const bool leaving = (modifiers & kAlt) && (code_of == VK_TAB || code_of == VK_F4);
         if (!is_modifier(code_of) && code_of != 0xE8 && !leaving) {
@@ -292,6 +316,7 @@ void Keys::capture(bool on) {
         g_target = window_;
         g_captured = RegisterWindowMessageW(L"Monilux.CapturedKey");
         std::fill(std::begin(g_eaten), std::end(g_eaten), false);
+        g_choosing = g_windows = 0;
         g_capture = SetWindowsHookExW(WH_KEYBOARD_LL, on_capture, GetModuleHandleW(nullptr), 0);
         std::fill(std::begin(g_button_eaten), std::end(g_button_eaten), false);
         g_capture_mouse = SetWindowsHookExW(WH_MOUSE_LL, on_capture_mouse, GetModuleHandleW(nullptr), 0);
@@ -353,7 +378,8 @@ bool Keys::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     }
     if (g_captured && message == g_captured) {
-        offer(static_cast<unsigned>(lparam), static_cast<unsigned>(wparam));
+        if (wparam) offer(static_cast<unsigned>(lparam), static_cast<unsigned>(wparam));
+        else if (capturing_ && callbacks_.captured) callbacks_.captured(static_cast<unsigned>(lparam), 0);
         return true;
     }
     if (message == WM_TIMER && wparam == kDeviceTimer) {

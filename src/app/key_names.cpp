@@ -55,4 +55,14 @@ std::wstring binding_name(const KeyBinding& binding) {
     return name + text;
 }
 
+std::vector<std::wstring> binding_parts(const KeyBinding& binding) {
+    std::vector<std::wstring> parts;
+    if (binding.modifiers & kWin) parts.emplace_back(L"Win");
+    if (binding.modifiers & kControl) parts.emplace_back(L"Ctrl");
+    if (binding.modifiers & kAlt) parts.emplace_back(L"Alt");
+    if (binding.modifiers & kShift) parts.emplace_back(L"Shift");
+    if (binding.key) parts.push_back(binding_name({0, binding.key}));
+    return parts;
+}
+
 }  // namespace monilux

@@ -69,10 +69,12 @@ struct Item {
     std::function<void()> clicked;                      // action rows; key: remove it
     std::function<void(const std::wstring&)> submitted;  // field: Enter, its button or leaving it
     std::function<void(std::optional<KeyBinding>)> captured;
+    std::function<std::vector<std::wstring>(const KeyBinding&)> key_parts;  // the names on its keys
+    std::function<std::wstring(const KeyBinding&)> key_owner;               // what uses it now, empty when free
 };
 
 struct SettingsText {
-    std::wstring title, press_a_key, numbers_only, reserved, needs_modifier, cancel, remove, hex_only;
+    std::wstring title, press_a_key, numbers_only, reserved, needs_modifier, cancel, remove, hex_only, save, key_ready, key_taken;
 };
 
 struct SettingsPage {
@@ -125,6 +127,7 @@ public:
 private:
     struct Placed {
         D2D1_RECT_F card{}, control{}, button{};
+        D2D1_RECT_F save{};     // key being chosen: beside the button that cancels
         float below = 0;  // height the card background reaches further, over joined rows
         float inset = 16;       // where its words start
         std::size_t head = 0;   // the row that carries its card
@@ -178,6 +181,9 @@ private:
     void click(D2D1_POINT_2F at, bool shift);
     void key_down(int key);
     void stop_capture();
+    void save_capture();
+    std::vector<std::wstring> capture_parts(const Item& item) const;  // keys held now, or the ones chosen
+    float chip_width(const std::wstring& name) const;
     void focus_field(const std::wstring& id);
     void leave_field();
     void submit(const std::wstring& id);
@@ -254,6 +260,8 @@ private:
     Tween list_;            // 0 closed .. 1 open
     std::wstring closing_;  // the list that is still fading out
     std::uint64_t entered_ = 0;  // when the page came in: its rows follow one by one
+    std::optional<KeyBinding> chosen_key_;             // while capturing_, until it is saved
+    unsigned shown_modifiers_ = 0, held_modifiers_ = 0;
     std::wstring focused_field_, expanded_, capturing_, hint_id_, hint_, dragging_, carried_;
     float carry_grab_ = 0;  // from the top of the carried row to the pointer
     std::wstring hovered_;

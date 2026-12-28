@@ -37,6 +37,7 @@ constexpr float kPicture = 18, kPreviewWidth = 64, kPreviewHeight = 36;
 constexpr float kColourField = 168, kColourSide = 92;  // height of a field of hues, width of the two colours beside it
 constexpr float kSegmentArrow = 40;  // beside segments that do not all fit
 constexpr float kRemove = 30;  // the cross in a key's chip
+constexpr float kChipGap = 4;  // between the keys of a combination
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
 
 D2D1_RECT_F rect(float l, float t, float r, float b) { return D2D1::RectF(l, t, r, b); }
@@ -315,7 +316,17 @@ void SettingsWindow::layout() {
             const std::wstring& words = capturing_ == item.id ? text_.cancel : item.button;
             const float w = item.progress >= 0 ? std::min(200.0f, content * 0.35f) : std::max(90.0f, canvas_.text_width(words, Canvas::Font::text) + 28);
             p.button = rect(right - w, middle - 17, right, middle + 17);
-            if (item.kind == Item::Kind::key && item.clicked) {
+            if (item.kind == Item::Kind::key && capturing_ == item.id) {
+                float end = p.button.left - 8;
+                if (chosen_key_) {
+                    const float save = std::max(90.0f, canvas_.text_width(text_.save, Canvas::Font::text) + 28);
+                    p.save = rect(end - save, middle - 17, end, middle + 17);
+                    end = p.save.left - 8;
+                }
+                float keys = 0;
+                for (const std::wstring& name : capture_parts(item)) keys += chip_width(name) + (keys > 0 ? kChipGap : 0);
+                p.control = rect(std::max(left_ + 100, end - 4 - std::max(keys, 60.0f)), middle - 15, end - 4, middle + 15);
+            } else if (item.kind == Item::Kind::key && item.clicked) {
                 const float chip = canvas_.text_width(item.value, Canvas::Font::strong) + 14 + kRemove;
                 p.control = rect(std::max(left_ + 140, p.button.left - 10 - chip), middle - 17, p.button.left - 10, middle + 17);
             }
@@ -907,7 +918,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     if (item.kind == Item::Kind::slider) label_right = control.left - 12;
     else if (item.kind == Item::Kind::toggle || item.kind == Item::Kind::choice || item.kind == Item::Kind::field ||
              item.kind == Item::Kind::time || item.kind == Item::Kind::place) label_right = control.left - 12;
-    else if (item.kind == Item::Kind::key && item.clicked) label_right = control.left - 12;
+    else if (item.kind == Item::Kind::key && (item.clicked || capturing_ == item.id)) label_right = control.left - 12;
     else label_right = button.left - 12;
     if (item.preview) {
         const float middle = (button.top + button.bottom) / 2;
@@ -916,7 +927,11 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         canvas_.outline(view, 5, colors.track, 1.0f);
         label_right -= kPreviewWidth + 12;
     }
-    const std::wstring& detail = hint_id_ == item.id ? hint_ : capturing_ == item.id ? text_.press_a_key : item.detail;
+    std::wstring detail = hint_id_ == item.id ? hint_ : item.detail;
+    if (capturing_ == item.id && hint_id_ != item.id) {
+        const std::wstring owner = chosen_key_ && item.key_owner ? item.key_owner(*chosen_key_) : L"";
+        detail = !chosen_key_ ? text_.press_a_key : owner.empty() ? text_.key_ready : text_.key_taken + L" " + owner;
+    }
     const float first_line = card.top + (detail.empty() ? 0.0f : -9.0f);
     canvas_.text(item.label, rect(words_left, first_line, label_right, first_line + kRow), Canvas::Font::text, text_color);
     if (!detail.empty()) {
@@ -1020,6 +1035,27 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
         canvas_.glyph(L'\uE823', {control.right - 19, (control.top + control.bottom) / 2}, 14, colors.secondary);
         break;
     case Item::Kind::key:
+        if (capturing_ == item.id) {
+            const auto parts = capture_parts(item);
+            canvas_.clip(control);
+            float left = control.right;
+            for (const std::wstring& name : parts) left -= chip_width(name) + (&name == &parts.front() ? 0 : kChipGap);
+            for (const std::wstring& name : parts) {
+                const auto cap = rect(left, control.top, left + chip_width(name), control.bottom);
+                canvas_.fill(cap, 6, colors.hover);
+                canvas_.outline(rect(cap.left + 0.5f, cap.top + 0.5f, cap.right - 0.5f, cap.bottom - 0.5f), 6, chosen_key_ && !shown_modifiers_ ? colors.high : colors.track, 1.0f);
+                canvas_.text(name, cap, Canvas::Font::strong, text_color, Canvas::Align::center);
+                left = cap.right + kChipGap;
+            }
+            if (parts.empty()) {  // waiting for the first key
+                canvas_.outline(rect(control.left + 0.5f, control.top + 0.5f, control.right - 0.5f, control.bottom - 0.5f), 6, colors.high, 1.0f);
+                canvas_.text(L"\u2026", control, Canvas::Font::strong, colors.secondary, Canvas::Align::center);
+            }
+            canvas_.unclip();
+            draw_button(button, text_.cancel, false);
+            if (chosen_key_) draw_button(rect(place.save.left, button.top, place.save.right, button.bottom), text_.save, true);
+            break;
+        }
         if (item.clicked) {
             // The key as a chip; its cross takes it away.
             canvas_.fill(control, 17, colors.hover);
@@ -1030,7 +1066,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
             if (inside(rect(control.right - kRemove, control.top, control.right, control.bottom), at)) canvas_.circle(cross, 12, colors.track);
             canvas_.glyph(L'\uE711', cross, 10, colors.secondary);
         }
-        draw_button(button, capturing_ == item.id ? text_.cancel : item.button, capturing_ == item.id);
+        draw_button(button, item.button, false);
         break;
     case Item::Kind::field: {
         const bool focused = focused_field_ == item.id;
@@ -1130,6 +1166,7 @@ bool SettingsWindow::reacts(std::size_t index, D2D1_POINT_2F content) const {
     const Placed& p = placed_[index];
     if (item.kind == Item::Kind::action) return item.fold || item.anywhere || inside(p.button, content);
     if (item.kind == Item::Kind::colour) return inside(p.control, content) || inside(p.button, content);
+    if (item.kind == Item::Kind::key && capturing_ == item.id) return inside(p.button, content) || inside(p.save, content);
     if (item.kind == Item::Kind::key) return inside(p.button, content) || (item.clicked && inside(p.control, content));
     return true;
 }
@@ -1287,7 +1324,27 @@ void SettingsWindow::stop_capture() {
     if (capturing_.empty()) return;
     capturing_.clear();
     if (model_.capturing) model_.capturing(false);
+    if (window_) refresh();
 }
+
+void SettingsWindow::save_capture() {
+    const auto index = find(capturing_);
+    if (!index || !chosen_key_) return;
+    const auto captured = items_[*index].captured;  // the callback rebuilds the rows
+    const KeyBinding chosen = *chosen_key_;
+    capturing_.clear();
+    hint_id_.clear();  // it was about a key that was not taken
+    if (captured) captured(chosen);
+    if (model_.capturing) model_.capturing(false);
+    refresh();
+}
+
+std::vector<std::wstring> SettingsWindow::capture_parts(const Item& item) const {
+    if (!item.key_parts) return {};
+    return item.key_parts(shown_modifiers_ || !chosen_key_ ? KeyBinding{shown_modifiers_, 0} : *chosen_key_);
+}
+
+float SettingsWindow::chip_width(const std::wstring& name) const { return std::max(34.0f, canvas_.text_width(name, Canvas::Font::strong) + 20); }
 
 namespace {
 
@@ -1301,6 +1358,16 @@ unsigned held_modifiers() {
 void SettingsWindow::captured_key(unsigned key, unsigned modifiers) {
     if (capturing_.empty()) return;
     if (key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU || key == VK_LWIN || key == VK_RWIN) return;
+    if (!key) {  // shown while they go down; letting go leaves what was chosen
+        if (!chosen_key_ || shown_modifiers_ || (modifiers & ~held_modifiers_)) shown_modifiers_ = modifiers;
+        held_modifiers_ = modifiers;
+        refresh();
+        return;
+    }
+    if (key == VK_RETURN && !modifiers && chosen_key_) {
+        save_capture();
+        return;
+    }
     const auto index = find(capturing_);
     if (!index) {
         stop_capture();
@@ -1309,7 +1376,10 @@ void SettingsWindow::captured_key(unsigned key, unsigned modifiers) {
     const Item item = items_[*index];
     std::optional<KeyBinding> binding;
     if (key == VK_DELETE || key == VK_BACK) {
-        binding = std::nullopt;
+        if (std::exchange(chosen_key_, std::nullopt)) {  // first what was only just pressed
+            refresh();
+            return;
+        }
     } else if (key != VK_ESCAPE) {
         binding = KeyBinding{modifiers, key};
         if (is_reserved(*binding)) {
@@ -1323,6 +1393,12 @@ void SettingsWindow::captured_key(unsigned key, unsigned modifiers) {
             show_hint(item.id, text_.needs_modifier);
             return;
         }
+        chosen_key_ = binding;
+        held_modifiers_ = modifiers;
+        shown_modifiers_ = 0;
+        if (hint_id_ == item.id) hint_id_.clear();
+        refresh();
+        return;
     }
     capturing_.clear();
     if (key != VK_ESCAPE && item.captured) item.captured(binding);
@@ -1363,6 +1439,8 @@ void SettingsWindow::activate(std::size_t index, D2D1_POINT_2F at) {
         } else {
             stop_capture();
             capturing_ = item.id;
+            chosen_key_.reset();
+            shown_modifiers_ = held_modifiers_ = 0;
             if (model_.capturing) model_.capturing(true);
         }
         break;
@@ -1483,9 +1561,12 @@ void SettingsWindow::click(D2D1_POINT_2F at, bool shift) {
             }
         }
     } else if (item.kind == Item::Kind::key) {
-        if (item.clicked && inside(rect(p.control.right - kRemove, p.control.top, p.control.right, p.control.bottom), content)) {
+        if (capturing_ == item.id) {
+            if (chosen_key_ && inside(p.save, content)) save_capture();
+            else if (inside(p.button, content)) stop_capture();
+        } else if (item.clicked && inside(rect(p.control.right - kRemove, p.control.top, p.control.right, p.control.bottom), content)) {
+            const auto remove = item.clicked;  // both of these rebuild the rows
             stop_capture();
-            const auto remove = item.clicked;  // the callback rebuilds the rows
             remove();
             refresh();
         } else if (inside(p.button, content)) {
