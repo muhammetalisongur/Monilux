@@ -134,6 +134,8 @@ add_library(monilux_app OBJECT
     src/ui/flyout.cpp
     src/ui/welcome_window.cpp)
 set_source_files_properties(${GENERATED_DIR}/tray-icons.rc PROPERTIES HEADER_FILE_ONLY ON)
+# Drawn once, before the programs: built in parallel, each would draw them into the same files.
+add_custom_target(monilux_icons DEPENDS ${GENERATED_DIR}/tray-icons.rc)
 configure_file(res/version.h.in ${GENERATED_DIR}/version.h @ONLY)
 target_link_libraries(monilux_app PUBLIC monilux_core avrt bcrypt cfgmgr32 comctl32 comsuppw d2d1 dwmapi dwrite dxva2 hid ole32 oleaut32 powrprof shcore shell32 shlwapi uxtheme version uiautomationcore wbemuuid windowsapp winhttp winmm wtsapi32)
 # The Store program does not contain the part that starts a setup program.
@@ -144,6 +146,7 @@ foreach(program Monilux MoniluxStore)
         ${GENERATED_DIR}/languages.rc
         res/monilux.rc
         res/monilux.manifest)
+    add_dependencies(${program} monilux_icons)
     target_include_directories(${program} PRIVATE ${GENERATED_DIR})
     target_link_libraries(${program} PRIVATE monilux_app)
     target_link_options(${program} PRIVATE "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
