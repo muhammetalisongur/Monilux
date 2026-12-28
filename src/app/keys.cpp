@@ -26,6 +26,7 @@ bool g_down[256]{};
 HHOOK g_capture = nullptr;
 UINT g_captured = 0;
 bool g_eaten[256]{};
+PadShift g_pad;
 unsigned g_choosing = 0, g_windows = 0;  // modifiers held while a key is chosen; which Windows keys
 HHOOK g_mouse = nullptr;
 HHOOK g_capture_mouse = nullptr;
@@ -181,6 +182,7 @@ LRESULT CALLBACK on_capture(int code, WPARAM wparam, LPARAM lparam) {
         const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
         const DWORD code_of = key.vkCode & 0xFF;
         const bool pressed = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
+        if (g_pad.hides(code_of, key.scanCode)) return CallNextHookEx(nullptr, code, wparam, lparam);
         if (is_modifier(code_of)) {
             const unsigned held = modifiers_after(code_of, pressed);
             if (held != g_choosing) PostMessageW(g_target, g_captured, 0, held);
@@ -194,7 +196,8 @@ LRESULT CALLBACK on_capture(int code, WPARAM wparam, LPARAM lparam) {
         if (!is_modifier(code_of) && code_of != 0xE8 && !leaving) {
             if (pressed) {
                 mask_windows_key();
-                if (!g_eaten[code_of]) PostMessageW(g_target, g_captured, key_of(key), modifiers);
+                const KeyBinding real = g_pad.real({modifiers, key_of(key)}, (key.flags & LLKHF_EXTENDED) != 0);
+                if (!g_eaten[code_of]) PostMessageW(g_target, g_captured, real.key, real.modifiers);
                 g_eaten[code_of] = true;
                 return 1;
             }
@@ -211,9 +214,11 @@ LRESULT CALLBACK on_key(int code, WPARAM wparam, LPARAM lparam) {
     if (code == HC_ACTION) {
         const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(lparam);
         const bool pressed = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
+        if (g_pad.hides(key.vkCode, key.scanCode)) return CallNextHookEx(nullptr, code, wparam, lparam);
+        const KeyBinding real = g_pad.real({current_modifiers(), key_of(key)}, (key.flags & LLKHF_EXTENDED) != 0);
         for (int action = 0; action < kActions; ++action) {
-            if (!g_hooked[action] || g_hooked[action]->key != key_of(key)) continue;
-            if (pressed && g_hooked[action]->modifiers == current_modifiers()) {
+            if (!g_hooked[action] || g_hooked[action]->key != real.key) continue;
+            if (pressed && g_hooked[action]->modifiers == real.modifiers) {
                 mask_windows_key();
                 if (g_repeats[action] || !g_down[key.vkCode & 0xFF]) PostMessageW(g_target, g_message, action, 0);
                 g_down[key.vkCode & 0xFF] = true;
@@ -271,11 +276,12 @@ void Keys::apply(bool brightness_keys, const std::vector<KeyJob>& jobs) {
             continue;
         }
         const UINT repeat = jobs[action].repeats ? 0 : MOD_NOREPEAT;
-        if (!RegisterHotKey(window_, kHotKeyBase + action, binding->modifiers | repeat, binding->key)) {
+        if (needs_pad_shift(*binding) || !RegisterHotKey(window_, kHotKeyBase + action, binding->modifiers | repeat, binding->key)) {
             g_hooked[action] = binding;
             need_hook = true;
         }
     }
+    if (need_hook) g_pad = {};
     if (need_hook) g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, on_key, GetModuleHandleW(nullptr), 0);
     if (need_mouse) g_mouse = SetWindowsHookExW(WH_MOUSE_LL, on_mouse, GetModuleHandleW(nullptr), 0);
     listen();
@@ -317,6 +323,7 @@ void Keys::capture(bool on) {
         g_captured = RegisterWindowMessageW(L"Monilux.CapturedKey");
         std::fill(std::begin(g_eaten), std::end(g_eaten), false);
         g_choosing = g_windows = 0;
+        g_pad = {};
         g_capture = SetWindowsHookExW(WH_KEYBOARD_LL, on_capture, GetModuleHandleW(nullptr), 0);
         std::fill(std::begin(g_button_eaten), std::end(g_button_eaten), false);
         g_capture_mouse = SetWindowsHookExW(WH_MOUSE_LL, on_capture_mouse, GetModuleHandleW(nullptr), 0);

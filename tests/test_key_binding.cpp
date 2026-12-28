@@ -25,6 +25,26 @@ TEST_CASE("empty, malformed and out of range text is no binding") {
     }
 }
 
+TEST_CASE("Shift with the numeric pad while Num Lock is on") {
+    constexpr unsigned kLeftShift = 0xA0, kPageUp = 0x21, kPad9 = 0x69;
+    PadShift pad;
+    CHECK_FALSE(pad.hides(kLeftShift, 0x2A));  // a real one
+    CHECK(pad.real({kControl | kShift, kPageUp}, false) == KeyBinding{kControl | kShift, kPageUp});
+    CHECK(pad.hides(kLeftShift, 0x22A));       // taken away before the key
+    CHECK(pad.real({kControl, kPageUp}, false) == KeyBinding{kControl | kShift, kPad9});
+    CHECK(pad.real({kControl, kPageUp}, true) == KeyBinding{kControl, kPageUp});  // Page Up of its own
+    CHECK(pad.real({kControl, 'A'}, false) == KeyBinding{kControl, 'A'});
+    CHECK(pad.hides(kLeftShift, 0x22A));       // given back
+    CHECK(pad.real({kControl | kShift, kPageUp}, false) == KeyBinding{kControl | kShift, kPageUp});
+    CHECK(pad.hides(kLeftShift, 0x22A));
+    CHECK_FALSE(pad.hides(kLeftShift, 0x2A));  // let go for real meanwhile
+    CHECK(pad.real({kControl, kPageUp}, false) == KeyBinding{kControl, kPageUp});
+    CHECK_FALSE(pad.hides(kPageUp, 0x49));
+    CHECK(needs_pad_shift({kShift | kWin, kPad9}));
+    CHECK_FALSE(needs_pad_shift({kWin, kPad9}));
+    CHECK_FALSE(needs_pad_shift({kShift, kPageUp}));
+}
+
 TEST_CASE("Win+L is reserved") {
     CHECK(is_reserved({kWin, 'L'}));
     CHECK_FALSE(is_reserved({kControl, 'L'}));

@@ -26,6 +26,18 @@ struct KeyBinding {
 
 std::optional<KeyBinding> parse_binding(std::string_view text);  // "modifiers,key"
 std::string to_string(const KeyBinding& binding);
+// With Num Lock on, Windows hides a held Shift while a key of the numeric pad is pressed and sends
+// Page Up in place of 9. Told every key event, this gives back what was really pressed.
+class PadShift {
+public:
+    bool hides(unsigned code, unsigned scan);  // a Shift event made up by Windows: to be passed over
+    KeyBinding real(const KeyBinding& seen, bool extended) const;
+
+private:
+    bool hidden_ = false;
+};
+bool needs_pad_shift(const KeyBinding& binding);  // Shift with a key of the numeric pad: no hot key of Windows
+
 bool is_reserved(const KeyBinding& binding);  // Win+L cannot be changed or blocked
 
 }  // namespace monilux

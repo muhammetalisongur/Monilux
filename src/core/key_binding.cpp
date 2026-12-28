@@ -30,6 +30,28 @@ std::string to_string(const KeyBinding& binding) {
     return std::to_string(binding.modifiers) + "," + std::to_string(binding.key);
 }
 
+bool PadShift::hides(unsigned code, unsigned scan) {
+    if (code != 0x10 && code != 0xA0 && code != 0xA1) return false;
+    const bool made_up = (scan & 0x200) != 0;
+    // The made up ones come in pairs: up before the key, down after it.
+    hidden_ = made_up && !hidden_;
+    return made_up;
+}
+
+KeyBinding PadShift::real(const KeyBinding& seen, bool extended) const {
+    if (!hidden_ || extended) return seen;  // the keys beside the pad are the extended ones
+    constexpr struct { unsigned sent, pad; } keys[] = {{0x2D, 0x60}, {0x23, 0x61}, {0x28, 0x62}, {0x22, 0x63}, {0x25, 0x64}, {0x0C, 0x65},
+                                                       {0x27, 0x66}, {0x24, 0x67}, {0x26, 0x68}, {0x21, 0x69}, {0x2E, 0x6E}};
+    for (const auto& key : keys) {
+        if (key.sent == seen.key) return {seen.modifiers | kShift, key.pad};
+    }
+    return seen;
+}
+
+bool needs_pad_shift(const KeyBinding& binding) {
+    return (binding.modifiers & kShift) && ((binding.key >= 0x60 && binding.key <= 0x69) || binding.key == 0x6E);
+}
+
 bool is_reserved(const KeyBinding& binding) { return binding.modifiers == kWin && binding.key == 'L'; }
 
 }  // namespace monilux
