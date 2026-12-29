@@ -1,75 +1,90 @@
-# Monilux
+<p align="center"><img src="docs/images/icon.png" width="96" alt=""></p>
+<h1 align="center">Monilux</h1>
+<p align="center"><strong>Brightness and power for all your monitors, from the Windows notification area.</strong></p>
+<p align="center">
+<a href="https://github.com/muhammetalisongur/Monilux/releases/latest"><img src="https://img.shields.io/github/v/release/muhammetalisongur/Monilux?label=download&color=ff9234" alt="Download the latest release"></a>
+<a href="https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml"><img src="https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue.svg" alt="License: GPL v3"></a>
+</p>
+<p align="center"><a href="https://muhammetalisongur.github.io/Monilux/"><strong>Website, with a panel to try</strong></a></p>
 
-**Brightness and power control for all your monitors, from the Windows notification area.**
-
-[![Build](https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml/badge.svg)](https://github.com/muhammetalisongur/Monilux/actions/workflows/build.yml)
-[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
-
-![The panel: sliders for three monitors, one card opened for contrast, volume and input](docs/images/panel.gif)
+<p align="center"><img src="docs/images/panel.gif" alt="The panel: sliders for three monitors, one card opened for contrast, volume and input"></p>
 
 Monilux is a native C++ and Win32 application for Windows 10 and 11. It needs no .NET runtime or web
-view, uses about 4 MB of memory, and is practically idle in the background.
+view, uses less than 4 MB of memory in the background and waits for events instead of checking at intervals.
 
 ## Download
 
-From the [releases page](https://github.com/muhammetalisongur/Monilux/releases):
+From the [latest release](https://github.com/muhammetalisongur/Monilux/releases/latest):
 
 | File | For |
 |---|---|
 | `Monilux-x.y.z-setup.exe` | Recommended. Installs for the current user without administrator rights and can be removed in Windows Settings. |
 | `Monilux-x.y.z-portable.zip` | Use without installation. Extract the archive and start the program. |
 
-Both packages contain the same program and store their settings in `%APPDATA%\Monilux`. Checksums are
-published in `SHA256SUMS.txt` on the same page. The files are not signed, so Windows may show an
-unknown publisher warning.
+Both contain the same program and store their settings in `%APPDATA%\Monilux`. The files are not signed,
+so Windows may show an unknown publisher warning; checksums are in `SHA256SUMS.txt` on the same page.
 
-External monitors are controlled over DDC/CI. Some monitors require DDC/CI to be enabled in their own
-menu, and some docks and adapters do not support it. Monilux dims such monitors by software instead.
+External monitors are controlled over DDC/CI. Some need it enabled in their own menu, and some docks and
+adapters do not support it. Monilux dims such monitors by software instead.
 
 ## Features
 
-**Brightness**
-- Separate sliders for each monitor and built-in display, or a shared slider for all or selected monitors.
-- Mouse wheel control over the tray icon and custom keyboard shortcuts.
-- Contrast and input selection on supported monitors.
+### Monitors
+
+- A slider for each monitor and built-in display, or a shared one for all or selected monitors.
+- Contrast, speaker volume, mute and input source on monitors that support them.
 - Extra dimming below the monitor's minimum, also for monitors without DDC/CI.
-- A minimum and maximum level for each monitor, brightness matching across different monitors, and undo for the last change.
+- A minimum and maximum level for each monitor, brightness matching between different monitors, and undo for the last change.
+- Sound output moved to a monitor with one click, or played on all monitors at once.
 
-**Sound**
-- Speaker volume and mute for each monitor with speakers.
-- Sound output moved to a monitor with one click.
-- The same sound on all monitors at once, with a shared volume and a volume for each monitor. Off by default.
+![The Monitors page with one monitor opened: brightness, extra dimming, contrast, speaker volume and input source](docs/images/settings-monitors.png)
 
-![The Monitors page: a card for each monitor, brightness matching and sound on all monitors](docs/images/settings-monitors.png)
+### Day and night
 
-**Automation**
-- A list of times with a brightness each, by the clock or, with a location, by sunrise and sunset.
-- Times for every day, workdays or weekends, with gradual transitions.
-- Night light through Windows or the colours of the monitors, with automatic light and dark theme.
-- Wallpapers for the light and dark theme, also one with a layout of its own for each monitor: Windows pictures, drawn landscapes, skies and waves, gradients, solid colours, your own pictures or a slideshow.
-- Accent colour, automatic or manual, and mouse pointer for each theme, with conditions for when the theme may change.
-- Idle dimming that respects video playback, calls and full-screen applications.
+- A list of times with a brightness each, by the clock or by sunrise and sunset, for every day, workdays or weekends, with gradual transitions.
+- Night light through Windows or the colours of the monitors: switched by hand or at the times you set.
+- Automatic light and dark theme, each with its own wallpaper, accent colour and mouse pointer, and conditions for when it may change.
 - Ambient light adjustment on computers with a light sensor.
 
-![The Day and night page: the location and the times with their brightness](docs/images/settings-day.png)
+![The Day and night page: the times with their brightness, the night light and the theme](docs/images/settings-day.png)
 
-**Profiles**
-- Brightness, contrast, volume, input and power state stored for each monitor.
-- Applied from the panel, a shortcut or the command line, for a set time or until changed.
+### Profiles
+
+- Brightness, contrast, volume, input, power state, night light and theme under one name.
+- Applied from the panel, with a key or from the command line, for a set time or until changed.
 - Applied automatically for programs and games, on battery power, or when specific monitors are connected.
 
-**Comfort**
+![The Profiles page with one profile opened: its brightness for each monitor, night light and duration](docs/images/settings-profiles.png)
+
+### Keys
+
+- Keys of your own for brightness, power, focus mode, profiles, night light and theme, or for several actions at once.
+- Choose which monitors the power key turns off, and the step of the keys and of the mouse wheel.
+- The brightness keys of the keyboard work for external monitors, and the mouse wheel works over the tray icon.
+
+![The Keys page: shortcuts for brightness and power, with the monitors the power key turns off](docs/images/settings-keys.png)
+
+### Comfort
+
 - Focus mode: the screen of the window in use stays bright and the others are dimmed.
 - Presentation mode: a bright screen that stays on without reminders, then everything as it was.
+- Idle dimming that respects video playback, calls and full-screen applications.
 - Break reminders with a choice of sounds.
 - An option to keep the screen on for a set time, always, or while chosen programs run.
 - Selected monitors turn off when the computer is locked and on when it is unlocked.
 - Screen cleaning mode with black screens and a locked keyboard.
 
-![The General page: keep the screen on, dim when idle, focus mode, presentation mode and break reminder](docs/images/settings-general.png)
+![The General page: tray icon, comfort features, and export, import and reset of the settings](docs/images/settings-general.png)
 
-New versions can be installed from within the program. Every feature and every element of the panel and
-menu can be disabled individually. Monilux supports keyboard navigation and screen readers, and is
+### Only what you use
+
+Every feature, and every element of the panel and the menu, can be turned off by itself. What is off is
+hidden and does not run in the background.
+
+![The Features page: the parts of the panel, the menu and each page, with how many of them are on](docs/images/settings-features.png)
+
+Monilux supports keyboard navigation and screen readers, updates itself from within the program, and is
 available in English, Turkish, German, French, Spanish, Portuguese (Brazil), Russian, Japanese, Chinese
 (Simplified), Hindi and Arabic.
 
@@ -82,8 +97,7 @@ available in English, Turkish, German, French, Spanish, Portuguese (Brazil), Rus
 | After the panel was closed | 4.9 MB | below 1 % |
 
 Private memory and the share of one processor core, measured on Windows 11 with three monitors on
-28 December 2026. In the background Monilux waits for events instead of checking at intervals.
-Measure it yourself with `tools\measure.ps1`.
+28 December 2026. Measure it yourself with `tools\measure.ps1`.
 
 ## Command line
 
@@ -118,9 +132,16 @@ Monilux does not collect personal data. It connects to the internet only to sear
 request, to check GitHub once a day for a new version (optional), and to download an update when you select
 "Update". Sound played on several monitors is not recorded. For details, see the [privacy policy](docs/privacy.md).
 
+## Contributing and support
+
+Bug reports, ideas and translations are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security
+problems as described in [SECURITY.md](SECURITY.md). If Monilux is useful to you, you can
+[sponsor it](https://github.com/sponsors/muhammetalisongur).
+
 ## License
 
 Copyright (c) 2026 Muhammet Ali Songur
 
 Monilux is free software under the [GNU General Public License](LICENSE), version 3 or (at your option) any
-later version. It comes without any warranty. Version 1.0.0 was released under the MIT License.
+later version. It comes without any warranty. Copies of 1.0.0 downloaded before 29 December 2026 were
+released under the MIT License.
