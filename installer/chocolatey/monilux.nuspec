@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>monilux</id>
+    <version>1.0.1</version>
+    <title>Monilux</title>
+    <authors>Muhammet Ali Songur</authors>
+    <owners>muhammetalisongur</owners>
+    <projectUrl>https://muhammetalisongur.github.io/Monilux/</projectUrl>
+    <projectSourceUrl>https://github.com/muhammetalisongur/Monilux</projectSourceUrl>
+    <packageSourceUrl>https://github.com/muhammetalisongur/Monilux/tree/main/installer/chocolatey</packageSourceUrl>
+    <bugTrackerUrl>https://github.com/muhammetalisongur/Monilux/issues</bugTrackerUrl>
+    <licenseUrl>https://github.com/muhammetalisongur/Monilux/blob/v1.0.1/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <iconUrl>https://cdn.jsdelivr.net/gh/muhammetalisongur/Monilux@v1.0.1/docs/images/icon.png</iconUrl>
+    <releaseNotes>https://github.com/muhammetalisongur/Monilux/releases/tag/v1.0.1</releaseNotes>
+    <tags>monilux brightness monitor ddc-ci dimmer night-light dark-mode multi-monitor tray foss</tags>
+    <summary>Brightness and power for all your monitors, from the Windows notification area.</summary>
+    <description><![CDATA[
+Monilux sets the brightness of external monitors over DDC/CI and of built-in displays, with sliders, the mouse wheel or your own keys.
+
+## Features
+
+- Contrast, speaker volume and input on monitors that support them, and dimming for monitors without DDC/CI.
+- Brightness by the sun or the clock, night light, and the light or dark theme.
+- Profiles for programs, games, battery power or sets of monitors.
+- Focus mode and dimming when you are away.
+- Eleven languages.
+
+## Notes
+
+- Windows 10 version 1809 or later, 64-bit.
+- Monilux is installed for the user who runs Chocolatey. Settings are kept when it is uninstalled.
+- Start Monilux from the Start menu after installing or upgrading.
+]]></description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
