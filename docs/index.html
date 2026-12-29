@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monilux – brightness and power for all your monitors</title>
+<meta name="description" content="A small, free Windows app that sets the brightness of every monitor from the notification area, follows the day and turns screens off. Open source, native C++.">
+<meta name="theme-color" content="#17132b">
+<link rel="canonical" href="https://muhammetalisongur.github.io/Monilux/">
+<link rel="icon" type="image/png" href="images/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Monilux – brightness and power for all your monitors">
+<meta property="og:description" content="Free and open source for Windows 10 and 11. Under 4 MB of memory.">
+<meta property="og:url" content="https://muhammetalisongur.github.io/Monilux/">
+<meta property="og:image" content="https://muhammetalisongur.github.io/Monilux/images/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add("js")</script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="top">
+  <a class="brand" href="#"><img src="images/icon.png" width="32" height="32" alt="">Monilux</a>
+  <nav aria-label="Page">
+    <a href="#day">A day</a>
+    <a href="#features">Features</a>
+    <a href="#questions">Questions</a>
+    <a href="https://github.com/muhammetalisongur/Monilux">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="sky" aria-label="Introduction">
+  <div class="stars" aria-hidden="true"></div>
+  <div class="sun" aria-hidden="true"></div>
+  <svg class="hills" viewBox="0 0 1440 320" preserveAspectRatio="none" aria-hidden="true">
+    <path class="far" d="M0 170C180 90 320 120 480 165s300 40 460-20 330-70 500 10v165H0z"/>
+    <path class="near" d="M0 235c200-60 380-40 560 0s360 40 520 0 260-40 360-15v100H0z"/>
+  </svg>
+
+  <div class="intro">
+    <h1>Every monitor, as bright as you like</h1>
+    <p>Monilux sets brightness and power of all your monitors from the Windows notification area. No more buttons behind the screen.</p>
+    <p class="actions">
+      <a class="button main" href="https://github.com/muhammetalisongur/Monilux/releases/download/v1.0.0/Monilux-1.0.0-setup.exe">Download for Windows</a>
+      <a class="button" href="https://github.com/muhammetalisongur/Monilux">Source code</a>
+    </p>
+    <p class="small">Free and open source &middot; Windows 10 and 11, 64-bit &middot; 0.9 MB</p>
+  </div>
+
+  <svg width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="g-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4c6fd6"/><stop offset=".55" stop-color="#f3a27a"/><stop offset="1" stop-color="#ffd9a0"/></linearGradient>
+      <symbol id="view" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice">
+        <rect width="320" height="180" fill="url(#g-sky)"/>
+        <circle cx="212" cy="92" r="20" fill="#fff3d6"/>
+        <path d="M0 118l52-40 40 30 46-46 62 58 40-26 80 48v38H0z" fill="#7a5aa8"/>
+        <path d="M0 146c60-26 110-18 160-4s110 12 160-8v46H0z" fill="#3f2f6b"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div class="desk" role="group" aria-label="Try it: three monitors and the panel of Monilux">
+    <div class="screens" aria-hidden="true">
+      <div class="screen"><div class="glass"><svg><use href="#view"/></svg></div></div>
+      <div class="screen wide"><div class="glass"><svg><use href="#view"/></svg></div></div>
+      <div class="screen"><div class="glass"><svg><use href="#view"/></svg></div></div>
+    </div>
+    <div class="panel">
+      <div class="row"><label for="m0">Left monitor</label><output for="m0">84%</output><input id="m0" type="range" min="0" max="100" value="84"></div>
+      <div class="row"><label for="m1">Main monitor</label><output for="m1">84%</output><input id="m1" type="range" min="0" max="100" value="84"></div>
+      <div class="row"><label for="m2">Right monitor</label><output for="m2">84%</output><input id="m2" type="range" min="0" max="100" value="84"></div>
+      <div class="chips">
+        <button type="button" data-profile="80,85,80,0">Work</button>
+        <button type="button" data-profile="6,42,6,0">Movie</button>
+        <button type="button" data-profile="18,24,18,1">Reading</button>
+      </div>
+      <div class="tools">
+        <button type="button" id="link" aria-pressed="false">Move together</button>
+        <button type="button" id="warm" aria-pressed="false">Night light</button>
+        <button type="button" id="off" aria-pressed="false">Screens off</button>
+      </div>
+      <p class="hint">Go on, move a slider.</p>
+    </div>
+  </div>
+</section>
+
+<section class="facts" aria-label="In numbers">
+  <dl>
+    <div><dt>Memory in the background</dt><dd>3.6 MB</dd></div>
+    <div><dt>Processor in the background</dt><dd>below 0.1%</dd></div>
+    <div><dt>Languages</dt><dd>11</dd></div>
+    <div><dt>Data collected</dt><dd>none</dd></div>
+  </dl>
+  <p class="small">Private memory and share of one core, measured on Windows 11 with three monitors on 28 December 2026.</p>
+</section>
+
+<section class="day" id="day">
+  <div class="words reveal">
+    <h2>Your screens follow the day</h2>
+    <p>Give a time and a brightness, by the clock or by sunrise and sunset. Night light, the Windows theme and the wallpaper can change along with it.</p>
+  </div>
+  <div class="clock reveal">
+    <div class="now"><strong id="hour">12:00</strong><span id="state">Brightness 80%, light theme</span></div>
+    <svg viewBox="0 0 960 220" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="g-day" x1="0" x2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset=".29" stop-color="#8b5cf6"/><stop offset=".36" stop-color="#ff9234"/><stop offset=".75" stop-color="#ff9234"/><stop offset=".84" stop-color="#8b5cf6"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+      </defs>
+      <path class="area" d="M0 176H260C300 176 300 44 340 44H700C750 44 750 176 800 176H960V220H0z"/>
+      <path class="line" d="M0 176H260C300 176 300 44 340 44H700C750 44 750 176 800 176H960"/>
+    </svg>
+    <span class="dot" id="dot" aria-hidden="true"></span>
+    <input id="time" type="range" min="0" max="1439" step="5" value="720" aria-label="Time of day">
+    <div class="ticks" aria-hidden="true"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+  </div>
+</section>
+
+<section class="features" id="features">
+  <article class="reveal">
+    <div><h2>One card for each monitor</h2>
+    <p>Brightness, contrast, speaker volume and input source, without the monitor's own menu. Monilux speaks DDC/CI, the control channel most external monitors have, and dims those without it by software.</p>
+    <p>Different monitors can be matched, so the same percentage looks the same on each.</p></div>
+    <img src="images/settings-monitors.png" width="996" height="933" loading="lazy" alt="The Monitors page with one monitor opened: brightness, contrast, speaker volume and input source">
+  </article>
+  <article class="reveal">
+    <div><h2>Keys that do what you want</h2>
+    <p>Assign any combination to brightness, power, focus mode or a chain of actions. Choose which monitors the power key turns off, and how far one press goes.</p>
+    <p>The mouse wheel over the tray icon works too.</p></div>
+    <img src="images/settings-keys.png" width="996" height="933" loading="lazy" alt="The Keys page: shortcuts for brightness and power, with the monitors the power key turns off">
+  </article>
+  <article class="reveal">
+    <div><h2>Profiles for what you are doing</h2>
+    <p>Keep brightness, contrast, volume, input and power of every monitor under one name. Apply it with a click, or let a game, battery power or the connected monitors do it.</p></div>
+    <img src="images/settings-profiles.png" width="996" height="933" loading="lazy" alt="The Profiles page with the profile Movie night opened: its brightness for each monitor, night light and duration">
+  </article>
+  <div class="more reveal">
+    <h2>And when you need them</h2>
+    <ul>
+      <li><strong>Focus mode</strong> dims every screen except the one you work on.</li>
+      <li><strong>Presentation mode</strong> keeps the screen bright, on and quiet.</li>
+      <li><strong>Idle dimming</strong> waits for videos and calls.</li>
+      <li><strong>Break reminders</strong> for your eyes.</li>
+      <li><strong>Sound on all monitors</strong> at once.</li>
+      <li><strong>Screen cleaning</strong> with black screens and a locked keyboard.</li>
+      <li><strong>Command line</strong> for scripts and macro keypads.</li>
+      <li><strong>Everything can be turned off</strong> that you do not use.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="get" id="download">
+  <h2>Get Monilux 1.0.0</h2>
+  <div class="files">
+    <a href="https://github.com/muhammetalisongur/Monilux/releases/download/v1.0.0/Monilux-1.0.0-setup.exe"><strong>Installer</strong><span>For most people. No administrator rights needed.</span></a>
+    <a href="https://github.com/muhammetalisongur/Monilux/releases/download/v1.0.0/Monilux-1.0.0-portable.zip"><strong>Portable</strong><span>Unpack and start, nothing is installed.</span></a>
+  </div>
+  <p class="small">The files are not signed yet, so Windows may warn about an unknown publisher. They are built by GitHub from the public source; compare them with the <a href="https://github.com/muhammetalisongur/Monilux/releases/tag/v1.0.0">published checksums</a>.</p>
+</section>
+
+<section class="questions" id="questions">
+  <h2>Questions</h2>
+  <details><summary>Will it work with my monitor?</summary><p>Most external monitors support DDC/CI; some need it enabled in their own menu, and some docks and adapters do not pass it on. Monilux dims those by software instead. Built-in laptop displays work as well.</p></details>
+  <details><summary>Does it run on Windows 10?</summary><p>It is made for 64-bit Windows 10 and 11. So far it has been tried on Windows 11 only; reports from Windows 10 are welcome.</p></details>
+  <details><summary>Does it send anything?</summary><p>No accounts, no statistics. It goes online only to look for a new version (you can turn that off), to download an update you asked for, and to search for a city you type. The <a href="https://github.com/muhammetalisongur/Monilux/blob/main/docs/privacy.md">privacy policy</a> has the details.</p></details>
+  <details><summary>What does it cost?</summary><p>Nothing. Monilux is free software under the GNU GPL, version 3 or later. If you like it, you can <a href="https://github.com/sponsors/muhammetalisongur">sponsor it</a>.</p></details>
+</section>
+</main>
+
+<footer>
+  <p>&copy; 2026 Muhammet Ali Songur</p>
+  <p><a href="https://github.com/muhammetalisongur/Monilux">GitHub</a> <a href="https://github.com/muhammetalisongur/Monilux/issues">Report a problem</a> <a href="https://github.com/muhammetalisongur/Monilux/blob/main/docs/privacy.md">Privacy</a> <a href="https://github.com/sponsors/muhammetalisongur">Sponsor</a></p>
+</footer>
+</body>
+</html>
