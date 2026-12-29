@@ -14,7 +14,10 @@ TEST_CASE("every feature is listed once, with a key of its own") {
         keys.insert(info.key);
         found.insert(info.feature);
         CHECK(&feature_info(info.feature) == &info);
-        CHECK((info.icon != 0) == (info.group == FeatureGroup::application));
+        CHECK((info.icon != 0) == (info.group != FeatureGroup::panel && info.group != FeatureGroup::menu));
+    }
+    for (const FeatureInfo& info : all_features()) {  // on a card with what it belongs to
+        if (info.parent && info.icon) CHECK(info.group == feature_info(*info.parent).group);
     }
     CHECK(keys.size() == all_features().size());
     CHECK(found.size() == static_cast<std::size_t>(Feature::menu_profiles) + 1);

@@ -22,7 +22,8 @@ enum class Feature {
     menu_night, menu_pause, menu_focus, menu_present, menu_cleaning, menu_awake, menu_refresh, menu_profiles,
 };
 
-enum class FeatureGroup { application, panel, menu };
+// The parts of the application by the page they are found on, then what the panel and the menu show.
+enum class FeatureGroup { monitors, day, profiles, keys, comfort, panel, menu };
 
 struct FeatureInfo {
     Feature feature;

@@ -34,10 +34,10 @@ void Controller::features_page(std::vector<Item>& items) {
         items.push_back(item);
     };
 
-    // What can be seen where: a card for each, with how many of its parts are on.
+    // A card for each place, with how many of its parts are on.
     // Dragging the cards is chosen beside the order of the monitors.
     const auto listed = [this](const FeatureInfo& info, FeatureGroup group) {
-        return info.group == group && info.feature != Feature::panel_order && (!info.parent || has(*info.parent));
+        return info.group == group && info.feature != Feature::panel_order && (!info.parent || has(*info.parent)) && feature_possible(info.feature);
     };
     const auto parts = [&](FeatureGroup group, const wchar_t* id, const char* label, wchar_t icon) {
         int all = 0, on = 0;
@@ -46,7 +46,9 @@ void Controller::features_page(std::vector<Item>& items) {
             ++all;
             on += has(info.feature);
         }
-        if (!section(items, id, tr(label), std::to_wstring(on) + L" / " + std::to_wstring(all) + L" " + tr("parts_shown"), icon)) return;
+        const bool shown = group == FeatureGroup::panel || group == FeatureGroup::menu;
+        const std::wstring count = std::to_wstring(on) + L" / " + std::to_wstring(all) + (shown ? L" " + tr("parts_shown") : L"");
+        if (!section(items, id, tr(label), count, icon)) return;
         const std::size_t from = items.size();
         for (const FeatureInfo& info : all_features()) {
             if (listed(info, group)) items.push_back(row(info));
@@ -54,13 +56,16 @@ void Controller::features_page(std::vector<Item>& items) {
         join(items, from);
     };
     heading(L"h.visible", "features_visible");
-    parts(FeatureGroup::panel, L"fold.panel", "panel_parts", L'\uE7F4');
+    parts(FeatureGroup::panel, L"fold.panel", "panel_parts", L'\uE9E9');
     parts(FeatureGroup::menu, L"fold.menu", "menu_parts", L'\uE700');
 
+    // In the order and with the names and pictures of the pages.
     heading(L"h.parts", "features_parts");
-    for (const FeatureInfo& info : all_features()) {
-        if (info.group == FeatureGroup::application && (!info.parent || has(*info.parent)) && feature_possible(info.feature)) items.push_back(row(info));
-    }
+    parts(FeatureGroup::monitors, L"fold.parts.monitors", "page_monitors", L'\uE7F4');
+    parts(FeatureGroup::day, L"fold.parts.day", "day_night", L'\uE706');
+    parts(FeatureGroup::profiles, L"fold.parts.profiles", "page_profiles", L'\uE734');
+    parts(FeatureGroup::keys, L"fold.parts.keys", "page_keys", L'\uE765');
+    parts(FeatureGroup::comfort, L"fold.parts.comfort", "comfort", L'\uE713');
 }
 
 // What was turned off lets go of everything it holds; what was turned on starts at once.
