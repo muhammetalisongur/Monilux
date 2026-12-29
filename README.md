@@ -22,8 +22,8 @@ From the [latest release](https://github.com/muhammetalisongur/Monilux/releases/
 | `Monilux-x.y.z-setup.exe` | Recommended. Installs for the current user without administrator rights and can be removed in Windows Settings. |
 | `Monilux-x.y.z-portable.zip` | Use without installation. Extract the archive and start the program. |
 
-Both contain the same program and store their settings in `%APPDATA%\Monilux`. The files are not signed,
-so Windows may show an unknown publisher warning; checksums are in `SHA256SUMS.txt` on the same page.
+Both contain the same program and store their settings in `%APPDATA%\Monilux`. Checksums are
+in `SHA256SUMS.txt` on the same page.
 
 External monitors are controlled over DDC/CI. Some need it enabled in their own menu, and some docks and
 adapters do not support it. Monilux dims such monitors by software instead.
@@ -92,12 +92,12 @@ available in English, Turkish, German, French, Spanish, Portuguese (Brazil), Rus
 
 | State | Memory | Processor |
 |---|---|---|
-| In the background | 3.6 MB | below 0.1 % |
-| Panel open | 13.4 MB | below 0.1 % |
-| After the panel was closed | 4.9 MB | below 1 % |
+| In the background | 3.2 MB | below 0.1 % |
+| Panel open | 10.3 MB | below 0.1 % |
+| After the panel was closed | 4.5 MB | below 0.1 % |
 
 Private memory and the share of one processor core, measured on Windows 11 with three monitors on
-28 December 2026. Measure it yourself with `tools\measure.ps1`.
+29 December 2026. Measure it yourself with `tools\measure.ps1`.
 
 ## Command line
 
@@ -124,7 +124,7 @@ ctest --preset release
 ```
 
 The resulting program, `build\Release\Monilux.exe`, has no runtime dependencies. To create the installer
-and the portable archive, run `tools\package.ps1 -Version 1.0.0`, which requires [NSIS](https://nsis.sourceforge.io).
+and the portable archive, run `tools\package.ps1 -Version 1.0.1`, which requires [NSIS](https://nsis.sourceforge.io).
 
 ## Privacy
 
@@ -143,5 +143,4 @@ problems as described in [SECURITY.md](SECURITY.md). If Monilux is useful to you
 Copyright (c) 2026 Muhammet Ali Songur
 
 Monilux is free software under the [GNU General Public License](LICENSE), version 3 or (at your option) any
-later version. It comes without any warranty. Copies of 1.0.0 downloaded before 29 December 2026 were
-released under the MIT License.
+later version. It comes without any warranty.
