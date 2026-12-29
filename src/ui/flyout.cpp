@@ -524,10 +524,11 @@ void Flyout::draw_row(int index, std::uint64_t now) {
             r.bottom += lift;
             const int control = pair_control(index);
             const bool marked = row.data.pair == FlyoutRow::Pair::marked, joined = row.data.pair == FlyoutRow::Pair::joined;
-            if (marked) canvas_.fill(r, 7, colors.high);
+            const bool lit = marked || joined;
+            if (lit) canvas_.fill(r, 7, hovered_ == control ? colors.sun : colors.high);
             else if (hovered_ == control) canvas_.fill(r, 7, colors.hover);
             canvas_.glyph(kLinkGlyph[0], {(r.left + r.right) / 2, (r.top + r.bottom) / 2}, 14,
-                          marked ? D2D1::ColorF(0x1B1B1F) : joined ? colors.high : colors.secondary);
+                          lit ? D2D1::ColorF(0x1B1B1F) : colors.secondary);
             if (focus_ == control) canvas_.outline(r, 7, colors.text);
         }
         if (row.data.expandable) {

@@ -38,6 +38,7 @@ std::string export_settings(Settings settings) {
     settings.set("night", "warm", "");
     for (const char* section : {"wallpaper", "accent", "pointers"}) settings.set(section, "before", "");
     for (const char* section : {"accent", "pointers"}) settings.set(section, "applied", "");
+    settings.set("night", "skip", "");
     settings.set("theme", "skip", "");
     settings.set("wallpaper", "recent", "");
     if (!settings.get("wallpaper", "applied").empty()) settings.set("wallpaper", "applied", "again");

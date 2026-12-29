@@ -16,6 +16,7 @@
 #include "platform/sound_share.h"
 #include "platform/sound_watch.h"
 #include "core/awake.h"
+#include "core/clock_schedule.h"
 #include "core/command.h"
 #include "core/features.h"
 #include "core/monitor_prefs.h"
@@ -108,6 +109,7 @@ private:
     bool can_group() const;
     FlyoutRow::Pair pair_state(const MonitorState& monitor) const;
     void pair_monitor(const std::wstring& id);  // its button in the panel
+    void link_when_all();
     FlyoutRow group_row(const std::vector<const MonitorState*>& members) const;
     void slider_rows(std::vector<Item>& items);
     // controller_attached.cpp
@@ -422,6 +424,9 @@ private:
     void toggle_theme();
     bool night_follows() const;
     void skip_tonight();
+    NightSkip night_skip() const;
+    bool night_skipped() const;
+    void skip_night(bool skip);
     void toggle_night();
     std::int64_t apply_brightness();
     void choose_place(const Place& place);

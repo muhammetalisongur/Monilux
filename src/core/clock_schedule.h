@@ -30,4 +30,12 @@ struct ClockState {
 // `second_of_day` is local time. Empty when there are no times.
 std::optional<ClockState> clock_state(const std::vector<int>& times, int second_of_day);
 
+// One night left out. Chosen by day it is the coming one, so it is over in the morning after that night
+// and not at once; a day later at the latest, when the computer was off meanwhile.
+struct NightSkip {
+    std::int64_t since = 0;  // when it was chosen, 0 for not
+    bool in_force(std::int64_t now) const { return since > 0 && now - since < 24 * 3600; }
+    bool over(std::int64_t now, bool night, bool was_night) const { return since != 0 && (!in_force(now) || (!night && was_night)); }
+};
+
 }  // namespace monilux

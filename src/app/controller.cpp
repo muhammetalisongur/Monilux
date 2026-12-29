@@ -337,7 +337,11 @@ int Controller::linked_level() const {
 }
 
 std::vector<FlyoutRow> Controller::rows() const {
-    if (linked_ && !state_.monitors.empty()) return {{tr("all_monitors"), linked_level()}};
+    if (linked_ && !state_.monitors.empty()) {
+        FlyoutRow all{tr("all_monitors"), linked_level()};
+        if (can_group()) all.pair = FlyoutRow::Pair::joined;  // parts them where they were joined
+        return {all};
+    }
     std::vector<FlyoutRow> result;
     const bool contrasts = has(Feature::panel_contrast), volumes = has(Feature::panel_volume);
     const bool inputs = has(Feature::panel_input), power = has(Feature::panel_power);
@@ -733,7 +737,7 @@ void Controller::show_menu(POINT at) {
     AppendMenuW(menu, MF_STRING, kCommandOpen, tr("open").c_str());
     AppendMenuW(menu, MF_STRING, kCommandSettings, tr("settings").c_str());
     if (has(Feature::menu_night) && night_follows()) {
-        const UINT checked = settings_.get_int("night", "skip", 0) ? MF_CHECKED : MF_UNCHECKED;
+        const UINT checked = night_skipped() ? MF_CHECKED : MF_UNCHECKED;
         AppendMenuW(menu, MF_STRING | checked, kCommandSkipNight, tr("not_tonight").c_str());
     }
     if (has(Feature::menu_pause) && schedule_on()) {

@@ -64,9 +64,9 @@ std::int64_t Controller::apply_appearance() {
     sync_warmth();
     if (nights && !locked_) {
         const std::string phase = nights->night ? "night" : "day";
-        if (!nights->night && settings_.get_int("night", "skip", 0)) store("night", "skip", "0");
+        if (night_skip().over(unix_now(), nights->night, settings_.get("night", "applied") == "night")) skip_night(false);
         if (night_follows() && settings_.get("night", "applied") != phase) {
-            if (switch_night(nights->night && !settings_.get_int("night", "skip", 0))) store("night", "applied", phase);
+            if (switch_night(nights->night && !night_skipped())) store("night", "applied", phase);
         }
     }
     const std::int64_t again = apply_theme(themes);
@@ -155,15 +155,21 @@ void Controller::toggle_night() {
     if (!switch_night(!on)) return;
     night_button_ = true;
     const auto now = day_night("daynight");
-    if (night_follows() && now && now->night) store("night", "skip", on ? "1" : "0");
+    if (night_follows() && now && now->night) skip_night(on);
     flyout_.update(rows(), linked_);
     settings_window_.refresh();
 }
 
+NightSkip Controller::night_skip() const { return {std::atoll(settings_.get("night", "skip").c_str())}; }
+
+bool Controller::night_skipped() const { return night_skip().in_force(unix_now()); }
+
+void Controller::skip_night(bool skip) { store("night", "skip", skip ? std::to_string(unix_now()) : "0"); }
+
 void Controller::skip_tonight() {
-    const bool skip = settings_.get_int("night", "skip", 0) == 0;
-    store("night", "skip", skip ? "1" : "0");
-    store("night", "applied", "");
+    skip_night(!night_skipped());
+    // By day it is about the coming night: the light stays as it is.
+    if (const auto now = day_night("daynight"); now && now->night) store("night", "applied", "");
     run_schedule();
     settings_window_.refresh();
 }
@@ -355,7 +361,7 @@ void Controller::night_rows(std::vector<Item>& items) {
         follow.on = night_follows();
         follow.toggled = [this, again](bool on) {
             store("night", "follow", on ? "1" : "0");
-            store("night", "skip", "0");
+            skip_night(false);
             again();  // turned off, the light stays as it is: the switch above is for that
         };
         items.push_back(follow);
@@ -363,7 +369,7 @@ void Controller::night_rows(std::vector<Item>& items) {
             Item skip = make(Item::Kind::toggle, L"night.skip", tr("not_tonight"));
             skip.detail = tr("not_tonight_detail");
             skip.joined = true;
-            skip.on = settings_.get_int("night", "skip", 0) != 0;
+            skip.on = night_skipped();
             skip.toggled = [this](bool) { skip_tonight(); };
             items.push_back(skip);
             day_time_rows(items, "daynight");

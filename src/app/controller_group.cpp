@@ -63,7 +63,9 @@ void Controller::pair_monitor(const std::wstring& id) {
     }
     const auto members = group();
     const bool member = std::any_of(members.begin(), members.end(), [&](const auto* found) { return found->id == id; });
-    if (id == kGroupRow || (member && members.size() < 3)) {
+    if (linked_ || id == kGroupRow || (member && members.size() < 3)) {
+        linked_ = false;
+        settings_.set("flyout", "linked", "0");
         for (const MonitorState& monitor : state_.monitors) put(monitor.id, false);
         std::erase(expanded_, kGroupRow);
     } else if (member) {
@@ -79,9 +81,20 @@ void Controller::pair_monitor(const std::wstring& id) {
         expanded_.clear();
     }
     pair_first_.clear();
+    link_when_all();
     save_settings(settings_);
     flyout_.update(rows(), linked_);
     settings_window_.refresh();
+}
+
+// Every monitor in the group is the one slider for all. A hidden one would move along unseen: then it stays a group.
+void Controller::link_when_all() {
+    if (linked_ || state_.monitors.size() < 2 || group().size() != state_.monitors.size()) return;
+    for (const MonitorState& monitor : state_.monitors) settings_.set(monitor_section(monitor.id), "together", "");
+    std::erase(expanded_, kGroupRow);
+    linked_ = true;
+    settings_.set("flyout", "linked", "1");
+    settings_.set("flyout", "grouped", "");
 }
 
 // One slider for each monitor, for all of them, or for the chosen ones.
@@ -118,7 +131,10 @@ void Controller::slider_rows(std::vector<Item>& items) {
         chosen += item.on;
         item.toggled = [this, id = monitor.id](bool on) {
             store(monitor_section(id), "together", on ? "1" : "");
+            link_when_all();
+            if (linked_) save_settings(settings_);
             flyout_.update(rows(), linked_);
+            if (linked_) settings_window_.refresh();
         };
         items.push_back(item);
     }

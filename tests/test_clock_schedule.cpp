@@ -67,3 +67,18 @@ TEST_CASE("a time is picked column by column") {
         }
     }
 }
+
+TEST_CASE("a night left out by day counts until the morning after it") {
+    constexpr std::int64_t noon = 1'800'000'000, hour = 3600;
+    const NightSkip skip{noon};
+    CHECK_FALSE(skip.over(noon, false, false));  // chosen by day it stays
+    CHECK(skip.in_force(noon + 8 * hour));       // the evening comes
+    CHECK_FALSE(skip.over(noon + 8 * hour, true, false));
+    CHECK_FALSE(skip.over(noon + 12 * hour, true, true));
+    CHECK(skip.over(noon + 19 * hour, false, true));  // the morning after
+    // The computer was off all night: the next evening is not left out as well.
+    CHECK(skip.over(noon + 24 * hour, false, false));
+    CHECK_FALSE(skip.in_force(noon + 24 * hour));
+    CHECK_FALSE(NightSkip{}.over(noon, false, true));
+    CHECK_FALSE(NightSkip{}.in_force(noon));
+}
