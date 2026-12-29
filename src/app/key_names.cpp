@@ -42,14 +42,17 @@ std::wstring binding_name(const KeyBinding& binding) {
         {VK_BROWSER_STOP, L"Stop"}, {VK_BROWSER_FAVORITES, L"Favorites"}, {VK_VOLUME_MUTE, L"Mute"},
         {VK_VOLUME_DOWN, L"Volume down"}, {VK_VOLUME_UP, L"Volume up"}, {VK_MEDIA_NEXT_TRACK, L"Next track"},
         {VK_MEDIA_PREV_TRACK, L"Previous track"}, {VK_MEDIA_STOP, L"Stop media"}, {VK_LAUNCH_APP1, L"This PC"},
-        {VK_LAUNCH_MEDIA_SELECT, L"Media player"}, {VK_SLEEP, L"Sleep"}, {VK_APPS, L"Menu"},
+        {VK_LAUNCH_MEDIA_SELECT, L"Media player"}, {VK_SLEEP, L"Sleep"}, {VK_APPS, L"Menu"}, {VK_CLEAR, L"Clear"},
     };
     for (const auto& entry : special) {
         if (entry.key == binding.key) return name + entry.name;
     }
     const UINT scan = MapVirtualKeyW(binding.key, MAPVK_VK_TO_VSC_EX);
     wchar_t text[64]{};
-    const LONG code = static_cast<LONG>(((scan & 0xFF) << 16) | ((scan & 0xE000) ? (1 << 24) : 0));
+    // Home, the arrows and their like share a place on the keyboard with the digits of the numeric pad,
+    // and Windows would give the name of those.
+    const bool moves = (binding.key >= VK_PRIOR && binding.key <= VK_DOWN) || binding.key == VK_INSERT || binding.key == VK_DELETE;
+    const LONG code = static_cast<LONG>(((scan & 0xFF) << 16) | (moves || (scan & 0xE000) ? (1 << 24) : 0));
     if (scan && GetKeyNameTextW(code, text, ARRAYSIZE(text))) return name + text;
     swprintf_s(text, L"0x%02X", binding.key);
     return name + text;

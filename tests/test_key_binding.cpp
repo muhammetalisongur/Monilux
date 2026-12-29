@@ -25,14 +25,17 @@ TEST_CASE("empty, malformed and out of range text is no binding") {
     }
 }
 
-TEST_CASE("a combination with the numeric pad is the same with and without Num Lock") {
+TEST_CASE("the numeric pad is Home and the arrows without Num Lock and digits with it") {
     constexpr unsigned kLeftShift = 0xA0, kPageUp = 0x21, kPad9 = 0x69;
     NumericPad pad;
-    // Num Lock off: the pad sends Page Up, the key beside it too, but as an extended one.
+    // Num Lock off: the pad is what is written under its digits.
     CHECK_FALSE(pad.hides(kLeftShift, 0x2A));  // a real one
-    CHECK(pad.real({kControl | kShift, kPageUp}, false) == KeyBinding{kControl | kShift, kPad9});
+    for (const unsigned key : {0x21u, 0x22u, 0x23u, 0x24u, 0x25u, 0x26u, 0x27u, 0x28u, 0x2Du, 0x2Eu, 0x0Cu}) {
+        CHECK(pad.real({kControl, key}, false) == KeyBinding{kControl, key});
+        CHECK(pad.real({kControl | kShift, key}, false) == KeyBinding{kControl | kShift, key});
+    }
     CHECK(pad.real({kControl | kShift, kPageUp}, true) == KeyBinding{kControl | kShift, kPageUp});
-    CHECK(pad.real({0, kPageUp}, false) == KeyBinding{0, kPageUp});  // alone it stays what it says
+    CHECK(pad.real({0, kPageUp}, false) == KeyBinding{0, kPageUp});
     // Num Lock on: 9 without Shift, Page Up with it, and Shift taken away for the while.
     CHECK(pad.real({kControl, kPad9}, false) == KeyBinding{kControl, kPad9});
     CHECK(pad.hides(kLeftShift, 0x22A));
@@ -47,8 +50,7 @@ TEST_CASE("a combination with the numeric pad is the same with and without Num L
     CHECK(pad.real({0, kPageUp}, false) == KeyBinding{0, kPageUp});
     CHECK_FALSE(pad.hides(kPageUp, 0x49));
     CHECK(on_numeric_pad({kShift | kWin, kPad9}));
-    CHECK(on_numeric_pad({kWin, kPad9}));
-    CHECK_FALSE(on_numeric_pad({0, kPad9}));
+    CHECK_FALSE(on_numeric_pad({kWin, kPad9}));
     CHECK_FALSE(on_numeric_pad({kShift, kPageUp}));
 }
 

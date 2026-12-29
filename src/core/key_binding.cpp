@@ -39,19 +39,17 @@ bool NumericPad::hides(unsigned code, unsigned scan) {
 }
 
 KeyBinding NumericPad::real(const KeyBinding& seen, bool extended) const {
-    const unsigned modifiers = seen.modifiers | (hidden_ ? kShift : 0);
-    // The keys beside the pad are the extended ones; alone, a key is what Num Lock makes of it.
-    if (!modifiers || extended) return seen;
+    if (!hidden_ || extended) return seen;  // the keys beside the pad are the extended ones
     constexpr struct { unsigned sent, pad; } keys[] = {{0x2D, 0x60}, {0x23, 0x61}, {0x28, 0x62}, {0x22, 0x63}, {0x25, 0x64}, {0x0C, 0x65},
                                                        {0x27, 0x66}, {0x24, 0x67}, {0x26, 0x68}, {0x21, 0x69}, {0x2E, 0x6E}};
     for (const auto& key : keys) {
-        if (key.sent == seen.key) return {modifiers, key.pad};
+        if (key.sent == seen.key) return {seen.modifiers | kShift, key.pad};
     }
     return seen;
 }
 
 bool on_numeric_pad(const KeyBinding& binding) {
-    return binding.modifiers && ((binding.key >= 0x60 && binding.key <= 0x69) || binding.key == 0x6E);
+    return (binding.modifiers & kShift) && ((binding.key >= 0x60 && binding.key <= 0x69) || binding.key == 0x6E);
 }
 
 bool is_reserved(const KeyBinding& binding) { return binding.modifiers == kWin && binding.key == 'L'; }
