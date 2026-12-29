@@ -65,7 +65,7 @@ Item Controller::chosen_program(std::wstring id, const std::string& file, std::f
     item.icon = L'\uECAA';  // an application, while its own picture is not known
     item.joined = true;
     item.button = tr("remove");
-    item.quiet = true;
+    item.quiet = item.removes = true;
     item.clicked = [this, remove = std::move(remove)] {
         remove();
         tidy_programs(settings_);

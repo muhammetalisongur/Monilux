@@ -291,24 +291,16 @@ void Controller::about_page(std::vector<Item>& items) {
     if (!is_packaged()) update_rows(items);
     project_rows(items);
 
+#ifdef _DEBUG  // to look at it again while working on it
     Item welcome = make(Item::Kind::action, L"about.welcome", tr("welcome_again"));
     welcome.button = tr("show");
     welcome.icon = L'\uE8BC';
     welcome.quiet = true;
     welcome.clicked = [this] { show_welcome(); };
     items.push_back(welcome);
+#endif
 
-    transfer_rows(items);
     diagnostic_rows(items);
-
-    Item reset = make(Item::Kind::action, L"about.reset", tr("reset"));
-    reset.detail = transfer_row_ == reset.id ? transfer_text() : tr("reset_detail");
-    reset.button = tr("reset_button");
-    reset.quiet = true;
-    reset.icon = L'\uE777';
-    reset.clicked = [this] { ask_reset(); };
-    items.push_back(reset);
-    undo_row(items, L"about.reset");
 
     // What is only read once, folded away at the end.
     if (!section(items, L"fold.legal", tr("license"), tr("legal_about"), L'\uE8A5')) return;

@@ -33,6 +33,18 @@ void Controller::transfer_rows(std::vector<Item>& items) {
     row(L"settings.export", "export", "export_detail", "save", L'\uE74E', 0);
     row(L"settings.import", "import", "import_detail", "choose", L'\uE8E5', 1);
     undo_row(items, L"settings.import");
+
+    Item reset;
+    reset.kind = Item::Kind::action;
+    reset.id = L"about.reset";
+    reset.label = tr("reset");
+    reset.detail = transfer_row_ == reset.id ? transfer_text() : tr("reset_detail");
+    reset.button = tr("reset_button");
+    reset.quiet = reset.removes = true;
+    reset.icon = L'\uE777';
+    reset.clicked = [this] { ask_reset(); };
+    items.push_back(reset);
+    undo_row(items, L"about.reset");
 }
 
 // Says where the file went.

@@ -28,7 +28,7 @@ Palette palette(bool light, bool backdrop) {
     }
     return {D2D1::ColorF(0x1F1F24, alpha), D2D1::ColorF(0xFFFFFF, 0.06f), D2D1::ColorF(0xFFFFFF), D2D1::ColorF(0xB9B9C2),
             D2D1::ColorF(0xFFFFFF, 0.14f), D2D1::ColorF(0xFFFFFF, 0.08f), D2D1::ColorF(0xFFFFFF),
-            D2D1::ColorF(0x8B5CF6), D2D1::ColorF(0xFB923C), D2D1::ColorF(0xFFD166), D2D1::ColorF(0xFF99A4)};
+            D2D1::ColorF(0x8B5CF6), D2D1::ColorF(0xFB923C), D2D1::ColorF(0xFFD166), D2D1::ColorF(0xFF6B6B)};
 }
 
 D2D1_COLOR_F mix(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float t) {

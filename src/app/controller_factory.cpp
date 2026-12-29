@@ -33,7 +33,7 @@ void Controller::factory_rows(std::vector<Item>& items, const MonitorState& moni
     item.id = L"factory." + monitor.id;
     item.label = tr("factory");
     item.button = tr("reset_button");
-    item.quiet = true;
+    item.quiet = item.removes = true;
     item.enabled = code != 0 && !factory_busy_;
     item.detail = tr(code == 0 ? "factory_none" : code == kResetAll ? "factory_detail_all" : "factory_detail");
     if (factory_monitor_ == monitor.id && !factory_status_.empty()) item.detail = tr(factory_status_.c_str());

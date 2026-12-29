@@ -37,7 +37,7 @@ constexpr float kPicture = 18, kPreviewWidth = 64, kPreviewHeight = 36;
 constexpr float kColourField = 168, kColourSide = 92;  // height of a field of hues, width of the two colours beside it
 constexpr float kSegmentArrow = 40;  // beside segments that do not all fit
 constexpr float kBanner = 88, kLogo = 64;
-constexpr float kRemove = 30;  // the cross in a key's chip
+constexpr float kRemove = 34;  // the cross in a key's chip
 constexpr float kChipGap = 4;  // between the keys of a combination
 constexpr std::uint32_t kFast = 140, kSlow = 420;  // slow: from one page to another
 
@@ -960,11 +960,13 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
                      hint_id_ == item.id ? colors.high : colors.secondary);
     }
 
+    const D2D1_COLOR_F danger_fill = D2D1::ColorF(0xD13438), on_danger = D2D1::ColorF(0xFFFFFF);
     const auto draw_button = [&](const D2D1_RECT_F& r, const std::wstring& label, bool primary, bool removes = false) {
         auto fill = primary ? mix(colors.high, colors.sun, hover) : colors.hover;
-        if (!primary) fill.a *= 1.0f + hover;
+        if (removes) fill = mix(fill, danger_fill, hover);
+        else if (!primary) fill.a *= 1.0f + hover;
         canvas_.fill(r, 6, fill);
-        canvas_.text(label, r, Canvas::Font::text, primary ? D2D1::ColorF(0x1B1B1F) : removes ? colors.danger : text_color, Canvas::Align::center);
+        canvas_.text(label, r, Canvas::Font::text, primary ? D2D1::ColorF(0x1B1B1F) : removes ? mix(colors.danger, on_danger, hover) : text_color, Canvas::Align::center);
     };
 
     // Options under the row, only down to the next row of the card, which glides down and up again:
@@ -1041,7 +1043,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
             canvas_.fill(button, 6, D2D1::ColorF(0x4CC38A));
             canvas_.text(item.button, button, Canvas::Font::text, D2D1::ColorF(0x1B1B1F), Canvas::Align::center);
         } else if (!item.fold) {
-            draw_button(button, item.button, !item.quiet, item.removes);
+            draw_button(button, item.button, !item.quiet, item.removes && item.enabled);
         } else {
             const float turned = switches_.contains(item.id) ? switches_.at(item.id).at(now) : item.fold == 2 ? 1.0f : 0.0f;
             canvas_.turned_text(L"\uE70D", button, Canvas::Font::icon, item.fold == 2 ? colors.high : colors.secondary,
@@ -1082,10 +1084,11 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
             canvas_.fill(control, 17, colors.hover);
             canvas_.text(item.value, rect(control.left + 14, control.top, control.right - kRemove, control.bottom),
                          Canvas::Font::strong, text_color);
-            const D2D1_POINT_2F cross{control.right - kRemove / 2 - 1, (control.top + control.bottom) / 2};
+            const D2D1_POINT_2F cross{control.right - 17, (control.top + control.bottom) / 2};
             const D2D1_POINT_2F at{pointer_.x, pointer_.y};
-            if (inside(rect(control.right - kRemove, control.top, control.right, control.bottom), at)) canvas_.circle(cross, 12, colors.track);
-            canvas_.glyph(L'\uE711', cross, 10, colors.secondary);
+            const bool over = inside(rect(control.right - kRemove, control.top, control.right, control.bottom), at);
+            canvas_.circle(cross, 11, over ? danger_fill : D2D1::ColorF(danger_fill.r, danger_fill.g, danger_fill.b, 0.28f));
+            canvas_.glyph(L'\uE711', cross, 10, over ? on_danger : colors.danger);
         }
         draw_button(button, item.button, false);
         break;
@@ -1419,7 +1422,7 @@ void SettingsWindow::captured_key(unsigned key, unsigned modifiers) {
     }
     const Item item = items_[*index];
     std::optional<KeyBinding> binding;
-    if (key == VK_DELETE || key == VK_BACK) {
+    if (!modifiers && (key == VK_DELETE || key == VK_BACK)) {
         if (std::exchange(chosen_key_, std::nullopt)) {  // first what was only just pressed
             refresh();
             return;
@@ -1432,7 +1435,7 @@ void SettingsWindow::captured_key(unsigned key, unsigned modifiers) {
         }
         // A bare letter, digit or editing key would be taken away from every program.
         const bool typing = (key >= '0' && key <= '9') || (key >= 'A' && key <= 'Z') || (key >= VK_SPACE && key <= VK_DOWN) ||
-                            key == VK_RETURN || key == VK_TAB || key == VK_MBUTTON;  // every program uses it
+                            key == VK_RETURN || key == VK_TAB || key == VK_DELETE || key == VK_BACK || key == VK_MBUTTON;  // every program uses it
         if (typing && (modifiers & (kAlt | kControl | kWin)) == 0) {
             show_hint(item.id, text_.needs_modifier);
             return;

@@ -178,6 +178,8 @@ void Controller::general_page(std::vector<Item>& items) {
         join(items, from);
     }
     comfort_rows(items);
+    items.push_back(make(Item::Kind::heading, L"h.settings", tr("settings")));
+    transfer_rows(items);
 }
 
 void Controller::monitors_page(std::vector<Item>& items) {
@@ -624,7 +626,7 @@ void Controller::location_rows(std::vector<Item>& items) {
         Item chosen = make(Item::Kind::action, L"location.current", place.empty() ? tr("location") : place);
         chosen.detail = degrees(settings_.get("sun", "latitude")) + L", " + degrees(settings_.get("sun", "longitude"));
         chosen.button = tr("remove");
-        chosen.quiet = true;
+        chosen.quiet = chosen.removes = true;
         chosen.clicked = [this] { remove_location(); };
         items.push_back(chosen);
     }

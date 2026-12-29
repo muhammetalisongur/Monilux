@@ -230,8 +230,8 @@ std::wstring Controller::step_name(const ShortcutStep& step) const {
     case Action::contrast:
     case Action::volume: name += percent; break;
     case Action::input: if (step.amount) name += L": " + input_label(widen(step.monitor), static_cast<std::uint8_t>(step.amount)); break;
-    case Action::night: name += L": " + tr(step.amount == 0 ? "night_switch" : step.amount == 1 ? "turn_on" : "turn_off"); break;
-    case Action::theme: name += L": " + tr(step.amount == 0 ? "theme_switch" : step.amount == 1 ? "tab_light" : "tab_dark"); break;
+    case Action::night: name += L": " + tr(step.amount == 0 ? "switch_over" : step.amount == 1 ? "turn_on" : "turn_off"); break;
+    case Action::theme: name += L": " + tr(step.amount == 0 ? "switch_over" : step.amount == 1 ? "tab_light" : "tab_dark"); break;
     case Action::profile: if (step.amount) name += L": " + profile_name(step.amount); break;
     case Action::vcp: name += L": " + hex_byte(step.code) + L" = " + std::to_wstring(step.amount); break;
     default: break;
@@ -310,6 +310,7 @@ void Controller::assigned_key_rows(std::vector<Item>& items) {
         if (row.key == std::string_view("toggle") && !settings_.get("keys", "toggle").empty()) off_key_rows(items);
     }
     shortcut_rows(items);
+    items.push_back(make(Item::Kind::note, L"keys.pad", tr("pad_note")));
 }
 
 // What the power key does and, for the monitors themselves, to which.
@@ -556,8 +557,8 @@ void Controller::step_rows(std::vector<Item>& items, const Shortcut& shortcut, s
     case Action::contrast: slider("contrast"); break;
     case Action::volume: slider("volume"); break;
     case Action::off: break;
-    case Action::night: choice("night_light", {tr("night_switch"), tr("turn_on"), tr("turn_off")}, {0, 1, 2}); break;
-    case Action::theme: choice("theme", {tr("theme_switch"), tr("tab_light"), tr("tab_dark")}, {0, 1, 2}); break;
+    case Action::night: choice("night_light", {tr("switch_over"), tr("turn_on"), tr("turn_off")}, {0, 1, 2}); break;
+    case Action::theme: choice("theme", {tr("switch_over"), tr("tab_light"), tr("tab_dark")}, {0, 1, 2}); break;
     case Action::profile: {
         const auto saved = saved_profiles();
         if (saved.empty()) {

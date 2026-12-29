@@ -122,7 +122,7 @@ void Controller::match_rows(std::vector<Item>& items) {
     if (matched()) {
         Item& undo = add(Item::Kind::action, L"match.undo", tr("match_undo"));
         undo.button = tr("remove");
-        undo.quiet = true;
+        undo.quiet = undo.removes = true;
         undo.clicked = [this] { unmatch_monitors(); };
     }
     join(items, from);
