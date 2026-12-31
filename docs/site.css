@@ -37,6 +37,8 @@ i[data-icon] { display: inline-flex; font-style: normal; }
 .top nav { display: flex; gap: clamp(.8rem, 2.4vw, 1.9rem); margin-inline-start: auto; font-size: .97rem; }
 .top nav a { position: relative; padding: .3rem 0; }
 .top nav a::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--sun); transform: scaleX(0); transition: transform .3s var(--ease); }
+.top nav a[aria-current]::after { transform: scaleX(1); }
+.top nav a[aria-current] { color: var(--link); }
 @media (hover: hover) { .top nav a:hover::after { transform: scaleX(1); } }
 .brand { display: flex; align-items: center; gap: .6rem; font-weight: 650; }
 .brand img { transition: transform .6s var(--ease); }
@@ -415,6 +417,7 @@ canvas { display: block; width: 100%; height: 170px; margin-top: .7rem; border-r
 .files { display: grid; grid-template-columns: repeat(2, minmax(0, 21rem)); justify-content: center; gap: 1rem; margin-top: 1.8rem; }
 .files a { position: relative; overflow: hidden; display: grid; grid-template-columns: auto 1fr; gap: 0 1rem; align-items: center; padding: 1.4rem; border-radius: 16px; text-align: start; text-decoration: none; color: var(--text); background: var(--card); border: 1px solid var(--line); transition: transform .35s var(--ease), border-color .2s, box-shadow .3s; }
 @media (hover: hover) { .files a:hover { transform: translateY(-6px); border-color: var(--sun); box-shadow: 0 20px 50px var(--glow); } }
+.files a:first-child { border-color: var(--sun); }
 .files i { grid-row: 1 / 3; padding: .8rem; border-radius: 13px; font-size: 1.4rem; background: var(--sun); color: #1b1230; transition: transform .4s var(--ease); }
 @media (hover: hover) { .files a:hover i { transform: rotate(-8deg) scale(1.1); } }
 .files strong { font-size: 1.25rem; }

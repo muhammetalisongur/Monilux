@@ -1349,6 +1349,23 @@ for (let i = 0; i < 80; ++i) {
   star.style.cssText = `left:${Math.random() * 100}%;top:${Math.random() * 100}%;animation-delay:${-Math.random() * 8}s`;
   sky.append(star);
 }
+// The menu shows where the reader is: the last of its sections that has come up to the upper part of the window.
+const places = all('.top nav a[href^="#"]').map((link) => ({ link, section: document.querySelector(link.hash) }));
+let aimed = null;  // the pressed one, also when the page is too short to bring its section up
+function mark() {
+  const ended = innerHeight + scrollY >= root.scrollHeight - 2;
+  const here = aimed ?? (ended ? places.at(-1) : places.findLast(({ section }) => section.getBoundingClientRect().top < innerHeight * .4));
+  places.forEach((place) => { if (place === here) place.link.setAttribute("aria-current", "true"); else place.link.removeAttribute("aria-current"); });
+}
+document.addEventListener("click", (event) => {
+  const link = event.target.closest?.('a[href^="#"]');
+  if (link) { aimed = places.find((place) => place.link.hash === link.hash) ?? null; mark(); }
+});
+["wheel", "touchmove", "keydown", "pointerdown"].forEach((kind) => addEventListener(kind, () => { aimed = null; }, { passive: true }));
+addEventListener("scroll", mark, { passive: true });
+addEventListener("resize", mark);
+mark();
+
 const riser = new IntersectionObserver((entries) => entries.forEach((entry) => {
   if (!entry.isIntersecting) return;
   riser.unobserve(entry.target);
