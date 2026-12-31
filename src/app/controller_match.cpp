@@ -61,7 +61,7 @@ void Controller::match_monitors() {
     save_settings(settings_);
     log_event("monitors matched at " + std::to_string(common) + " %");
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 void Controller::unmatch_monitors() {
@@ -75,7 +75,7 @@ void Controller::unmatch_monitors() {
     }
     save_settings(settings_);
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 void Controller::match_rows(std::vector<Item>& items) {
@@ -112,7 +112,7 @@ void Controller::match_rows(std::vector<Item>& items) {
                 write(found);
             }
             update_icon();
-            flyout_.update(rows(), linked_);
+            flyout_.update(rows(), linked());
         };
     }
     Item& done = add(Item::Kind::action, L"match.done", tr("match_done"));

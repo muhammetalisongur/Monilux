@@ -167,7 +167,7 @@ void Controller::on_update(std::unique_ptr<std::string> found) {
             theme_notice_ = false;
         }
     }
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 

@@ -103,7 +103,7 @@ void Controller::factory_reset(const std::wstring& id) {
         factory_busy_ = true;
         monitors_.factory_reset(id, details.reset, kFactoryMessage);
     }
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 void Controller::on_factory_reset(std::unique_ptr<FactoryResult> result) {
@@ -141,7 +141,7 @@ void Controller::on_factory_reset(std::unique_ptr<FactoryResult> result) {
     }
     save_settings(settings_);
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
@@ -178,7 +178,7 @@ void Controller::undo_factory_reset() {
         }
     }
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 }  // namespace monilux

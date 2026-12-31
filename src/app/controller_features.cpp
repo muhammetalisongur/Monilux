@@ -97,7 +97,7 @@ void Controller::features_changed() {
     run_schedule();
     apply_looks();
     sync_warmth();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 }  // namespace monilux

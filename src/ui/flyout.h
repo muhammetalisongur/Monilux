@@ -51,6 +51,7 @@ struct FlyoutText {
     int hold_choice = 0;
     std::wstring hold_title;
     std::wstring update;  // a new version waits in the settings: a dot on their button
+    std::wstring none;    // stands where the cards would be when there is no monitor to show
     bool show_undo = false;  // there is something to take back
     std::wstring focus, present, sound;
     bool show_focus = false, focusing = false;
@@ -94,7 +95,8 @@ public:
     void show(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor);
     // Shows the levels for a moment without taking the focus: the answer to a shortcut.
     void peek(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor);
-    void update(const std::vector<FlyoutRow>& rows, bool linked);
+    // `opening`: the window has just been created, so its height is taken at once instead of gliding.
+    void update(const std::vector<FlyoutRow>& rows, bool linked, bool opening = false);
     void close();  // animated
     void theme_changed();  // light or dark switched while open
 

@@ -275,7 +275,7 @@ void Controller::apply_now(int id, bool hold) {
     const int minutes = std::clamp(settings_.get_int(section, "minutes", 0), 0, 24 * 60);
     if (hold && minutes > 0 && app_profile_ != id && battery_profile_ != id) SetTimer(window_, kProfileTimer, minutes * 60'000u, nullptr);
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
@@ -366,7 +366,7 @@ void Controller::give_back(const Held& held) {
     if (held.night && night_on() != held.night) switch_night(*held.night);
     if (held.light && light_theme() != *held.light) show_theme(*held.light);
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
     run_schedule();  // a change that fell due meanwhile
     use_battery_profile();  // a program had it for a while
@@ -384,7 +384,7 @@ void Controller::delete_profile(int id) {
     save_settings(settings_);
     watch_programs();
     apply_key_settings();  // the keys follow the profiles' places in the list
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 std::optional<int> Controller::game_profile() const {
@@ -528,7 +528,7 @@ void Controller::profile_rows(std::vector<Item>& items, int id) {
         save.quiet = profile_saved(id);
         save.clicked = [this, id] {
             capture_profile(id);
-            flyout_.update(rows(), linked_);
+            flyout_.update(rows(), linked());
         };
         items.push_back(save);
     }

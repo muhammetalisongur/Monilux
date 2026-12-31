@@ -31,7 +31,11 @@ int top_of(const RowShapes& rows, int row) {
     return top;
 }
 
-int body_height(const RowShapes& rows) { return top_of(rows, static_cast<int>(rows.size())) + kMargin; }
+// Without cards the panel keeps room for the line that says why it is empty.
+int body_height(const RowShapes& rows) {
+    if (rows.empty()) return kMargin + kEmptyHeight + kMargin;
+    return top_of(rows, static_cast<int>(rows.size())) + kMargin;
+}
 int footer_top(const RowShapes& rows, int profiles) { return body_height(rows) + (profiles > 0 ? kProfilesHeight : 0); }
 }
 

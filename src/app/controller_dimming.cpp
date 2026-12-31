@@ -48,7 +48,7 @@ void Controller::set_shade(const std::wstring& id, int shade) {
             update_icon();
         }
         sync_shades();
-        if (!dark || was_active) flyout_.update(rows(), linked_);
+        if (!dark || was_active) flyout_.update(rows(), linked());
     }
     update_tip();
     settings_window_.refresh();
@@ -103,7 +103,7 @@ void Controller::dimming_row(std::vector<Item>& items, const MonitorState& monit
     item.level = shade_of(monitor);
     item.changed = [this, id = monitor.id](int shade) {
         set_shade(id, shade);
-        flyout_.update(rows(), linked_);
+        flyout_.update(rows(), linked());
     };
     items.push_back(item);
 }

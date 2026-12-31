@@ -109,7 +109,7 @@ void Controller::step_levels(int change) {
     }
     move_panel(linked_level());
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
@@ -210,7 +210,7 @@ void Controller::on_panel_level(int percent) {
     }
     sync_shades();
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 

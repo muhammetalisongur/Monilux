@@ -111,7 +111,7 @@ void Flyout::appear(const std::vector<FlyoutRow>& rows, bool linked, POINT ancho
         destroy();
         return;
     }
-    update(rows, linked);
+    update(rows, linked, opening);
     if (!opening) {
         if (activate) SetForegroundWindow(window_);
         return;
@@ -149,7 +149,7 @@ void Flyout::peek(const std::vector<FlyoutRow>& rows, bool linked, POINT anchor)
     SetTimer(window_, kPeekTimer, kPeekMs, nullptr);
 }
 
-void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
+void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked, bool opening) {
     if (!window_) return;
     const auto now = ticks();
     const int chips_before = chips();
@@ -207,7 +207,8 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         if (sliding) focused = rows_[focus_].data.id;
         rows_ = std::move(next);
         const auto height = static_cast<float>(full_height());
-        if (first || !slide_.done(now)) height_.set(height);
+        // Cards may have come or gone while it was closed: then it opens at its new height.
+        if (first || opening || !slide_.done(now)) height_.set(height);
         else height_.aim(height, now, ms(kValueMs));
         hovered_ = pressed_ = dragging_ = -1;
         // The keyboard stays with the monitor whose card has just opened or closed.
@@ -218,6 +219,8 @@ void Flyout::update(const std::vector<FlyoutRow>& rows, bool linked) {
         for (std::size_t i = 0; i < rows.size() && pairing && focus_ < 0; ++i) {  // it went into the shared card
             if (rows[i].pair == FlyoutRow::Pair::joined) focus_ = pair_control(static_cast<int>(i));
         }
+    } else if (opening) {
+        height_.set(static_cast<float>(full_height()));  // the rows are the same, the window is new
     }
     linked_ = linked;
     if (drawer_open_ && !shown(5)) open_holds(false);
@@ -400,6 +403,13 @@ void Flyout::paint() {
 void Flyout::draw() {
     canvas_.clear(palette(light_, backdrop_).background);
     const auto now = ticks();
+    // No monitor to show: the panel says so instead of standing empty.
+    if (rows_.empty() && !strings_.none.empty()) {
+        canvas_.text(strings_.none,
+                     D2D1::RectF(flyout::kPadding, flyout::kMargin, flyout::kWidth - flyout::kPadding,
+                                 flyout::kMargin + flyout::kEmptyHeight),
+                     Canvas::Font::caption, palette(light_, backdrop_).secondary, Canvas::Align::center);
+    }
     if (!carry_.on && now >= settled_at_) lifted_.clear();
     std::vector<int> over;
     for (const int head : heads()) {
@@ -648,6 +658,12 @@ std::vector<AccessNode> Flyout::access_nodes() const {
         const int left = strings_.rtl ? flyout::kWidth - r.right : r.left, right = strings_.rtl ? flyout::kWidth - r.left : r.right;
         return RECT{MulDiv(left, dpi_, 96), MulDiv(r.top, dpi_, 96), MulDiv(right, dpi_, 96), MulDiv(r.bottom, dpi_, 96)};
     };
+    // The line that stands in for the cards is read out like them.
+    if (rows_.empty() && !strings_.none.empty()) {
+        nodes.push_back({L"none", strings_.none, UIA_TextControlTypeId,
+                         pixels({flyout::kPadding, flyout::kMargin, flyout::kWidth - flyout::kPadding,
+                                 flyout::kMargin + flyout::kEmptyHeight})});
+    }
     for (int i = 0; i < rows(); ++i) {
         const FlyoutRow& row = rows_[i].data;
         if (row.kind == FlyoutRow::Kind::choices) {

@@ -74,7 +74,7 @@ void Controller::on_idle_timer() {
     }
     arm_idle();
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 // Those that can be turned off are; the others go to 0 % behind a black window.
@@ -144,7 +144,7 @@ void Controller::end_idle() {
     sync_shades();
     if (!before_idle_.empty()) refresh();
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
     run_schedule();  // a change that fell due meanwhile
     watch_attached();
