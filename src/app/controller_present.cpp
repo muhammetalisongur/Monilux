@@ -49,7 +49,7 @@ void Controller::set_presenting(bool on) {
     }
     update_awake();
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
     if (!on) {
         run_schedule();  // what fell due meanwhile
@@ -127,7 +127,7 @@ void Controller::present_rows(std::vector<Item>& items) {
         store("present", "level", std::to_string(std::max(value, 1)));
         apply_present_level();
         update_icon();
-        flyout_.update(rows(), linked_);
+        flyout_.update(rows(), linked());
     };
     items.push_back(level);
     Item notice = toggle(L"present.notify", "present_notify", "present", "notify", true);

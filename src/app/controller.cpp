@@ -59,8 +59,9 @@ Controller::Controller(HINSTANCE instance, HWND window)
                       text.profiles.push_back({profile_glyph(profile_icon(settings_, id)), profile_name(id), id == active_profile_});
                   }
               }
+              text.none = tr("no_monitors");
               text.show_settings = has(Feature::panel_settings);
-              text.show_link = has(Feature::panel_link);
+              text.show_link = has(Feature::panel_link) && shown_monitors() > 1;
               text.show_theme = has(Feature::panel_theme);
               text.show_screens_off = has(Feature::panel_screens_off);
               text.show_undo = can_undo();
@@ -96,7 +97,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               linked_ = !linked_;
               settings_.set("flyout", "linked", linked_ ? "1" : "0");
               save_settings(settings_);
-              flyout_.update(rows(), linked_);
+              flyout_.update(rows(), linked());
           },
           [this] {
               flyout_closed_at_ = GetTickCount64();
@@ -126,7 +127,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               store("sound", "all", sound_share_ ? "0" : "1");
               sync_sound_share();
               read_details();
-              flyout_.update(rows(), linked_);
+              flyout_.update(rows(), linked());
               settings_window_.refresh();
           },
           [this] { toggle_night(); },
@@ -336,8 +337,13 @@ int Controller::linked_level() const {
     return sum / static_cast<int>(state_.monitors.size());
 }
 
+int Controller::shown_monitors() const {
+    return static_cast<int>(std::count_if(state_.monitors.begin(), state_.monitors.end(),
+                                          [](const MonitorState& monitor) { return !monitor.hidden; }));
+}
+
 std::vector<FlyoutRow> Controller::rows() const {
-    if (linked_ && !state_.monitors.empty()) {
+    if (linked()) {
         FlyoutRow all{tr("all_monitors"), linked_level()};
         if (can_group()) all.pair = FlyoutRow::Pair::joined;  // parts them where they were joined
         return {all};
@@ -401,7 +407,7 @@ void Controller::order_cards(const std::vector<std::wstring>& ids) {
     for (std::size_t i = 0; i < order.size(); ++i) settings_.set(monitor_section(order[i]), "order", std::to_string(i));
     save_settings(settings_);
     apply_monitor_settings();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
@@ -415,7 +421,7 @@ void Controller::expand_row(const std::wstring& id) {
     expanded_.clear();
     if (inside) expanded_.push_back(kGroupRow);
     if (!was_open) expanded_.push_back(id);
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 void Controller::choose_in_card(const std::wstring& id, int choice) {
@@ -427,7 +433,7 @@ void Controller::choose_in_card(const std::wstring& id, int choice) {
             if (details.input == input) return;
             details.input = input;
             switch_input(id, input);
-            flyout_.update(rows(), linked_);
+            flyout_.update(rows(), linked());
             settings_window_.refresh();
             return;
         }
@@ -515,7 +521,7 @@ void Controller::on_details(std::unique_ptr<std::vector<MonitorDetails>> details
     sync_warmth();
     if (const int id = std::exchange(pending_profile_, 0)) apply_now(id, pending_hold_);
     settings_window_.refresh();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 void Controller::level_from_user(const FlyoutRow& row, int percent) {
@@ -527,18 +533,18 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
             (volume ? details.volume : details.contrast) = percent;
             monitors_.set_feature(row.id, volume ? vcp::kVolume : vcp::kContrast, percent);
         }
-        if (std::exchange(active_profile_, 0)) flyout_.update(rows(), linked_);
+        if (std::exchange(active_profile_, 0)) flyout_.update(rows(), linked());
         settings_window_.refresh();
         return;
     }
     std::vector<std::wstring> touched;
     for (const auto& monitor : state_.monitors) {
-        if (linked_ || monitor.id == row.id || (row.id == kGroupRow && in_group(monitor))) touched.push_back(monitor.id);
+        if (linked() || monitor.id == row.id || (row.id == kGroupRow && in_group(monitor))) touched.push_back(monitor.id);
     }
     changed_by_hand(touched);
     cancel_ramp();
     gate_.changed();
-    if (linked_) {
+    if (linked()) {
         set_all(percent);
     } else {
         for (auto& monitor : state_.monitors) {
@@ -549,7 +555,7 @@ void Controller::level_from_user(const FlyoutRow& row, int percent) {
         }
     }
     // The profile's chip goes out, undo comes up, a group and its monitors show each other's levels.
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
@@ -571,7 +577,7 @@ void Controller::forget_levels() {
     const bool offered = can_undo();
     before_hand_.clear();
     hand_at_ = 0;
-    if (offered) flyout_.update(rows(), linked_);
+    if (offered) flyout_.update(rows(), linked());
 }
 
 bool Controller::can_undo() const {
@@ -598,7 +604,7 @@ void Controller::undo_levels() {
     }
     move_panel(linked_level());
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
@@ -634,7 +640,7 @@ void Controller::open_flyout() {
     if (GetTickCount64() - flyout_closed_at_ < 300) return;
     hide_wheel_tip();
     tray_.show_tip(false);  // it would lie over the buttons of the panel and take their clicks
-    flyout_.show(rows(), linked_, flyout_anchor());  // the last known values at once
+    flyout_.show(rows(), linked(), flyout_anchor());  // the last known values at once
     load_details();
     refresh();                              // then the real ones
 }
@@ -679,7 +685,7 @@ void Controller::on_snapshot(std::unique_ptr<Snapshot> snapshot) {
     // One that did not answer while the others were made warmer.
     if (warm_by_monitors() && night_on().value_or(false) && details_ready_ && details_reads_ < kMostReads && details_missing()) load_colours();
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     watch_panel();
     run_schedule();
     settings_window_.refresh();
@@ -847,7 +853,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         for (MonitorDetails& found : details_) {
             if (found.id != *id || !wparam || found.input == static_cast<int>(wparam)) continue;
             found.input = static_cast<int>(wparam);
-            flyout_.update(rows(), linked_);
+            flyout_.update(rows(), linked());
             settings_window_.refresh();
         }
         return true;

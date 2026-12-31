@@ -12,6 +12,7 @@ inline constexpr int kMargin = 10;           // around the cards
 inline constexpr int kCardGap = 6;           // between them
 inline constexpr int kPadding = kMargin + 14;  // where the contents of a card start
 inline constexpr int kRowHeight = 72;        // a monitor: its name above its slider
+inline constexpr int kEmptyHeight = 54;      // instead of the cards: the line that says there is none
 inline constexpr int kHeaderHeight = 36;     // of that, the part a click opens
 inline constexpr int kPairSize = 26;         // the button in the header, before the value
 inline constexpr int kCompactHeight = 38;    // contrast or volume: one line

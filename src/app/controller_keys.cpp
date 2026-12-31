@@ -104,7 +104,7 @@ void Controller::run_shortcut(const Shortcut& shortcut) {
     } else {
         for (const ShortcutStep& step : shortcut.steps) levels = run_step(step) || levels;
     }
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
     if (levels) peek_flyout();
 }
@@ -209,7 +209,7 @@ POINT Controller::flyout_anchor() const {
 // The answer to a key: the levels, for a moment. Never over a game or a film.
 void Controller::peek_flyout() {
     if (settings_.get_int("keys", "show", 1) == 0 || locked_ || state_.monitors.empty() || full_screen_in_front()) return;
-    flyout_.peek(rows(), linked_, flyout_anchor());
+    flyout_.peek(rows(), linked(), flyout_anchor());
 }
 
 std::wstring Controller::monitor_name(const std::string& id) const {

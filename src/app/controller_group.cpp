@@ -74,7 +74,7 @@ void Controller::pair_monitor(const std::wstring& id) {
         put(id, true);
     } else if (pair_first_.empty() || pair_first_ == id) {
         pair_first_ = pair_first_.empty() ? id : L"";
-        flyout_.update(rows(), linked_);
+        flyout_.update(rows(), linked());
         return;
     } else {
         for (const MonitorState& monitor : state_.monitors) put(monitor.id, monitor.id == id || monitor.id == pair_first_);
@@ -83,7 +83,7 @@ void Controller::pair_monitor(const std::wstring& id) {
     pair_first_.clear();
     link_when_all();
     save_settings(settings_);
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
@@ -114,7 +114,7 @@ void Controller::slider_rows(std::vector<Item>& items) {
         if (index != 1) settings_.set("flyout", "grouped", index == 2 ? "1" : "0");
         save_settings(settings_);
         std::erase(expanded_, kGroupRow);
-        flyout_.update(rows(), linked_);
+        flyout_.update(rows(), linked());
         settings_window_.refresh();
     };
     items.push_back(sliders);
@@ -133,7 +133,7 @@ void Controller::slider_rows(std::vector<Item>& items) {
             store(monitor_section(id), "together", on ? "1" : "");
             link_when_all();
             if (linked_) save_settings(settings_);
-            flyout_.update(rows(), linked_);
+            flyout_.update(rows(), linked());
             if (linked_) settings_window_.refresh();
         };
         items.push_back(item);

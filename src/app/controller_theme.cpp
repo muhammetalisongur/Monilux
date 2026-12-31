@@ -156,7 +156,7 @@ void Controller::toggle_night() {
     night_button_ = true;
     const auto now = day_night("daynight");
     if (night_follows() && now && now->night) skip_night(on);
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 

@@ -57,7 +57,7 @@ void Controller::set_focus_mode(bool on) {
         focused_.clear();
         run_schedule();  // a change that fell due meanwhile
     }
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
@@ -107,7 +107,7 @@ void Controller::apply_focus_level() {
         }
     }
     focus_on(focused_);  // and one that was dark enough until now
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 // One timer for the whole stretch of work: nothing is measured in between.

@@ -86,7 +86,7 @@ CommandResult Controller::run_command(const std::vector<std::string>& arguments,
         else run_step(step);
     }
     if (!command.steps.empty()) {
-        flyout_.update(rows(), linked_);
+        flyout_.update(rows(), linked());
         settings_window_.refresh();
     }
     if (command.list) {

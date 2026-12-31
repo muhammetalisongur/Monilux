@@ -18,6 +18,11 @@ TEST_CASE("height grows by one card per monitor, less for a further slider") {
     CHECK(flyout_height({{monitor}}, 2) - flyout_height({{monitor}}, 0) == flyout::kProfilesHeight);
 }
 
+TEST_CASE("without a monitor there is room for the line that says so") {
+    CHECK(flyout_height({}, 0) == flyout::kMargin + flyout::kEmptyHeight + flyout::kMargin + flyout::kFooterHeight);
+    CHECK(flyout_height({}, 0) < flyout_height({{monitor}}, 0));
+}
+
 TEST_CASE("row lookup") {
     const RowShapes rows{{monitor}, {slider}, {monitor}};
     CHECK(row_at(rows, row_rect(rows, 0).top) == 0);

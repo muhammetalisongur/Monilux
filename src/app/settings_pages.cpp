@@ -241,7 +241,7 @@ void Controller::sound_rows(std::vector<Item>& items) {
     Item all = toggle(L"sound.all", "sound_together", "sound", "all", false, [this] {
         sync_sound_share();
         read_details();  // where the sound goes now
-        flyout_.update(rows(), linked_);
+        flyout_.update(rows(), linked());
     });
     if (waits) all.detail = tr("sound_all_wait");
     items.push_back(all);
@@ -271,7 +271,7 @@ void Controller::sound_rows(std::vector<Item>& items) {
                     if (details.id == id) details.volume = percent;
                 }
                 monitors_.set_feature(id, vcp::kVolume, percent);
-                flyout_.update(rows(), linked_);
+                flyout_.update(rows(), linked());
             };
             items.push_back(own);
         }
@@ -353,7 +353,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
         if (text == shown) return;
         store(section_name, "name", narrow(text));
         apply_monitor_settings();
-        flyout_.update(rows(), linked_);
+        flyout_.update(rows(), linked());
         settings_window_.refresh();
     };
     items.push_back(name);
@@ -376,7 +376,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
             found.percent = percent;
             write(found);
             update_icon();
-            flyout_.update(rows(), linked_);
+            flyout_.update(rows(), linked());
         });
     };
     items.push_back(level);
@@ -395,7 +395,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
     shown.toggled = [this, section_name](bool on) {
         store(section_name, "hidden", on ? "0" : "1");
         apply_monitor_settings();
-        flyout_.update(rows(), linked_);
+        flyout_.update(rows(), linked());
     };
     items.push_back(shown);
     if (!monitor.internal && !monitor.software) {
@@ -408,7 +408,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
                     gate_.changed();
                     write(found);
                 });
-                flyout_.update(rows(), linked_);
+                flyout_.update(rows(), linked());
                 settings_window_.refresh();  // the brightness above names the range
             };
             items.push_back(item);
@@ -438,7 +438,7 @@ void Controller::monitor_rows(std::vector<Item>& items, std::size_t index) {
             own.submitted = [this, section_name, key, shown = own.value](const std::wstring& text) {
                 if (text == shown) return;
                 store(section_name, key, narrow(text));
-                flyout_.update(rows(), linked_);
+                flyout_.update(rows(), linked());
                 settings_window_.refresh();
             };
             items.push_back(own);
@@ -551,7 +551,7 @@ void Controller::detail_rows(std::vector<Item>& items, const MonitorState& monit
                     found.volume = on ? 0 : std::clamp(settings_.get_int(monitor_section(id), "loud", 50), 1, 100);
                     monitors_.set_feature(id, vcp::kVolume, *found.volume);
                 }
-                flyout_.update(rows(), linked_);
+                flyout_.update(rows(), linked());
             };
             items.push_back(mute);
         }

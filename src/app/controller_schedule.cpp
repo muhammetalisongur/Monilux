@@ -68,7 +68,7 @@ std::int64_t Controller::apply_brightness() {
         if (const std::int64_t left = paused_until_ - unix_now(); left > 0) wait = std::min(wait, left + 1);
         else {
             end_hold();
-            flyout_.update(rows(), linked_);
+            flyout_.update(rows(), linked());
             settings_window_.refresh();
         }
     }
@@ -149,7 +149,7 @@ void Controller::step_ramp() {
         cancel_ramp();
     }
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
@@ -190,7 +190,7 @@ std::int64_t Controller::step_slow() {
     if (now >= slow_end_ || slow_.empty()) stop_slow();
     if (moved) {
         update_icon();
-        flyout_.update(rows(), linked_);
+        flyout_.update(rows(), linked());
         settings_window_.refresh();
     }
     return wait;
@@ -247,7 +247,7 @@ void Controller::show_entry_level(int id) {
     }
     if (!own) move_panel(entry->level);
     update_icon();
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
 }
 
 std::vector<std::wstring> Controller::hold_options() const {
@@ -271,7 +271,7 @@ void Controller::hold_schedule(int choice) {
         cancel_ramp();
     }
     run_schedule();  // resumed: what fell due meanwhile
-    flyout_.update(rows(), linked_);
+    flyout_.update(rows(), linked());
     settings_window_.refresh();
 }
 
