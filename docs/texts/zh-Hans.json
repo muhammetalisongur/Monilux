@@ -134,6 +134,8 @@
  "p_installer_text": "片刻即可使用，无需管理员权限",
  "p_portable": "便携版",
  "p_portable_text": "解压即可启动，无需安装",
+ "p_copy": "复制",
+ "p_copied": "已复制",
  "p_questions": "常见问题",
  "p_q1": "它支持我的显示器吗？",
  "p_a1": "几乎都支持。外接显示器通过 DDC/CI 控制，内置屏幕通过 Windows 控制，其余由软件调暗。",

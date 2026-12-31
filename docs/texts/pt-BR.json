@@ -134,6 +134,8 @@
  "p_installer_text": "Pronto em instantes, sem direitos de administrador",
  "p_portable": "Portátil",
  "p_portable_text": "Extraia e inicie, sem instalar nada",
+ "p_copy": "Copiar",
+ "p_copied": "Copiado",
  "p_questions": "Perguntas",
  "p_q1": "Funciona com o meu monitor?",
  "p_a1": "Sim, com quase todos. Monitores externos são controlados por DDC/CI, telas integradas pelo Windows, e os demais são escurecidos por software.",

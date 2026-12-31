@@ -134,6 +134,8 @@
  "p_installer_text": "Sofort bereit, ohne Administratorrechte",
  "p_portable": "Portabel",
  "p_portable_text": "Entpacken und starten, ohne Installation",
+ "p_copy": "Kopieren",
+ "p_copied": "Kopiert",
  "p_questions": "Fragen",
  "p_q1": "Funktioniert es mit meinem Monitor?",
  "p_a1": "Ja, mit fast jedem. Externe Monitore werden über DDC/CI gesteuert, eingebaute Bildschirme über Windows, alle anderen per Software abgedunkelt.",

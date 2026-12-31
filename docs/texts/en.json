@@ -134,6 +134,8 @@
  "p_installer_text": "Ready in a moment, without administrator rights",
  "p_portable": "Portable",
  "p_portable_text": "Unpack and start, nothing is installed",
+ "p_copy": "Copy",
+ "p_copied": "Copied",
  "p_questions": "Questions",
  "p_q1": "Will it work with my monitor?",
  "p_a1": "Yes, with nearly every one. External monitors are controlled over DDC/CI, built-in displays through Windows, and all others are dimmed by software.",
