@@ -134,6 +134,8 @@
  "p_installer_text": "Prêt en un instant, sans droits d’administrateur",
  "p_portable": "Portable",
  "p_portable_text": "Décompresser et lancer, rien à installer",
+ "p_copy": "Copier",
+ "p_copied": "Copié",
  "p_questions": "Questions",
  "p_q1": "Fonctionne-t-il avec mon écran ?",
  "p_a1": "Oui, avec presque tous. Les écrans externes sont réglés par DDC/CI, les écrans intégrés par Windows, et les autres sont assombris par logiciel.",

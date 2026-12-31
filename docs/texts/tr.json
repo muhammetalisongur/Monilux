@@ -134,6 +134,8 @@
  "p_installer_text": "Birkaç saniyede hazır, yönetici izni gerekmez",
  "p_portable": "Taşınabilir",
  "p_portable_text": "Klasöre çıkarın ve başlatın, kurulum yok",
+ "p_copy": "Kopyala",
+ "p_copied": "Kopyalandı",
  "p_questions": "Sorular",
  "p_q1": "Monitörümle çalışır mı?",
  "p_a1": "Evet, neredeyse hepsiyle. Harici monitörler DDC/CI ile, dahili ekranlar Windows ile yönetilir, kalanlar yazılımla karartılır.",

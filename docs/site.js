@@ -1240,6 +1240,24 @@ all(".ask").forEach((ask, i, others) => {
   });
 });
 
+// The commands of the package managers: the button copies the one beside it and says so for a moment.
+all(".commands button").forEach((button) => {
+  const text = button.previousElementSibling, picture = button.firstElementChild;
+  let back = 0;
+  const turn = (done) => {
+    button.classList.toggle("done", done);
+    picture.innerHTML = icon(done ? "check" : "copy");
+    call(button, done ? "p_copied" : "p_copy");
+    if (hint.of === button) hint.refresh();
+  };
+  button.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(text.textContent); } catch { getSelection().selectAllChildren(text); return; }
+    turn(true);
+    clearTimeout(back);
+    back = setTimeout(() => turn(false), 2000);
+  });
+});
+
 // ---------------------------------------------------------------- theme and language
 
 function name(element) {

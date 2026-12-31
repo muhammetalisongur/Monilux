@@ -22,7 +22,17 @@ From the [latest release](https://github.com/muhammetalisongur/Monilux/releases/
 | `Monilux-x.y.z-setup.exe` | Recommended. Installs for the current user without administrator rights and can be removed in Windows Settings. |
 | `Monilux-x.y.z-portable.zip` | Use without installation. Extract the archive and start the program. |
 
-Both contain the same program and store their settings in `%APPDATA%\Monilux`. Checksums are
+Or from [WinGet](https://learn.microsoft.com/windows/package-manager/winget/) or [Chocolatey](https://community.chocolatey.org/packages/monilux), which install the same setup:
+
+```
+winget install Monilux
+```
+
+```
+choco install monilux
+```
+
+Both files contain the same program and store their settings in `%APPDATA%\Monilux`. Checksums are
 in `SHA256SUMS.txt` on the same page.
 
 External monitors are controlled over DDC/CI. Some need it enabled in their own menu, and some docks and

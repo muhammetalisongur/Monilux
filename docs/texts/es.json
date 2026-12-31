@@ -134,6 +134,8 @@
  "p_installer_text": "Listo en un momento, sin permisos de administrador",
  "p_portable": "Portátil",
  "p_portable_text": "Descomprimir e iniciar, sin instalar nada",
+ "p_copy": "Copiar",
+ "p_copied": "Copiado",
  "p_questions": "Preguntas",
  "p_q1": "¿Funciona con mi monitor?",
  "p_a1": "Sí, con casi todos. Los monitores externos se controlan por DDC/CI, las pantallas integradas mediante Windows y las demás se atenúan por software.",

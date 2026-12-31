@@ -419,6 +419,12 @@ canvas { display: block; width: 100%; height: 170px; margin-top: .7rem; border-r
 @media (hover: hover) { .files a:hover i { transform: rotate(-8deg) scale(1.1); } }
 .files strong { font-size: 1.25rem; }
 .files span { color: var(--soft); }
+.commands { display: flex; flex-wrap: wrap; justify-content: center; gap: .7rem; margin-top: 1.2rem; }
+.commands p { display: flex; align-items: center; gap: .3rem; margin: 0; padding: .3rem .3rem .3rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.commands code { font: .95rem/1.4 Consolas, ui-monospace, monospace; user-select: all; }
+.commands button { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--soft); font-size: 1.15rem; cursor: pointer; transition: background .2s, color .2s; }
+@media (hover: hover) { .commands button:hover { background: var(--raised); color: var(--text); } }
+.commands button.done { color: var(--link); }
 
 .questions { max-width: 52rem; }
 .ask { margin-bottom: .7rem; border-radius: 14px; background: var(--card); border: 1px solid var(--line); transition: border-color .3s, box-shadow .4s; }
