@@ -73,7 +73,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               text.hold_options = hold_options();
               text.hold_options[0] = tr("resume");
               text.focus = tr("focus_mode");
-              text.show_focus = has(Feature::panel_focus) && state_.monitors.size() > 1;
+              text.show_focus = has(Feature::panel_focus) && focus_possible();
               text.focusing = focus_;
               text.present = tr("present");
               text.show_present = has(Feature::panel_present);
@@ -750,7 +750,7 @@ void Controller::show_menu(POINT at) {
         const std::wstring label = tr("pause_schedule") + (paused_until_ ? L"  (" + clock_of(paused_until_) + L")" : L"");
         if (HMENU hold = hold_menu(kCommandHold)) AppendMenuW(menu, MF_POPUP | (paused_ ? MF_CHECKED : 0u), reinterpret_cast<UINT_PTR>(hold), label.c_str());
     }
-    if (has(Feature::menu_focus) && state_.monitors.size() > 1) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
+    if (has(Feature::menu_focus) && focus_possible()) AppendMenuW(menu, MF_STRING | (focus_ ? MF_CHECKED : 0u), kCommandFocus, tr("focus_mode").c_str());
     if (has(Feature::menu_present)) AppendMenuW(menu, MF_STRING | (presenting_ ? MF_CHECKED : 0u), kCommandPresent, tr("present").c_str());
     if (has(Feature::menu_cleaning)) AppendMenuW(menu, MF_STRING, kCommandClean, tr("cleaning").c_str());
     if (has(Feature::menu_awake)) awake_menu(menu, kCommandAwake);

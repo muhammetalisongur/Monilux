@@ -296,14 +296,19 @@ void Controller::assigned_key_rows(std::vector<Item>& items) {
         {L"keys.up", "key_up", "up", L'\uE706'}, {L"keys.down", "key_down", "down", L'\uEC8A'},
         {L"keys.toggle", "key_power", "toggle", L'\uE7E8'}, {L"keys.focus", "focus_mode", "focus", L'\uE7B3'}};
     for (const auto& row : fixed) {
+        // A key for the focus mode where that mode is not offered would do nothing.
+        if (row.key == std::string_view("focus") && !focus_possible()) continue;
         Item item = key_row(row.id, tr(row.label), "keys", row.key);
         item.icon = row.icon;
         if (row.key == std::string_view("focus")) item.detail = tr("about_panel_focus");
         if (row.key == std::string_view("toggle")) {
             const auto targets = key_targets();
             const auto able = std::count_if(state_.monitors.begin(), state_.monitors.end(), [this](const MonitorState& monitor) { return can_power(monitor); });
-            const bool all = settings_.get("keys", "off") == "windows" || static_cast<std::ptrdiff_t>(targets.size()) == able;
-            if (all) item.detail = tr("all_monitors");
+            const bool windows = settings_.get("keys", "off") == "windows";
+            const bool all = windows || static_cast<std::ptrdiff_t>(targets.size()) == able;
+            // Saying "all monitors" where not one of them can be switched off would promise too much.
+            if (!windows && able == 0) item.detail = tr("off_none");
+            else if (all) item.detail = tr("all_monitors");
             else for (const std::wstring& id : targets) item.detail += (item.detail.empty() ? L"" : L", ") + monitor_name(narrow(id));
         }
         items.push_back(item);
