@@ -90,6 +90,9 @@ private:
     int shown_monitors() const;  // how many of them the panel shows
     // One slider for all of them: it needs more than one monitor in the panel.
     bool linked() const { return linked_ && shown_monitors() > 1; }
+    // Keeping one screen bright needs another screen to darken; while it is on it stays
+    // offered everywhere, so that it can be turned off again.
+    bool focus_possible() const { return focus_ || state_.monitors.size() > 1; }
     int linked_level() const;
     void level_from_user(const FlyoutRow& row, int percent);
     void expand_row(const std::wstring& id);

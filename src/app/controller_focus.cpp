@@ -166,28 +166,30 @@ void Controller::comfort_rows(std::vector<Item>& items) {
 
     awake_rows(items);
     idle_rows(items);
-    Item focus;
-    focus.id = L"focus.on";
-    focus.kind = Item::Kind::toggle;
-    focus.icon = L'\uE7B3';
-    focus.label = tr("focus_mode");
-    focus.detail = tr("focus_detail");
-    focus.on = focus_;
-    focus.toggled = [this](bool on) { set_focus_mode(on); };
-    items.push_back(focus);
+    if (focus_possible()) {
+        Item focus;
+        focus.id = L"focus.on";
+        focus.kind = Item::Kind::toggle;
+        focus.icon = L'\uE7B3';
+        focus.label = tr("focus_mode");
+        focus.detail = tr("focus_detail");
+        focus.on = focus_;
+        focus.toggled = [this](bool on) { set_focus_mode(on); };
+        items.push_back(focus);
 
-    if (focus.on) {
-        Item level;
-        level.id = L"focus.level";
-        level.kind = Item::Kind::slider;
-        level.joined = true;
-        level.label = tr("focus_level");
-        level.level = settings_.get_int("focus", "level", 20);
-        level.changed = [this](int value) {
-            store("focus", "level", std::to_string(value));
-            apply_focus_level();
-        };
-        items.push_back(level);
+        if (focus.on) {
+            Item level;
+            level.id = L"focus.level";
+            level.kind = Item::Kind::slider;
+            level.joined = true;
+            level.label = tr("focus_level");
+            level.level = settings_.get_int("focus", "level", 20);
+            level.changed = [this](int value) {
+                store("focus", "level", std::to_string(value));
+                apply_focus_level();
+            };
+            items.push_back(level);
+        }
     }
 
     present_rows(items);
