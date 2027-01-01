@@ -12,6 +12,7 @@
 #include "core/wallpaper_state.h"
 #include "core/worker.h"
 #include "platform/appearance.h"
+#include "platform/package.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -39,15 +40,28 @@ std::wstring read_number(const wchar_t* key, const wchar_t* name) {
     return RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS ? std::to_wstring(value) : L"";
 }
 
+// Of these a package gets a copy of its own, which Windows never reads.
+bool apart(const wchar_t* key) { return key == kDesktopKey || key == kFrameKey || key == kPointerKey; }
+
+void write_value(const wchar_t* key, const wchar_t* name, DWORD type, const void* data, DWORD size) {
+    if (apart(key)) write_user_value(key, name, type, data, size);
+    else RegSetKeyValueW(HKEY_CURRENT_USER, key, name, type, data, size);
+}
+
+void delete_value(const wchar_t* key, const wchar_t* name) {
+    if (apart(key)) delete_user_value(key, name);
+    else RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name);
+}
+
 // An empty text: there was none.
 void write_number(const wchar_t* key, const wchar_t* name, const std::wstring& text) {
     const DWORD value = std::wcstoul(text.c_str(), nullptr, 10);
-    if (text.empty()) RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name);
-    else RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_DWORD, &value, sizeof(value));
+    if (text.empty()) delete_value(key, name);
+    else write_value(key, name, REG_DWORD, &value, sizeof(value));
 }
 
 void write_text(const wchar_t* key, const wchar_t* name, const std::wstring& text) {
-    RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ, text.c_str(), static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)));
+    write_value(key, name, REG_SZ, text.c_str(), static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)));
 }
 
 std::wstring expanded(const std::wstring& path) {
@@ -405,7 +419,7 @@ void set_pointers(const PointerScheme& scheme) {
     appearance_worker().post("pointers", [scheme] {
         write_text(kPointerKey, nullptr, scheme.name);
         for (int i = 0; i < kPointers; ++i) {
-            if (scheme.files[i] == kAbsent) RegDeleteKeyValueW(HKEY_CURRENT_USER, kPointerKey, kPointerNames[i]);
+            if (scheme.files[i] == kAbsent) delete_value(kPointerKey, kPointerNames[i]);
             else write_text(kPointerKey, kPointerNames[i], scheme.files[i]);
         }
         SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, SPIF_SENDCHANGE);

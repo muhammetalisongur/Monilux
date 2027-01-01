@@ -6,7 +6,6 @@
 #include "app/language.h"
 #include "platform/appearance.h"
 #include "platform/links.h"
-#include "platform/package.h"
 #include "platform/system.h"
 
 namespace monilux {
@@ -17,13 +16,7 @@ constexpr UINT kPreviewMs = 3000;
 
 }  // namespace
 
-// A package cannot reach the night light of Windows; elsewhere the user chooses.
-bool Controller::warm_by_monitors() const { return is_packaged() || settings_.get("night", "by") == "monitors"; }
-
-bool Controller::night_possible() const {
-    if (!is_packaged() || !details_ready_ || !details_have_colours_) return true;
-    return std::any_of(details_.begin(), details_.end(), [](const MonitorDetails& found) { return found.gains.has_value(); });
-}
+bool Controller::warm_by_monitors() const { return settings_.get("night", "by") == "monitors"; }
 
 int Controller::warmth() const { return std::clamp(settings_.get_int("night", "warmth", kUsual), 0, 100); }
 
@@ -162,8 +155,8 @@ void Controller::choose_night_source(bool monitors) {
 }
 
 void Controller::warmth_rows(std::vector<Item>& items, bool joined, bool on) {
-    const bool monitors = warm_by_monitors(), possible = night_possible();
-    if (!is_packaged() && on) {
+    const bool monitors = warm_by_monitors();
+    if (on) {
         Item by;
         by.kind = Item::Kind::choice;
         by.id = L"night.by";
@@ -177,7 +170,7 @@ void Controller::warmth_rows(std::vector<Item>& items, bool joined, bool on) {
         joined = true;
     }
     const auto strength = monitors ? std::optional(warmth()) : night_light_strength();
-    if (strength && possible && on) {
+    if (strength && on) {
         Item slider;
         slider.kind = Item::Kind::slider;
         slider.id = L"night.strength";
@@ -198,7 +191,7 @@ void Controller::warmth_rows(std::vector<Item>& items, bool joined, bool on) {
         };
         items.push_back(slider);
     }
-    if (monitors && possible && on) {
+    if (monitors && on) {
         if (!details_ready_ || !details_have_colours_) load_colours();
         std::wstring missing;
         for (const MonitorState& monitor : state_.monitors) {
@@ -213,7 +206,7 @@ void Controller::warmth_rows(std::vector<Item>& items, bool joined, bool on) {
         if (!note.label.empty()) items.push_back(note);
     }
     // Where the program can do all of it by itself, there is nothing to look for in Windows.
-    if (!is_packaged() && night_on()) return;
+    if (night_on()) return;
     Item page;
     page.kind = Item::Kind::action;
     page.id = L"night.windows";
@@ -221,7 +214,7 @@ void Controller::warmth_rows(std::vector<Item>& items, bool joined, bool on) {
     page.detail = tr("night_windows_detail");
     page.button = tr("open_page");
     page.quiet = true;
-    page.joined = joined && possible;
+    page.joined = joined;
     if (!page.joined) page.icon = L'\uE708';
     page.clicked = [] { open_link(L"ms-settings:nightlight"); };
     items.push_back(page);

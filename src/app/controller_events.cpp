@@ -324,6 +324,9 @@ bool Controller::handle_event(UINT message, WPARAM wparam, LPARAM lparam) {
     case kUpdateMessage:
         on_update(std::unique_ptr<std::string>(reinterpret_cast<std::string*>(lparam)));
         return true;
+    case kStoreMessage:
+        finish_update(wparam ? asked_ : "0");  // the Store has none yet: nothing to tell
+        return true;
     case kInstallMessage:
         on_install(static_cast<int>(wparam));
         return true;

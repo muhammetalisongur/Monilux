@@ -58,6 +58,7 @@ inline constexpr UINT kProgramMessage = WM_APP + 29;  // WPARAM: the profile a p
 inline constexpr UINT kInputMessage = WM_APP + 30;  // WPARAM: the input a monitor shows, LPARAM: std::wstring*, the monitor
 inline constexpr UINT kSoundMessage = WM_APP + 31;   // the sound outputs or their volume changed
 inline constexpr UINT kSoundsMessage = WM_APP + 32;  // LPARAM: std::map<std::wstring, SoundOutput>*, by monitor
+inline constexpr UINT kStoreMessage = WM_APP + 34;   // WPARAM: what the Store says of a newer package, see ask_store_update()
 inline constexpr UINT kLooksMessage = WM_APP + 33;   // the theme was changed: what goes with it follows
 inline constexpr UINT kCleanedMessage = WM_APP + 24;  // the black screens are gone
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
@@ -222,6 +223,7 @@ private:
     void show_updated();
     void daily_update_check();
     void on_update(std::unique_ptr<std::string> found);
+    void finish_update(const std::string& found);
     void ask_reset();
     void reset_settings();
     void replace_settings(const Settings& next);  // the old file is kept as a backup
@@ -267,7 +269,6 @@ private:
     void game_row(std::vector<Item>& items, int id);
     // controller_warmth.cpp
     bool warm_by_monitors() const;  // the night light: by their colours, not by Windows
-    bool night_possible() const;    // in a package it takes a monitor that can change its colours
     int warmth() const;
     std::optional<bool> night_on() const;
     bool switch_night(bool on);
@@ -593,6 +594,7 @@ private:
     bool asked_by_hand_ = false;
     int installing_ = -1;  // like WPARAM of kInstallMessage; -1 while nothing is
     std::string newer_;          // version of a newer release
+    std::string asked_;          // the one the Store is being asked for
     std::vector<std::pair<std::wstring, int>> before_idle_;
     std::vector<std::wstring> idle_off_;     // turned off some time after the dimming
     std::vector<std::wstring> woken_;        // and since on again: they may need a moment to answer

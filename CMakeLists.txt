@@ -17,6 +17,7 @@ add_library(monilux_core STATIC
     src/core/awake.cpp
     src/core/known_programs.cpp
     src/core/command.cpp
+    src/core/reg_line.cpp
     src/core/transfer.cpp
     src/core/event_log.cpp
     src/core/flyout_layout.cpp
@@ -165,6 +166,7 @@ add_executable(monilux_tests
     tests/test_awake.cpp
     tests/test_known_programs.cpp
     tests/test_command.cpp
+    tests/test_reg_line.cpp
     tests/test_transfer.cpp
     tests/test_event_log.cpp
     tests/test_flyout_layout.cpp

@@ -12,6 +12,7 @@
 
 #include "core/night_light.h"
 #include "core/worker.h"
+#include "platform/package.h"
 #include "platform/system.h"
 
 using Microsoft::WRL::ComPtr;
@@ -37,7 +38,7 @@ std::vector<std::uint8_t> read_blob(const wchar_t* key) {
 }
 
 bool write_blob(const wchar_t* key, const std::vector<std::uint8_t>& blob) {
-    return RegSetKeyValueW(HKEY_CURRENT_USER, key, L"Data", REG_BINARY, blob.data(), static_cast<DWORD>(blob.size())) == ERROR_SUCCESS;
+    return write_user_value(key, L"Data", REG_BINARY, blob.data(), static_cast<DWORD>(blob.size()));
 }
 
 std::uint64_t unix_now() {
