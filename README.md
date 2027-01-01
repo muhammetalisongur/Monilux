@@ -134,7 +134,7 @@ ctest --preset release
 ```
 
 The resulting program, `build\Release\Monilux.exe`, has no runtime dependencies. To create the installer
-and the portable archive, run `tools\package.ps1 -Version 1.0.3`, which requires [NSIS](https://nsis.sourceforge.io).
+and the portable archive, run `tools\package.ps1 -Version 1.0.2`, which requires [NSIS](https://nsis.sourceforge.io).
 
 ## Privacy
 
