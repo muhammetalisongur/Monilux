@@ -344,9 +344,7 @@ void Controller::theme_conditions(std::vector<Item>& items) {
 
 void Controller::night_rows(std::vector<Item>& items) {
     const auto again = [this] { appearance_again(); };
-    if (!night_possible()) {
-        // only by Windows itself
-    } else if (!night_on()) {
+    if (!night_on()) {
         items.push_back(make(Item::Kind::note, L"night.unknown", tr("night_unknown")));
     } else {
         Item now = make(Item::Kind::toggle, L"night.now", tr("night_light"));

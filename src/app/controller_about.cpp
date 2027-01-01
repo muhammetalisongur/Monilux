@@ -23,6 +23,7 @@ constexpr wchar_t kApiHost[] = L"api.github.com";
 constexpr wchar_t kApiPath[] = L"/repos/muhammetalisongur/Monilux/releases/latest";
 constexpr wchar_t kReleasesPage[] = L"https://github.com/muhammetalisongur/Monilux/releases/latest";
 
+constexpr wchar_t kStorePage[] = L"ms-windows-store://pdp/?productid=9NMLFW6JJ0Q7";
 constexpr wchar_t kFileHost[] = L"github.com";
 constexpr wchar_t kFilePath[] = L"/muhammetalisongur/Monilux/releases/download/v";
 constexpr wchar_t kLicensePage[] = L"https://github.com/muhammetalisongur/Monilux/blob/main/LICENSE";
@@ -101,7 +102,7 @@ void Controller::check_updates(bool by_hand) {
 }
 
 void Controller::daily_update_check() {
-    if (is_packaged() || !settings_.get_int("update", "auto", 1)) return;  // the Store brings its own updates
+    if (!settings_.get_int("update", "auto", 1)) return;
     if (settings_.get_int("update", "day", 0) == today()) return;
     store("update", "day", std::to_string(today()));
     check_updates(false);
@@ -110,7 +111,7 @@ void Controller::daily_update_check() {
 // Found earlier and still not installed: it stays on offer after a restart, without a notice.
 void Controller::recall_update() {
     const std::string found = settings_.get("update", "found");
-    if (!is_packaged() && newer_version(found, narrow(MONILUX_VERSION_W))) newer_ = found;
+    if (newer_version(found, narrow(MONILUX_VERSION_W))) newer_ = found;
     // The first start after an update shows, where it was asked for, that it is done.
     const std::string installed = settings_.get("update", "installing");
     if (installed.empty()) return;
@@ -129,9 +130,12 @@ void Controller::show_updated() {
 
 void Controller::install_update() {
     if (checking_ || installing_ >= 0) return;
+    // A package is replaced by the Store; where that cannot be done from here, its page opens.
+    if (is_packaged() && !install_store_update(window_, kInstallMessage)) return open_link(kStorePage);
     installing_ = 0;
     update_status_.clear();
     store("update", "installing", newer_);
+    if (is_packaged()) return settings_window_.refresh();
     checking_thread_ = std::jthread([window = window_, language = widen(current_language())](const std::stop_token& stop) {
         const auto tell = [window](int state) { PostMessageW(window, kInstallMessage, static_cast<WPARAM>(state), 0); };
         if (!fetch_and_install(stop, language, tell) && !stop.stop_requested()) tell(kInstallFailed);
@@ -150,8 +154,16 @@ void Controller::on_install(int state) {
 }
 
 void Controller::on_update(std::unique_ptr<std::string> found) {
-    checking_ = false;
     log_event("update check: " + (found->empty() ? "no answer" : *found));
+    // The Store may take some days longer than the release: a package waits for it.
+    asked_ = *found;
+    if (is_packaged() && newer_version(*found, narrow(MONILUX_VERSION_W)) && ask_store_update(window_, kStoreMessage)) return;
+    finish_update(*found);
+}
+
+void Controller::finish_update(const std::string& answer) {
+    const std::string* found = &answer;
+    checking_ = false;
     update_status_ = found->empty() ? "update_failed" : "";
     if (!found->empty()) {
         newer_ = newer_version(*found, narrow(MONILUX_VERSION_W)) ? *found : "";
@@ -235,7 +247,7 @@ void Controller::update_rows(std::vector<Item>& items) {
         if (update_status_ != "update_broken") check.detail = tr("update_found") + L" " + widen(newer_);
         check.quiet = false;
         // A copy that was only unpacked is replaced by its owner.
-        const bool own = installed_by_setup();
+        const bool own = installed_by_setup() || is_packaged();
         check.button = tr(own ? "update_now" : "download");
         check.clicked = [this, own] { own ? install_update() : open_link(kReleasesPage); };
         if (installing_ >= 0) {
@@ -289,7 +301,7 @@ void Controller::support_page(std::vector<Item>& items) {
 void Controller::about_page(std::vector<Item>& items) {
     items.push_back(banner(L"h.about", L"Monilux " MONILUX_VERSION_W, copyright()));
 
-    if (!is_packaged()) update_rows(items);
+    update_rows(items);
     project_rows(items);
 
 #ifdef _DEBUG  // to look at it again while working on it

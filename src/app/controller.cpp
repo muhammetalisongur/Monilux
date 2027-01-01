@@ -16,6 +16,7 @@
 #include "platform/appearance.h"
 #include "platform/programs.h"
 #include "platform/cleaning.h"
+#include "platform/package.h"
 #include "platform/system.h"
 #include "../../res/resource.h"
 
@@ -81,7 +82,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
               text.sound = tr("sound_all");
               text.show_sound = has(Feature::panel_sound) && (sound_share_ || can_share_sound());
               text.sounding = sound_share_ != nullptr;
-              if (has(Feature::panel_night) && night_possible()) {
+              if (has(Feature::panel_night)) {
                   const bool on = night_on().value_or(false);
                   text.show_night = night_on() && (on || night_follows() || night_button_);
                   text.night_on = on;
@@ -168,6 +169,11 @@ Controller::Controller(HINSTANCE instance, HWND window)
     record_events();
     migrate_wallpaper(settings_);
     migrate_looks(settings_);
+    // Up to 1.0.1 a package knew the night light by the monitors only: whoever used it keeps that.
+    if (is_packaged() && !settings_.get_int("night", "free", 0)) {
+        settings_.set("night", "free", "1");
+        if (settings_.get_int("general", "welcomed", 0) && settings_.get("night", "by").empty()) settings_.set("night", "by", "monitors");
+    }
     // The way back is there until the computer starts anew.
     if (!settings_.get("wallpaper", "before").empty() && !session_mark(kWallpaperMark)) store("wallpaper", "before", "");
     load_language(settings_.get("general", "language"));
