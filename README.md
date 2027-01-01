@@ -22,6 +22,8 @@ From the [latest release](https://github.com/muhammetalisongur/Monilux/releases/
 | `Monilux-x.y.z-setup.exe` | Recommended. Installs for the current user without administrator rights and can be removed in Windows Settings. |
 | `Monilux-x.y.z-portable.zip` | Use without installation. Extract the archive and start the program. |
 
+Or from the [Microsoft Store](https://apps.microsoft.com/detail/9NMLFW6JJ0Q7), which keeps it up to date.
+
 Or from [WinGet](https://learn.microsoft.com/windows/package-manager/winget/) or [Chocolatey](https://community.chocolatey.org/packages/monilux), which install the same setup:
 
 ```

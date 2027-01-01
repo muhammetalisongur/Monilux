@@ -129,7 +129,6 @@
  "p_lock_text": "تنطفئ الشاشات التي تختارها عند قفل الحاسوب وتعود عند فتح القفل.",
  "p_inside": "داخل التطبيق",
  "p_inside_text": "صفحات Monilux الحقيقية. اختر إحداها.",
- "p_for_windows": "تنزيل لنظام Windows",
  "p_other_ways": "طرق أخرى: winget وChocolatey ونسخة محمولة",
  "p_get": "احصل على Monilux",
  "p_installer": "برنامج التثبيت",

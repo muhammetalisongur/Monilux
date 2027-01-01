@@ -129,7 +129,6 @@
  "p_lock_text": "Os monitores escolhidos desligam ao bloquear o computador e voltam ao desbloquear.",
  "p_inside": "Por dentro",
  "p_inside_text": "As páginas reais do Monilux. Escolha uma.",
- "p_for_windows": "Baixar para Windows",
  "p_other_ways": "Outras formas: winget, Chocolatey, portátil",
  "p_get": "Baixar o Monilux",
  "p_installer": "Instalador",

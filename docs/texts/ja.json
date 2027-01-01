@@ -129,7 +129,6 @@
  "p_lock_text": "選んだモニターは、ロックするとオフになり、ロックを解除すると元に戻ります。",
  "p_inside": "アプリの中",
  "p_inside_text": "Monilux の実際の画面です。選んでください。",
- "p_for_windows": "Windows 版をダウンロード",
  "p_other_ways": "その他の方法: winget、Chocolatey、ポータブル",
  "p_get": "Monilux を入手",
  "p_installer": "インストーラー",

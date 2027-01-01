@@ -129,7 +129,6 @@
  "p_lock_text": "आपके चुने मॉनिटर कंप्यूटर लॉक करने पर बंद होते हैं और अनलॉक करने पर लौट आते हैं।",
  "p_inside": "ऐप के अंदर",
  "p_inside_text": "Monilux के असली पेज। कोई एक चुनें।",
- "p_for_windows": "Windows के लिए डाउनलोड करें",
  "p_other_ways": "अन्य तरीके: winget, Chocolatey, पोर्टेबल",
  "p_get": "Monilux पाएँ",
  "p_installer": "इंस्टॉलर",
