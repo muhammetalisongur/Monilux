@@ -129,7 +129,6 @@
  "p_lock_text": "Les écrans choisis s’éteignent quand vous verrouillez l’ordinateur et reviennent au déverrouillage.",
  "p_inside": "À l’intérieur",
  "p_inside_text": "Les vraies pages de Monilux. Choisissez-en une.",
- "p_for_windows": "Télécharger pour Windows",
  "p_other_ways": "Autres moyens : winget, Chocolatey, version portable",
  "p_get": "Obtenir Monilux",
  "p_installer": "Programme d’installation",

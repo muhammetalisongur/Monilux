@@ -129,7 +129,6 @@
  "p_lock_text": "锁定电脑时，所选显示器会关闭；解锁后恢复。",
  "p_inside": "应用内部",
  "p_inside_text": "Monilux 的真实页面。选择一个。",
- "p_for_windows": "下载 Windows 版",
  "p_other_ways": "其他方式：winget、Chocolatey、便携版",
  "p_get": "获取 Monilux",
  "p_installer": "安装程序",

@@ -129,7 +129,6 @@
  "p_lock_text": "The monitors you choose turn off when you lock the computer and are back when you unlock it.",
  "p_inside": "Inside the app",
  "p_inside_text": "The real pages of Monilux. Choose one.",
- "p_for_windows": "Download for Windows",
  "p_other_ways": "Other ways: winget, Chocolatey, portable",
  "p_get": "Get Monilux",
  "p_installer": "Installer",

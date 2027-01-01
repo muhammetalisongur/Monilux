@@ -129,7 +129,6 @@
  "p_lock_text": "Seçtiğiniz monitörler bilgisayarı kilitlediğinizde kapanır, kilidi açtığınızda geri gelir.",
  "p_inside": "Uygulamanın içi",
  "p_inside_text": "Monilux'un gerçek sayfaları. Birini seçin.",
- "p_for_windows": "Windows için indir",
  "p_other_ways": "Diğer yollar: winget, Chocolatey, taşınabilir",
  "p_get": "Monilux'u indirin",
  "p_installer": "Kurulum",

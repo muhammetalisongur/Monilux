@@ -129,7 +129,6 @@
  "p_lock_text": "Die gewählten Monitore gehen beim Sperren des Computers aus und beim Entsperren wieder an.",
  "p_inside": "Ein Blick hinein",
  "p_inside_text": "Die echten Seiten von Monilux. Wählen Sie eine.",
- "p_for_windows": "Für Windows herunterladen",
  "p_other_ways": "Weitere Wege: winget, Chocolatey, portabel",
  "p_get": "Monilux herunterladen",
  "p_installer": "Installation",
