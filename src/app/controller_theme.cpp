@@ -133,6 +133,8 @@ void Controller::postpone_theme() {
 }
 
 bool Controller::light_bar(bool light) const {
+    // Left to Windows it can also be dark under light programs.
+    if (settings_.get("theme", "mode", "leave") == "leave" && light == light_theme()) return light_taskbar();
     const std::string own = settings_.get("theme", "taskbar");
     return own == "light" || (own != "dark" && light);
 }
@@ -257,7 +259,7 @@ void Controller::theme_rows(std::vector<Item>& items) {
     constexpr const char* themes[] = {"leave", "auto", "light", "dark"};
     Item theme = make(Item::Kind::choice, L"theme.mode", tr("toggle_theme"));
     theme.icon = L'\uE790';
-    theme.options = {tr("state_off"), tr("theme_auto"), tr("tab_light"), tr("tab_dark")};
+    theme.options = {tr("theme_leave"), tr("theme_auto"), tr("tab_light"), tr("tab_dark")};
     const std::string mode = settings_.get("theme", "mode", "leave");
     if (mode == "leave") theme.detail = tr("theme_off");
     if (mode == "auto") theme.detail = tr(position() ? "theme_auto_sun" : "theme_auto_clock");
@@ -268,8 +270,6 @@ void Controller::theme_rows(std::vector<Item>& items) {
     }
     theme.changed = [this, again](int index) {
         constexpr const char* names[] = {"leave", "auto", "light", "dark"};
-        const bool was_off = settings_.get("theme", "mode", "leave") == "leave";
-        if (index && was_off && has(Feature::wallpaper) && settings_.get("wallpaper", "mode", "leave") != "leave") keep_wallpaper();
         store("theme", "mode", names[index]);
         again();
     };

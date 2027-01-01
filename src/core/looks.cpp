@@ -16,6 +16,20 @@ constexpr Blend kDarkBlends[] = {
     {0x0B1026, 0x1B1240, 0x3B3FA0, 0x0E3A5C}, {0x1A0B1E, 0x2B0F1B, 0x8A2F4F, 0x4A1C5E}, {0x06181A, 0x0B2A2B, 0x14706B, 0x0A3E5A},
     {0x14102B, 0x07101F, 0x6B3FC0, 0x173A78}, {0x1C120B, 0x120B14, 0xA5561F, 0x5A1F3A}, {0x101216, 0x1B1F26, 0x3A4453, 0x272C36},
     {0x081420, 0x04080F, 0x1F6FA8, 0x0F2F5F}, {0x0C170F, 0x07100D, 0x2F7D45, 0x155050}};
+// Stronger colours, and then some that are darker than a light theme or lighter than a dark one.
+constexpr int kStrong = 11;
+constexpr Blend kLightMore[] = {
+    {0xA8D4FF, 0xFFC4DC, 0xFFF1D6, 0x7FB2FF}, {0xFFB997, 0xFF9FB4, 0xFFE9B0, 0xFF8E7B}, {0x9BE8C8, 0x8FD0F5, 0xF4FFD9, 0x6FD4BE}, {0xCDB4FF, 0xFFB8E0, 0xFFE9F5, 0xAA9CFF},
+    {0xFFE08A, 0xFFB98A, 0xFFFBE0, 0xFFA870}, {0x8FE0EE, 0xB6F0C0, 0xFFFFFF, 0x72C8E8}, {0xF7A8C4, 0xB5C0FF, 0xFFFFFF, 0xEE93BE}, {0xC4E88E, 0xFFEC9C, 0xFFFFEE, 0x93D484},
+    {0xA6B8FF, 0xA0EBEB, 0xF6F0FF, 0x9AA6F8}, {0xF5C6AA, 0xC9B6F2, 0xFFF6EC, 0xF2AC88}, {0xFFC2E2, 0xFFD0A8, 0xFFF8F0, 0xFFA6CA},
+    {0x35507A, 0x6A4A7E, 0xC98A8E, 0x2F7C9A}, {0x2F5E5A, 0x3E4F7A, 0x7FB59A, 0x24406A}, {0x5A3A5E, 0x8A4A4E, 0xE0A06E, 0x4A3E86},
+    {0x0A0A0C, 0x050506, 0x3A3A44, 0x1A1A22}, {0x08080C, 0x040406, 0x2C5BD0, 0x6A1E8E}, {0x0A0706, 0x050303, 0xD05A20, 0x7A1436}};
+constexpr Blend kDarkMore[] = {
+    {0x120A3A, 0x3A0A4A, 0xD8307A, 0x2A5CE0}, {0x041E2E, 0x06302A, 0x16B89C, 0x1560C0}, {0x2A0A12, 0x14061E, 0xE85C22, 0x9A1A6A}, {0x0A0A2E, 0x1A0636, 0x7048F0, 0x00A0C8},
+    {0x08200E, 0x04141A, 0x74B82A, 0x0A8A7A}, {0x200414, 0x0E0620, 0xD01E70, 0x5A2AD8}, {0x1E1404, 0x200A08, 0xD89018, 0xB0361A}, {0x04122E, 0x040A18, 0x2880F0, 0x4A2AD0},
+    {0x1C0620, 0x06122A, 0xB44EE0, 0x1A7AD8}, {0x10181C, 0x0C0E18, 0x4AA0B8, 0x8A4A9E}, {0x0E1A2E, 0x2A0A20, 0x00A6D4, 0xB82A56},
+    {0x697BA5, 0x9C84AC, 0xD1B5B1, 0x5B88AC}, {0x5F8C86, 0x7B90AC, 0xC6CAAF, 0x4D7390}, {0x8A6C88, 0xAC7F7A, 0xD4B790, 0x776BA5}, {0x757F8D, 0x9099A5, 0xC6CACE, 0x65707B},
+    {0x977F67, 0x90727F, 0xD0C09E, 0xA57559}, {0x8478A9, 0x6B7FAF, 0xCABED4, 0x9777A5}};
 
 float part(unsigned colour, int shift) { return static_cast<float>(colour >> shift & 0xFF); }
 
@@ -43,7 +57,7 @@ const wchar_t* const kPointerNames[kPointers] = {L"Arrow", L"Help", L"AppStartin
 
 std::span<const Blend> blends(bool light) {
     // After the chosen ones, one for each colour Windows offers but black, going into its neighbour.
-    const auto all = [](std::span<const Blend> first, bool bright) {
+    const auto all = [](std::span<const Blend> first, std::span<const Blend> more, bool bright) {
         std::vector<Blend> made(first.begin(), first.end());
         const auto colours = windows_colours().first(windows_colours().size() - 1);
         for (std::size_t i = 0; i < colours.size(); ++i) {
@@ -51,10 +65,24 @@ std::span<const Blend> blends(bool light) {
             if (bright) made.push_back({toward(colour, 0xFFFFFF, 0.72f), toward(next, 0xFFFFFF, 0.80f), toward(colour, 0xFFFFFF, 0.92f), toward(next, 0xFFFFFF, 0.62f)});
             else made.push_back({toward(colour, 0x000000, 0.82f), toward(next, 0x000000, 0.88f), toward(colour, 0x000000, 0.36f), toward(next, 0x000000, 0.62f)});
         }
+        made.insert(made.end(), more.begin(), more.end());  // last: a chosen one is kept by its number
         return made;
     };
-    static const std::vector<Blend> lights = all(kLightBlends, true), darks = all(kDarkBlends, false);
+    static const std::vector<Blend> lights = all(kLightBlends, kLightMore, true), darks = all(kDarkBlends, kDarkMore, false);
     return light ? lights : darks;
+}
+
+std::vector<int> blend_order(bool light) {
+    const int first = static_cast<int>(std::size(kLightBlends)), all = static_cast<int>(blends(light).size()), more = all - static_cast<int>(std::size(kLightMore));
+    std::vector<int> order;
+    const auto add = [&](int from, int to) {
+        for (int i = from; i < to; ++i) order.push_back(i);
+    };
+    add(0, first);
+    add(more, more + kStrong);
+    add(first, more);
+    add(more + kStrong, all);
+    return order;
 }
 
 unsigned blend_pixel(const Blend& blend, float across, float down) {

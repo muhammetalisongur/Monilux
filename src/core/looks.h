@@ -19,6 +19,7 @@ struct Blend {
     unsigned upper, lower;   // two lights over it
 };
 std::span<const Blend> blends(bool light);
+std::vector<int> blend_order(bool light);  // as they are offered, by their numbers
 // The colour at a place of the picture, both from 0 to 1.
 unsigned blend_pixel(const Blend& blend, float across, float down);
 

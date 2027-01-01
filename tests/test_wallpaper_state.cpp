@@ -67,12 +67,13 @@ TEST_CASE("an update does not put the same wallpaper there again") {
     CHECK(none.get("wallpaper", "applied").empty());
 }
 
-TEST_CASE("colours to choose from are as light or dark as their theme, each once") {
+TEST_CASE("most colours to choose from are as light or dark as their theme, each once") {
     for (const bool light : {true, false}) {
         std::set<unsigned> seen;
         for (const unsigned colour : plain_colours(light)) {
             const unsigned sum = (colour >> 16) + (colour >> 8 & 0xFF) + (colour & 0xFF);
-            CHECK((light ? sum > 550 : sum < 220));
+            if (seen.size() < 15) CHECK((light ? sum > 550 : sum < 220));
+            else CHECK((light ? sum < 400 : sum > 400 && sum < 540));  // a few of the other kind
             CHECK(seen.insert(colour).second);
             CHECK(parse_colour(colour_text(colour)) == colour);
         }
@@ -106,4 +107,52 @@ TEST_CASE("the wallpaper from before stays on its computer") {
     CHECK(other->get("wallpaper", "before").empty());
     CHECK(other->get("wallpaper", "applied") == "again");
     CHECK_FALSE(settings_differ(settings, *other));
+}
+
+TEST_CASE("what rested without a theme stays off after the update") {
+    const auto used = [](const char* theme) {
+        Settings settings;
+        settings.set("general", "language", "en");
+        if (*theme) settings.set("theme", "mode", theme);
+        settings.set("wallpaper", "mode", "own");
+        settings.set("wallpaper", "light", "D:\\mine.jpg");
+        settings.set("accent", "on", "1");
+        settings.set("pointers", "on", "1");
+        return settings;
+    };
+    for (const char* theme : {"", "leave"}) {
+        Settings settings = used(theme);
+        migrate_looks(settings);
+        CHECK(settings.get("wallpaper", "mode") == "leave");
+        CHECK(settings.get("wallpaper", "light") == "D:\\mine.jpg");  // there again when it is turned on
+        CHECK(settings.get_int("accent", "on", 0) == 0);
+        CHECK(settings.get_int("pointers", "on", 0) == 0);
+        // Turned on afterwards it stays on, also over a start, an export and an import.
+        settings.set("wallpaper", "mode", "slides");
+        settings.set("accent", "on", "1");
+        auto other = import_settings(export_settings(settings));
+        REQUIRE(other);
+        migrate_looks(*other);
+        CHECK(other->get("wallpaper", "mode") == "slides");
+        CHECK(other->get_int("accent", "on", 0) == 1);
+        CHECK_FALSE(settings_differ(settings, *other));
+    }
+    for (const char* theme : {"auto", "light", "dark"}) {
+        Settings settings = used(theme);
+        migrate_looks(settings);
+        CHECK(settings.get("wallpaper", "mode") == "own");
+        CHECK(settings.get_int("accent", "on", 0) == 1);
+        CHECK(settings.get_int("pointers", "on", 0) == 1);
+    }
+}
+
+TEST_CASE("a file of an earlier version is compared as it will be") {
+    Settings old;
+    old.set("general", "language", "en");
+    old.set("accent", "on", "1");
+    Settings now = old;
+    migrate_looks(now);
+    CHECK_FALSE(settings_differ(now, old));
+    now.set("accent", "on", "1");
+    CHECK(settings_differ(now, old));
 }

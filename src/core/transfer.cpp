@@ -5,6 +5,7 @@
 
 #include "core/known_programs.h"
 #include "core/monitor_prefs.h"
+#include "core/wallpaper_state.h"
 
 namespace monilux {
 namespace {
@@ -52,6 +53,7 @@ std::string export_settings(Settings settings) {
 bool settings_differ(const Settings& now, const Settings& next) {
     const auto chosen = [](const Settings& from) {
         Settings kept = *Settings::parse(export_settings(from));
+        migrate_looks(kept);  // as it will be after the import
         for (const char* section : {"night", "theme", "wallpaper"}) kept.set(section, "applied", "");
         for (const std::string& section : kept.sections()) {
             if (is_program_section(section)) kept.erase_section(section);

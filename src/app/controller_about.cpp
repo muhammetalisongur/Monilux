@@ -193,6 +193,7 @@ void Controller::replace_settings(const Settings& next) {
     backed_up_ = backup_settings();
     settings_ = next;
     migrate_wallpaper(settings_);
+    migrate_looks(settings_);
     save_settings(settings_);
     record_events();
     cancel_ramp();

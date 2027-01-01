@@ -66,8 +66,10 @@ std::optional<unsigned> parse_colour(std::wstring_view text) {
 }
 
 std::span<const unsigned> plain_colours(bool light) {
-    static constexpr unsigned kLight[] = {0xDCE9F7, 0xF3F3F3, 0xFFFFFF, 0xD9EFE3, 0xFBE7D3, 0xF6DDE3, 0xE6E0F5, 0xEDE6D6, 0xBFD7EA};
-    static constexpr unsigned kDark[] = {0x202020, 0x000000, 0x0F1B2D, 0x10261F, 0x2B1B12, 0x2A121C, 0x1E1533, 0x2F3640, 0x12343B};
+    static constexpr unsigned kLight[] = {0xDCE9F7, 0xF3F3F3, 0xFFFFFF, 0xD9EFE3, 0xFBE7D3, 0xF6DDE3, 0xE6E0F5, 0xEDE6D6, 0xBFD7EA,
+                                           0xBFE8F2, 0xFFD9A0, 0xFFC4B0, 0xC6EBB0, 0xF2C2E0, 0xFFF0A0, 0x5B7A99, 0x6B5B8C, 0x4F7F77, 0x8A5A5A, 0x3A4250, 0x1C1C1E};
+    static constexpr unsigned kDark[] = {0x202020, 0x000000, 0x0F1B2D, 0x10261F, 0x2B1B12, 0x2A121C, 0x1E1533, 0x2F3640, 0x12343B,
+                                          0x3D0F2E, 0x0B3B2E, 0x3A1E05, 0x1A1A4A, 0x4A1010, 0x003344, 0x7A8CA6, 0x8E82AD, 0x7FA39B, 0xA88A8A, 0x9AA3AE, 0xB8A58C};
     return light ? std::span<const unsigned>(kLight) : std::span<const unsigned>(kDark);
 }
 
@@ -100,6 +102,16 @@ void migrate_wallpaper(Settings& settings) {
     if (mode.empty() || mode == "leave" || !settings.get("wallpaper", "applied").empty()) return;
     const std::string applied = settings.get("theme", "applied");
     settings.set("wallpaper", "applied", applied.empty() ? "again" : applied);
+}
+
+void migrate_looks(Settings& settings) {
+    if (settings.get_int("theme", "looks_apart", 0)) return;
+    settings.set("theme", "looks_apart", "1");
+    if (settings.get("theme", "mode", "leave") != "leave") return;
+    if (settings.get("wallpaper", "mode", "leave") != "leave") settings.set("wallpaper", "mode", "leave");
+    for (const char* section : {"accent", "pointers"}) {
+        if (settings.get_int(section, "on", 0)) settings.set(section, "on", "0");
+    }
 }
 
 }  // namespace monilux
