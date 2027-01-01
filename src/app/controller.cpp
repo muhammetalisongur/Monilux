@@ -167,6 +167,7 @@ Controller::Controller(HINSTANCE instance, HWND window)
       }) {
     record_events();
     migrate_wallpaper(settings_);
+    migrate_looks(settings_);
     // The way back is there until the computer starts anew.
     if (!settings_.get("wallpaper", "before").empty() && !session_mark(kWallpaperMark)) store("wallpaper", "before", "");
     load_language(settings_.get("general", "language"));
@@ -867,6 +868,10 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         return true;
     case WM_COPYDATA:
         return on_command(reinterpret_cast<HWND>(wparam), *reinterpret_cast<const COPYDATASTRUCT*>(lparam));
+    case kLooksMessage:
+        apply_looks();
+        remember_accent();
+        return true;
     case kPictureMessage:
         choose_wallpaper();
         return true;
@@ -928,8 +933,7 @@ bool Controller::handle(UINT message, WPARAM wparam, LPARAM lparam) {
         if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"ImmersiveColorSet") == 0) {
             update_icon();
             flyout_.theme_changed();
-            apply_looks();
-            remember_accent();
+            PostMessageW(window_, kLooksMessage, 0, 0);
         }
         // The way Windows writes the time may have changed.
         if (lparam && lstrcmpW(reinterpret_cast<const wchar_t*>(lparam), L"intl") == 0) settings_window_.refresh();

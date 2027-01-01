@@ -36,12 +36,15 @@ Placement placed_picture(int layout, int width, int height, int screen_width, in
 
 std::wstring colour_text(unsigned colour);  // RRGGBB
 std::optional<unsigned> parse_colour(std::wstring_view text);
-// Quiet ones for the theme.
+// Quiet ones for the theme, and a few that are darker or lighter than it.
 std::span<const unsigned> plain_colours(bool light);
 std::span<const unsigned> windows_colours();  // those of the background settings of Windows
 
 // Up to 1.0 only the theme knew what was applied, a wallpaper in use is not put there a second time,
 // and the pictures of Windows were a source of their own.
 void migrate_wallpaper(Settings& settings);
+// Up to 1.0.1 the wallpaper, the accent colour and the pointers rested while the theme was left to
+// Windows. Whoever had it so sees no change: they are off then, once.
+void migrate_looks(Settings& settings);
 
 }  // namespace monilux

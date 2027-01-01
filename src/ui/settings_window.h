@@ -180,6 +180,7 @@ private:
     void access_set(const std::wstring& id, int value);
     void access_text(const std::wstring& id, const std::wstring& value);
     void draw_item(std::size_t index, std::uint64_t now, float rise);
+    const std::wstring& choice_value(const Item& item, const D2D1_RECT_F& control) const;  // the short one where the long one does not fit
     float entrance(std::size_t row, std::uint64_t now) const;  // 0 .. 1
     void animate();
     bool moving(std::uint64_t now) const;

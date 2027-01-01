@@ -788,6 +788,12 @@ float SettingsWindow::entrance(std::size_t row, std::uint64_t now) const {
     return stagger(now - entered_, static_cast<int>(std::min<std::size_t>(row, kStaggered)), kRowDelay, kRowMs);
 }
 
+const std::wstring& SettingsWindow::choice_value(const Item& item, const D2D1_RECT_F& control) const {
+    const std::wstring& chosen = item.selected >= 0 && item.selected < static_cast<int>(item.options.size()) ? item.options[item.selected] : item.value;
+    const bool fits = item.value_short.empty() || canvas_.text_width(chosen, Canvas::Font::text) <= control.right - 34 - control.left;
+    return fits ? chosen : item.value_short;
+}
+
 void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise) {
     const Palette colors = palette(light_, backdrop_);
     const Item& item = items_[index];
@@ -937,7 +943,11 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
 
     float label_right = card.right - 16;
     if (item.kind == Item::Kind::slider) label_right = control.left - 12;
-    else if (item.kind == Item::Kind::toggle || item.kind == Item::Kind::choice || item.kind == Item::Kind::field ||
+    else if (item.kind == Item::Kind::choice) {
+        // A short value leaves its room to the words.
+        const float value = item.views && item.selected >= 0 ? kPreviewWidth + 8 : canvas_.text_width(choice_value(item, control), Canvas::Font::text);
+        label_right = std::max(control.left, control.right - 34 - value) - 12;
+    } else if (item.kind == Item::Kind::toggle || item.kind == Item::Kind::field ||
              item.kind == Item::Kind::time || item.kind == Item::Kind::place) label_right = control.left - 12;
     else if (item.kind == Item::Kind::key && (item.clicked || capturing_ == item.id)) label_right = control.left - 12;
     else label_right = button.left - 12;
@@ -998,7 +1008,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
     case Item::Kind::choice: {
         // The value and an arrow; the options open under the row.
         const bool turning = expanded_ == item.id || (expanded_.empty() && closing_ == item.id);
-        const std::wstring& shown = item.selected >= 0 && item.selected < static_cast<int>(item.options.size()) ? item.options[item.selected] : item.value;
+        const std::wstring& shown = choice_value(item, control);
         const bool named = !item.value_short.empty() && expanded_ == item.id;  // the rows under it say it
         if (item.views && item.selected >= 0) {
             const float middle = (control.top + control.bottom) / 2;
@@ -1006,8 +1016,7 @@ void SettingsWindow::draw_item(std::size_t index, std::uint64_t now, float rise)
             canvas_.image(item.views(item.selected), view);
             canvas_.outline(view, 5, colors.track, 1.0f);
         } else if (!shown.empty() && !named) {
-            const bool fits = item.value_short.empty() || canvas_.text_width(shown, Canvas::Font::text) <= control.right - 34 - control.left;
-            canvas_.text(fits ? shown : item.value_short, rect(control.left, control.top, control.right - 34, control.bottom),
+            canvas_.text(shown, rect(control.left, control.top, control.right - 34, control.bottom),
                          Canvas::Font::text, expanded_ == item.id ? colors.high : colors.secondary, Canvas::Align::trailing);
         }
         canvas_.turned_text(L"\uE70D", rect(control.right - 29, control.top, control.right - 5, control.bottom), Canvas::Font::icon,

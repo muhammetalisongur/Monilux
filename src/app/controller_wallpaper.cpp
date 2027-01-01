@@ -76,8 +76,7 @@ void Controller::wallpaper_again() {
 
 // Always the one of the theme in force, whoever has chosen that.
 void Controller::apply_wallpaper() {
-    if (locked_ || !has(Feature::theme) || !has(Feature::wallpaper) || settings_.get("wallpaper", "mode", "leave") == "leave") return;
-    if (settings_.get("theme", "mode", "leave") == "leave") return;  // it belongs to the theme
+    if (locked_ || !has(Feature::wallpaper) || settings_.get("wallpaper", "mode", "leave") == "leave") return;
     const bool light = light_theme();
     std::string wanted = key_of(light);
     if (settings_.get_int("wallpaper", "each", 0) && settings_.get("wallpaper", "mode") == "own") {
@@ -147,7 +146,7 @@ void Controller::keep_wallpaper() {
 void Controller::release_wallpaper() {
     if (has(Feature::wallpaper)) {
         // Back again: what is there now is what the next time gives back.
-        const bool used = settings_.get("theme", "mode", "leave") != "leave" && settings_.get("wallpaper", "mode", "leave") != "leave";
+        const bool used = settings_.get("wallpaper", "mode", "leave") != "leave";
         if (used && settings_.get("wallpaper", "applied").empty() && settings_.get("wallpaper", "before").empty()) keep_wallpaper();
         return;
     }
@@ -232,46 +231,42 @@ Item Controller::layout_row(const std::wstring& id, int shown, bool span, std::f
 
 void Controller::wallpaper_rows(std::vector<Item>& items) {
     const std::string mode = settings_.get("wallpaper", "mode", "leave");
-    const bool themed = settings_.get("theme", "mode", "leave") != "leave";
-    // Without a theme there is nothing for it to follow; only the way back stays.
-    if (themed) {
-        Item choice = make(Item::Kind::choice, L"wallpaper.mode", tr("wallpaper"));
-        choice.icon = L'\uE91B';
-        choice.detail = tr("wallpaper_theme");
-        choice.options = {tr("state_off"), tr("wallpaper_picture"), tr("wallpaper_slides")};
-        choice.selected = mode == "own" ? 1 : mode == "slides" ? 2 : 0;
-        choice.changed = [this](int index) {
-            constexpr const char* names[] = {"leave", "own", "slides"};
-            if (index && settings_.get("wallpaper", "mode", "leave") == "leave") keep_wallpaper();
-            store("wallpaper", "mode", names[index]);
-            wallpaper_again();
-        };
-        items.push_back(choice);
-        if (mode == "own") {
-            if (state_.monitors.size() > 1) {
-                Item each = toggle(L"wallpaper.each", "sliders_each", "wallpaper", "each", false, [this] { wallpaper_again(); });
-                each.joined = true;
-                items.push_back(each);
-            }
+    Item choice = make(Item::Kind::choice, L"wallpaper.mode", tr("wallpaper"));
+    choice.icon = L'\uE91B';
+    choice.detail = tr("about_wallpaper");
+    choice.options = {tr("state_off"), tr("wallpaper_picture"), tr("wallpaper_slides")};
+    choice.selected = mode == "own" ? 1 : mode == "slides" ? 2 : 0;
+    choice.changed = [this](int index) {
+        constexpr const char* names[] = {"leave", "own", "slides"};
+        if (index && settings_.get("wallpaper", "mode", "leave") == "leave") keep_wallpaper();
+        store("wallpaper", "mode", names[index]);
+        wallpaper_again();
+    };
+    items.push_back(choice);
+    if (mode == "own") {
+        if (state_.monitors.size() > 1) {
+            Item each = toggle(L"wallpaper.each", "sliders_each", "wallpaper", "each", false, [this] { wallpaper_again(); });
+            each.joined = true;
+            items.push_back(each);
         }
-        if (mode != "leave") {
-            // With pictures of their own the monitors have layouts of their own too.
-            if (mode == "slides" || !wallpaper_each()) {
-                items.push_back(layout_row(L"wallpaper.layout", wallpaper_layout(true, L""), true, [this](int layout) {
-                    store("wallpaper", "layout", std::to_string(layout));
-                    wallpaper_again();
-                }));
-            }
-            // The open gallery stays open and shows what the other theme has.
-            const bool light = theme_tab(items, "wallpaper", [this](bool now_light) {
-                for (const std::wstring& id : open_) {
-                    if (id.starts_with(L"gallery:")) gallery_kind_ = kind_of(wallpaper_choice(now_light, id.substr(8)));
-                }
-            });
-            if (mode == "slides") slide_rows(items, light);
-            else if (!wallpaper_each()) gallery(items, light, L"");
-            else for (const MonitorState& monitor : state_.monitors) gallery(items, light, monitor.id);
+    }
+    if (mode != "leave") {
+        // With pictures of their own the monitors have layouts of their own too.
+        if (mode == "slides" || !wallpaper_each()) {
+            items.push_back(layout_row(L"wallpaper.layout", wallpaper_layout(true, L""), true, [this](int layout) {
+                store("wallpaper", "layout", std::to_string(layout));
+                wallpaper_again();
+            }));
         }
+        // The open gallery stays open and shows what the other theme has.
+        const bool light = theme_tab(items, "wallpaper", [this](bool now_light) {
+            for (const std::wstring& id : open_) {
+                if (id.starts_with(L"gallery:")) gallery_kind_ = kind_of(wallpaper_choice(now_light, id.substr(8)));
+            }
+        });
+        if (mode == "slides") slide_rows(items, light);
+        else if (!wallpaper_each()) gallery(items, light, L"");
+        else for (const MonitorState& monitor : state_.monitors) gallery(items, light, monitor.id);
     }
 
     const auto before = parse_wallpaper(widen(settings_.get("wallpaper", "before")));
@@ -283,8 +278,7 @@ void Controller::wallpaper_rows(std::vector<Item>& items) {
     back.preview = preview_of(shown.empty() ? colour_choice_text(before->colour) : shown);
     back.button = tr("restore");
     back.quiet = true;
-    back.joined = themed;
-    if (!themed) back.icon = L'\uE7A7';
+    back.joined = true;
     back.clicked = [this, was = *before] {
         settings_.set("wallpaper", "mode", "leave");
         store("wallpaper", "before", "");
@@ -332,7 +326,7 @@ void Controller::gallery(std::vector<Item>& items, bool light, const std::wstrin
         for (int i = 0; i < static_cast<int>(scenes(kind, light).size()); ++i) offered.push_back(scene_choice_text(kind, light, i));
     }
     if (gallery_kind_ == kBlends) {
-        for (int i = 0; i < static_cast<int>(blends(light).size()); ++i) offered.push_back(blend_choice_text(light, i));
+        for (const int i : blend_order(light)) offered.push_back(blend_choice_text(light, i));
     }
     if (gallery_kind_ == kColours) {
         for (const unsigned colour : plain_colours(light)) offered.push_back(colour_choice_text(colour));

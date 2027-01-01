@@ -1,5 +1,6 @@
 #include <doctest.h>
 
+#include <algorithm>
 #include <set>
 
 #include "core/looks.h"
@@ -10,17 +11,33 @@ namespace {
 unsigned sum(unsigned colour) { return (colour >> 16) + (colour >> 8 & 0xFF) + (colour & 0xFF); }
 }  // namespace
 
-TEST_CASE("drawn pictures are light or dark everywhere, as their theme") {
+TEST_CASE("most drawn pictures are light or dark everywhere, as their theme") {
     for (const bool light : {true, false}) {
-        for (const Blend& blend : blends(light)) {
+        const std::vector<int> order = blend_order(light);
+        REQUIRE(order.size() == blends(light).size());
+        CHECK(std::set<int>(order.begin(), order.end()).size() == order.size());  // each once
+        CHECK(*std::ranges::max_element(order) + 1 == static_cast<int>(order.size()));
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            CAPTURE(i);
+            unsigned low = 765, high = 0;
             for (float down = 0; down <= 1; down += 0.125f) {
                 for (float across = 0; across <= 1; across += 0.125f) {
-                    const unsigned brightness = sum(blend_pixel(blend, across, down));
-                    CHECK((light ? brightness > 480 : brightness < 480));
+                    const unsigned brightness = sum(blend_pixel(blends(light)[order[i]], across, down));
+                    low = std::min(low, brightness);
+                    high = std::max(high, brightness);
                 }
             }
+            // The last six are the others: dark ones for a light theme, lighter ones for a dark one.
+            if (i + 6 < order.size()) CHECK((light ? low > 450 : high < 480));
+            else CHECK((light ? high < 600 : low > 250));
         }
     }
+}
+
+TEST_CASE("a picture chosen in an earlier version is still the same") {
+    CHECK(blends(true)[8].from == 0xFFDFB8);
+    CHECK(blends(false)[0].from == 0x0B1026);
+    CHECK(blends(false)[30].upper == 0x2F3639);
 }
 
 TEST_CASE("a chosen wallpaper is told apart by its text") {

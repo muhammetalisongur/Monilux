@@ -27,12 +27,17 @@ const char* key_of(bool light) { return light ? "light" : "dark"; }
 
 }  // namespace
 
+// By the theme in force, also one that was chosen in Windows.
 void Controller::apply_looks() {
     if (locked_) return;
-    const bool themed = has(Feature::theme) && settings_.get("theme", "mode", "leave") != "leave";
+    // While a sent message waits for its answer (the command line) Windows refuses every new wallpaper.
+    if ((InSendMessageEx(nullptr) & (ISMEX_REPLIED | ISMEX_SEND)) == ISMEX_SEND) {
+        PostMessageW(window_, kLooksMessage, 0, 0);
+        return;
+    }
     // First, because Windows takes an automatic one from the wallpaper that is set after it.
     accent_waits_ = false;
-    apply_accent(themed && has(Feature::accent) && settings_.get_int("accent", "on", 0));
+    apply_accent(has(Feature::accent) && settings_.get_int("accent", "on", 0));
     const std::string shown = settings_.get("wallpaper", "applied");
     apply_wallpaper();
     if (!accent_waits_ || settings_.get("wallpaper", "applied") != shown) {
@@ -40,7 +45,7 @@ void Controller::apply_looks() {
     } else if (const auto same = current_wallpaper(); same && same->folder.empty()) {
         set_wallpapers(same->pictures, -1);
     }
-    apply_pointers(themed && has(Feature::pointers) && settings_.get_int("pointers", "on", 0));
+    apply_pointers(has(Feature::pointers) && settings_.get_int("pointers", "on", 0));
 }
 
 void Controller::give_back_looks() {
@@ -218,7 +223,6 @@ void Controller::own_accent_rows(std::vector<Item>& items, bool light, unsigned 
 }
 
 void Controller::looks_rows(std::vector<Item>& items) {
-    if (settings_.get("theme", "mode", "leave") == "leave") return;
     if (has(Feature::accent)) accent_rows(items);
     if (has(Feature::pointers)) pointer_rows(items);
 }

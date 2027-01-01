@@ -58,6 +58,7 @@ inline constexpr UINT kProgramMessage = WM_APP + 29;  // WPARAM: the profile a p
 inline constexpr UINT kInputMessage = WM_APP + 30;  // WPARAM: the input a monitor shows, LPARAM: std::wstring*, the monitor
 inline constexpr UINT kSoundMessage = WM_APP + 31;   // the sound outputs or their volume changed
 inline constexpr UINT kSoundsMessage = WM_APP + 32;  // LPARAM: std::map<std::wstring, SoundOutput>*, by monitor
+inline constexpr UINT kLooksMessage = WM_APP + 33;   // the theme was changed: what goes with it follows
 inline constexpr UINT kCleanedMessage = WM_APP + 24;  // the black screens are gone
 inline constexpr UINT kCodeMessage = WM_APP + 18;   // a VCP code was tried
 inline constexpr UINT kTrialMessage = WM_APP + 19;  // full off was tried
